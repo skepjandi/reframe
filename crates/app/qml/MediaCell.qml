@@ -17,6 +17,7 @@ Interactive {
     signal dragStarted
     signal dragDropped(real x, real y)
 
+    keepsFocus: true
     name: title + (missing ? " (missing)" : "")
     implicitWidth: 112
     implicitHeight: 112 * 9 / 16 + (Theme.touch ? Theme.controlCompact : Theme.iconSizeLarge)

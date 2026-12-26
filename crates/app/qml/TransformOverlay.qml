@@ -11,7 +11,8 @@ import QtQuick
 //   rotated(degrees)             signed degrees
 //   cropped(side, amount)        side "left" | "top" | "right" | "bottom"; px, positive = inward
 //   gestureStarted() gestureEnded()
-//   opened()                     a double click on the body
+// `bounds` (in the coordinates of `reference`): the handles stay inside of it, so a box as large as the
+//   picture keeps all of them in reach and none covers a control beside the player.
 // Keyboard: focus the body (Tab) and use the arrows to move 1 px (Shift 10 px); the handles move
 // with their own arrows (rotate 1 degree / Shift 15; scale 1% / Shift 10%; crop 1 px / Shift 10).
 Item {
@@ -23,12 +24,12 @@ Item {
     property Item reference: parent
     property string name: qsTr("Selection")
     readonly property bool cropping: mode === "crop"
+    property rect bounds: Qt.rect(0, 0, 0, 0) // empty: anywhere
     property var _last: null
     signal translated(real dx, real dy)
     signal scaled(real sx, real sy)
     signal rotated(real degrees)
     signal cropped(string side, real amount)
-    signal opened // a double click on the body
     signal gestureStarted
     signal gestureEnded
 
@@ -51,6 +52,28 @@ Item {
     readonly property real _spanX: Math.max(width, _span)
     readonly property real _spanY: Math.max(height, _span)
 
+    // Where a handle that wants its middle at (lx, ly) in this box goes: the nearest place inside `bounds`.
+    function within(lx, ly, size) {
+        if (!(bounds.width > 0) || !(bounds.height > 0))
+            return Qt.point(lx, ly)
+        var turn = rotation * Math.PI / 180, cos = Math.cos(turn), sin = Math.sin(turn)
+        var cx = x + width / 2, cy = y + height / 2
+        var dx = lx - width / 2, dy = ly - height / 2
+        var half = Math.min(size, bounds.width, bounds.height) / 2
+        dx = Format.clamp(cx + cos * dx - sin * dy, bounds.x + half, bounds.x + bounds.width - half) - cx
+        dy = Format.clamp(cy + sin * (lx - width / 2) + cos * dy, bounds.y + half, bounds.y + bounds.height - half) - cy
+        return Qt.point(width / 2 + cos * dx + sin * dy, height / 2 - sin * dx + cos * dy)
+    }
+    // Whether a point of `reference` is on a handle.
+    function onHandle(px, py) {
+        for (var i = 0; i < children.length; i++) {
+            var item = children[i]
+            if (item.knob !== undefined && item.visible && item.contains(item.mapFromItem(reference, px, py)))
+                return true
+        }
+        return false
+    }
+
     // pointer position in this box's own (rotated) coordinates
     function local(p) {
         return root.mapFromItem(root.reference, p.x, p.y)
@@ -69,7 +92,6 @@ Item {
         anchors.fill: parent
         enabled: !root.cropping
         cursor: Qt.SizeAllCursor
-        onDoubleTapped: root.opened()
         onPositioned: (x, y) => {
             if (!root.claim(body))
                 return
@@ -128,8 +150,10 @@ Item {
             cursor: corner ? ((modelData.sx * modelData.sy > 0) ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor)
                            : (modelData.sx !== 0 ? Qt.SizeHorCursor : Qt.SizeVerCursor)
             arbiter: root
-            x: (root.width + modelData.sx * root._spanX - width) / 2
-            y: (root.height + modelData.sy * root._spanY - height) / 2
+            readonly property point place: root.within((root.width + modelData.sx * root._spanX) / 2,
+                                                       (root.height + modelData.sy * root._spanY) / 2, width)
+            x: place.x - width / 2
+            y: place.y - height / 2
             onPressedAt: (px, py) => { last = Qt.point(px, py); root.gestureStarted() }
             onMovedTo: (px, py) => {
                 // kept in the stage's coordinates: the box, and with it its own, changes at every step
@@ -154,9 +178,16 @@ Item {
         shape: "circle"
         cursor: Qt.CrossCursor
         property real lastAngle: 0
-        x: root.width / 2 - width / 2
         arbiter: root
-        y: (root.height - root._spanY) / 2 - height - Theme.space3
+        // above the box, or where that is outside, inside of it below the handle of the top edge
+        readonly property real upper: (root.height - root._spanY) / 2
+        readonly property real above: upper - height / 2 - Theme.space3
+        readonly property point outside: root.within(root.width / 2, above, height)
+        readonly property bool fits: Math.abs(outside.x - root.width / 2) < 1 && Math.abs(outside.y - above) < 1
+        readonly property point edge: root.within(root.width / 2, upper, height)
+        readonly property point place: fits ? outside : root.within(root.width / 2, edge.y + height + Theme.space1, height)
+        x: place.x - width / 2
+        y: place.y - height / 2
         onPressedAt: (px, py) => { lastAngle = root.angleAt(px, py); root.gestureStarted() }
         onMovedTo: (px, py) => {
             var a = root.angleAt(px, py)

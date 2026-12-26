@@ -371,6 +371,7 @@ Effect: file.
 | `discard_draft` | the user's own decision |
 | `begin_gesture` | for dragging with the mouse |
 | `end_gesture` | for dragging with the mouse |
+| `select_under` | for dragging with the mouse |
 | `set_snapping` | how the user looks at the timeline is theirs |
 | `set_zoom` | how the user looks at the timeline is theirs |
 | `zoom_by` | how the user looks at the timeline is theirs |
