@@ -179,10 +179,10 @@ FocusScope {
     }
     function zoomToFit() {
         var end = Math.max(duration, TimelineMath.contentEnd(tracks))
-        pixelsPerSecond = end > 0
-                ? TimelineMath.fitPps(end, laneWidth - Theme.space4, Theme.minPixelsPerSecond, Theme.maxPixelsPerSecond)
-                : Theme.minPixelsPerSecond
         scrollX = 0
+        // with nothing to fit the scale stays: at the smallest one the first clip would be a sliver
+        if (end > 0)
+            pixelsPerSecond = TimelineMath.fitPps(end, laneWidth - Theme.space4, Theme.minPixelsPerSecond, Theme.maxPixelsPerSecond)
     }
     function revealPlayhead() {
         var x = tickX(playhead)
