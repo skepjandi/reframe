@@ -15,6 +15,7 @@ All notable changes to reframe are documented here.
 - whisper.cpp was compiled for the processor of the build machine, so 1.1.3 for Windows and Linux ended as soon as speech was turned into captions on most ordinary computers. It is now compiled for a fixed baseline: AVX2 on x86_64, the M1 on a Mac (#290).
 - An x86_64 processor without AVX2 (before 2013 from Intel, 2015 from AMD) gets a message in place of a crash.
 - The packaging scripts look through the compiled code and stop at an instruction outside the baseline.
+
 ### fix(ui): a click on the picture selects, and other faults of the player
 
 **Area:** `fix(ui)`, `fix(session)`
@@ -96,6 +97,7 @@ All notable changes to reframe are documented here.
 - Decimals are written as in your region. A point and a comma both work when you type.
 - A test language marks and lengthens every text. The interface tests run in it on all three layouts, and a test fails when a new text cannot be translated.
 - No language besides English is finished yet: each needs a speaker who looks after it. How to add one: [Translations](docs/wiki/translations.md).
+
 ### feat(neural): the model that sees whether eyes are open can be downloaded
 
 **Area:** `feat(neural)`
