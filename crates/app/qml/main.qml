@@ -1225,7 +1225,7 @@ ApplicationWindow {
         if (project.kind !== "design" || openStill === null || openStill.width !== newProjectSheet.sideWidth || !shell.canExport)
             return e2eFail("the dialog did not begin a design")
         var file = e2eArg("output") + ".photo.png", taken = false
-        win.contentItem.grabToImage(function (result) { taken = result.saveToFile(file) })
+        shell.grabToImage(function (result) { taken = result.saveToFile(file) })
         for (var i = 0; i < 50 && !taken; i++)
             e2eDriver.wait(100)
         if (!taken)
