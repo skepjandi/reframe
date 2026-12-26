@@ -20,6 +20,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # Whole debug information of every test program fills the disk of the machine.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
 jobs:
   changes:
     name: What changed
