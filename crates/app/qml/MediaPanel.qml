@@ -13,19 +13,54 @@ ColumnLayout {
     id: root
     property var assets: []
     property string selectedId: ""
+    property var selectedIds: selectedId === "" ? [] : [selectedId]
+    onSelectedIdChanged: {
+        if (selectedIds.length === 0 || selectedIds.indexOf(selectedId) < 0)
+            selectedIds = selectedId === "" ? [] : [selectedId]
+    }
     property var recent: []
+    property string openProject: ""
     property var exportStatus: ({ state: "idle", fraction: 0 })
+    property alias gridView: mediaGrid
+    property alias addSelectedButton: addSelectedBtn
+    readonly property int recentProjectCount: recentProjects.count
+    property alias importButton: importButton
     signal importRequested
     signal libraryRequested
     property bool library: false // projects are kept in the app's storage, not in chosen folders
     signal saveAsRequested
-    signal assetSelected(string id)
-    signal assetAdded(string id)
-    signal assetDropped(string id, real x, real y)
+    signal assetSelected(string id, var ids)
+    signal assetAdded(string id, var ids)
+    signal assetDropped(var ids, real x, real y)
     signal assetRemoveRequested(string id)
     signal assetActionRequested(string id, string action)
     signal recentOpened(string path)
     signal recentForgotten(string path)
+    function _select(id, modifiers) {
+        var ids = root.selectedIds.slice()
+        var at = ids.indexOf(id)
+        if (modifiers & (Qt.ControlModifier | Qt.MetaModifier)) {
+            if (at >= 0) ids.splice(at, 1)
+            else ids.push(id)
+        } else if (modifiers & Qt.ShiftModifier) {
+            var anchor = root.assets.findIndex(function (asset) { return String(asset.id) === root.selectedId })
+            var target = root.assets.findIndex(function (asset) { return String(asset.id) === id })
+            if (anchor < 0) ids = [id]
+            else {
+                ids = []
+                for (var i = Math.min(anchor, target); i <= Math.max(anchor, target); i++)
+                    ids.push(String(root.assets[i].id))
+            }
+        } else ids = [id]
+        ids.sort(function (a, b) {
+            var ai = root.assets.findIndex(function (asset) { return String(asset.id) === a })
+            var bi = root.assets.findIndex(function (asset) { return String(asset.id) === b })
+            return ai - bi
+        })
+        root.selectedIds = ids
+        // the one the host works with: what was clicked, unless that took it out
+        root.assetSelected(ids.indexOf(id) >= 0 ? id : ids.length ? ids[ids.length - 1] : "", ids)
+    }
     readonly property var _noAsset: ({ id: "", kind: "video", name: "", duration: 0, missing: false, poster: "",
                                        uses: 0, has_audio: false })
     function _cellMenu(asset) {
@@ -53,6 +88,8 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: Theme.space2
         Btn {
+            id: importButton
+            visible: root.assets.length > 0
             text: Theme.phone ? qsTr("Import from device") : qsTr("Import media")
             icon: "plus"
             name: qsTr("Import media")
@@ -93,13 +130,15 @@ ColumnLayout {
         onCanceled: root.exportCancelRequested()
     }
     Txt {
-        visible: !Theme.phone && root.recent.length > 0
+        visible: !Theme.phone && root.assets.length === 0 && root.recent.length > 0
         text: qsTr("Recent projects")
         small: true
         muted: true
     }
     Repeater {
-        model: Theme.phone ? [] : root.recent
+        id: recentProjects
+        model: !Theme.phone && root.assets.length === 0
+               ? root.recent.filter(function (item) { return item.path !== root.openProject }).slice(0, 3) : []
         delegate: RowLayout {
             id: recentRow
             required property var modelData
@@ -140,20 +179,33 @@ ColumnLayout {
             readonly property var modelData: root.assets[index] || root._noAsset
             width: GridView.view.cellWidth - Theme.space1
             height: GridView.view.cellHeight - Theme.space1
-            selected: !Theme.phone && String(modelData.id) === root.selectedId
+            selected: !Theme.phone && root.selectedIds.indexOf(String(modelData.id)) >= 0
             addable: Theme.phone
             source: modelData.poster || ""
             kind: modelData.kind
             title: modelData.made_by ? qsTr("Generated: %1").arg(modelData.name) : modelData.name
             duration: modelData.duration
             missing: modelData.missing
-            onActivated: Theme.phone ? root.assetAdded(String(modelData.id)) : root.assetSelected(String(modelData.id))
-            onOpened: root.assetAdded(String(modelData.id))
-            onDragStarted: root.assetSelected(String(modelData.id))
-            onDragDropped: (x, y) => root.assetDropped(String(modelData.id), x, y)
-            Accessible.description: qsTr("Open the menu for more actions")
+            onActivatedWithModifiers: modifiers => {
+                var id = String(modelData.id)
+                if (Theme.phone) root.assetAdded(id, [id])
+                else root._select(id, modifiers)
+            }
+            onOpened: {
+                var ids = root.selectedIds.indexOf(String(modelData.id)) >= 0 ? root.selectedIds : [String(modelData.id)]
+                root.assetAdded(String(modelData.id), ids)
+            }
+            onDragStarted: {
+                if (root.selectedIds.indexOf(String(modelData.id)) < 0)
+                    root._select(String(modelData.id), 0)
+                root.assetSelected(String(modelData.id), root.selectedIds)
+            }
+            onDragDropped: (x, y) => root.assetDropped(root.selectedIds, x, y)
             Keys.onPressed: event => {
-                if (event.key === Qt.Key_Menu) {
+                if (event.key === Qt.Key_A && (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier))) {
+                    root.selectedIds = root.assets.map(function (asset) { return String(asset.id) })
+                    root.assetSelected(root.selectedIds[0], root.selectedIds)
+                } else if (event.key === Qt.Key_Menu) {
                     var at = cell.mapToItem(null, cell.width / 2, cell.height / 2)
                     cellMenu.open(at.x, at.y)
                 } else if (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) {
@@ -170,7 +222,10 @@ ColumnLayout {
                 model: root._cellMenu(cell.modelData)
                 onTriggered: (index, entry) => {
                     var id = String(cell.modelData.id)
-                    if (entry.action === "add") root.assetAdded(id)
+                    if (entry.action === "add") {
+                        var ids = root.selectedIds.indexOf(id) >= 0 ? root.selectedIds : [id]
+                        root.assetAdded(id, ids)
+                    }
                     else if (entry.action === "remove") root.assetRemoveRequested(id)
                     else root.assetActionRequested(id, entry.action)
                 }
@@ -193,11 +248,12 @@ ColumnLayout {
         }
     }
     Btn {
+        id: addSelectedBtn
         visible: !Theme.phone && root.assets.length > 0
         text: qsTr("Add selected to timeline")
         icon: "plus"
         name: qsTr("Add selected media to timeline")
-        enabled: root.selectedId !== ""
-        onActivated: root.assetAdded(root.selectedId)
+        enabled: root.selectedIds.length > 0
+        onActivated: root.assetAdded(root.selectedIds[0], root.selectedIds)
     }
 }

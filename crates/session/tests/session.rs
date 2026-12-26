@@ -3275,6 +3275,52 @@ fn stage_boxes_match_the_rendered_picture() {
 
 /// Several files picked or dropped together keep their order and are undone together.
 #[test]
+fn assets_added_one_by_one_follow_one_another() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut state = new_state();
+    stored_project(&mut state, "One by one", &tmp.path().join("project"));
+    let add = |state: &mut EditorState, name: &str| {
+        let video = write_test_video(tmp.path(), name, 15);
+        let asset = state.import_media(&[video]).unwrap().imported[0];
+        let args = json!({ "asset": asset.0 }).to_string();
+        Id(must(state, "add_to_timeline", &args).created[0])
+    };
+    let clips = |state: &EditorState| {
+        let main = &state.project().timeline.main.clips;
+        main.iter().map(|clip| clip.id).collect::<Vec<_>>()
+    };
+    let first = add(&mut state, "first.mp4");
+    assert_eq!(state.playhead(), Ticks::ZERO);
+    let second = add(&mut state, "second.mp4");
+    let third = add(&mut state, "third.mp4");
+    assert_eq!(clips(&state), [first, second, third]);
+    let start = |state: &EditorState, id: Id| state.project().clip(id).unwrap().start;
+    assert_eq!(state.playhead(), start(&state, third));
+
+    // Behind the clip that is shown, wherever in it the playhead stands.
+    let inside = start(&state, second).0 + FRAME;
+    must(&mut state, "seek", &json!({ "time": inside }).to_string());
+    let fourth = add(&mut state, "fourth.mp4");
+    assert_eq!(clips(&state), [first, second, fourth, third]);
+
+    // A sound goes to the playhead and leaves it there.
+    let before = state.playhead();
+    let tone = write_test_audio(tmp.path(), "tone.wav", 1.0);
+    let sound = state.import_media(&[tone]).unwrap().imported[0];
+    let made = must(
+        &mut state,
+        "add_to_timeline",
+        &json!({ "asset": sound.0 }).to_string(),
+    );
+    let placed = made
+        .created
+        .iter()
+        .find_map(|id| state.project().clip(Id(*id)));
+    assert_eq!(placed.unwrap().start, before);
+    assert_eq!(state.playhead(), before);
+}
+
+#[test]
 fn assets_added_together_follow_one_another() {
     let tmp = tempfile::tempdir().unwrap();
     let mut state = new_state();

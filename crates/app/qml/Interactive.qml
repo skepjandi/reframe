@@ -15,7 +15,7 @@ FocusScope {
     property bool selected: false
     property bool dragging: false
     property bool keyActivates: true
-    // controls inside this one that handle their own taps (a tap on them is not ours)
+    property bool pointerActivates: true
     property list<Item> excluded
     readonly property bool hovered: hover.hovered
     readonly property bool pressed: tap.pressed
@@ -25,6 +25,7 @@ FocusScope {
     property bool _keyboardFocus: false
     property bool _pointerFocus: false
     signal activated
+    signal activatedWithModifiers(int modifiers)
 
     activeFocusOnTab: enabled
     opacity: enabled ? 1 : Theme.disabledOpacity
@@ -62,6 +63,11 @@ FocusScope {
     }
     TapHandler {
         id: tap
+<<<<<<< HEAD
+=======
+        enabled: root.pointerActivates
+        onPressedChanged: if (pressed) root.focusFromPointer()
+>>>>>>> fix/ui-media-panel
         onTapped: eventPoint => {
             root.focusFromPointer()
             for (var i = 0; i < root.excluded.length; i++) {
@@ -69,6 +75,7 @@ FocusScope {
                 if (item && item.visible && item.contains(item.mapFromItem(root, eventPoint.position.x, eventPoint.position.y)))
                     return
             }
+            root.activatedWithModifiers(Qt.NoModifier)
             root.activate()
         }
     }
