@@ -15,6 +15,12 @@ All notable changes to reframe are documented here.
 - whisper.cpp was compiled for the processor of the build machine, so 1.1.3 for Windows and Linux ended as soon as speech was turned into captions on most ordinary computers. It is now compiled for a fixed baseline: AVX2 on x86_64, the M1 on a Mac (#290).
 - An x86_64 processor without AVX2 (before 2013 from Intel, 2015 from AMD) gets a message in place of a crash.
 - The packaging scripts look through the compiled code and stop at an instruction outside the baseline.
+### feat(ui): see what is saved, and where an export went
+
+**Area:** `feat(ui)`
+
+- A dot beside the project's name shows unsaved changes, the title of the window says so too, and saving answers with "Saved".
+- After an export a message with the file's name stays until it is closed, with *Show in folder* and *Open*. While it runs, the top bar says "Exporting" (#279).
 
 ### fix(ui): typing on a phone, and what a screen reader finds
 

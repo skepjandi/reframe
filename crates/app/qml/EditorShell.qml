@@ -26,6 +26,7 @@ FocusScope {
     property string projectName: qsTr("Untitled")
     // the canvas in words, under the name in the phone's top bar ("1080 × 1920 · 30 fps")
     property string canvasSummary: ""
+    property bool unsaved: false // there are changes since the last save
     property bool canExport: false
     // the export in flight ({state, fraction}); the top bar shows its progress on every tool
     property var exportStatus: ({ state: "idle", fraction: 0 })
@@ -545,8 +546,16 @@ FocusScope {
             text: root.projectName
             icon: "pencil"
             name: qsTr("Rename project")
-            tip: qsTr("Rename project")
+            tip: root.unsaved ? qsTr("Rename project. It has changes that are not saved") : qsTr("Rename project")
             variant: "ghost"
+            Badge {
+                objectName: "unsavedMark"
+                visible: root.unsaved
+                tone: "accent"
+                x: Math.min((nameButton.width + nameButton.implicitWidth) / 2 - Theme.pad + Theme.space2, nameButton.width - width)
+                anchors.verticalCenter: parent.verticalCenter
+                Accessible.ignored: true // the button says it
+            }
             Layout.fillWidth: true
             Layout.minimumWidth: Theme.space6
             onActivated: root.openRename()
@@ -559,9 +568,10 @@ FocusScope {
         }
         Progress {
             visible: root.exportStatus.state === "running"
-            Layout.preferredWidth: Theme.space6 * 4
+            Layout.preferredWidth: roomForLabel
             value: root.exportStatus.fraction
             label: qsTr("Exporting")
+            cancelName: qsTr("Stop the export")
             cancellable: true
             onCanceled: root.exportCancelRequested()
         }

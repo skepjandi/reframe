@@ -1,18 +1,19 @@
 import QtQuick
 
-// Stacks toasts bottom-center of its parent. show(text, kind, actionText) adds one that removes
-// itself after Theme.toastDuration (errors stay twice as long). Signal: actionTriggered(int id).
+// Stacks toasts bottom-center of its parent. show(text, kind, actions, stays) adds one that removes
+// itself after Theme.toastDuration (errors stay twice as long), or stays until it is dismissed; `actions`
+// are the words of its buttons. Signal: actionTriggered(id, index).
 Item {
     id: root
     property int count: toasts.count
     // space kept free at the bottom (the phone's toolbar)
     property real bottomInset: 0
     property int _next: 1
-    signal actionTriggered(int id)
+    signal actionTriggered(int id, int index)
 
-    function show(text, kind, actionText) {
+    function show(text, kind, actions, stays) {
         var id = _next++
-        toasts.append({ id: id, text: text, kind: kind || "info", actionText: actionText || "" })
+        toasts.append({ id: id, text: text, kind: kind || "info", actions: JSON.stringify(actions || []), stays: stays === true })
         return id
     }
     function dismiss(id) {
@@ -44,15 +45,15 @@ Item {
                 readonly property int toastId: model.id
                 text: model.text
                 kind: model.kind
-                actionText: model.actionText
-                onAction: root.actionTriggered(toastId)
+                actions: JSON.parse(model.actions)
+                onAction: index => root.actionTriggered(toastId, index)
                 onDismissed: root.dismiss(toastId)
                 opacity: 0
                 Component.onCompleted: opacity = 1
                 Behavior on opacity { NumberAnimation { duration: Theme.durationFast } }
                 Timer {
                     interval: toast.kind === "error" ? 2 * Theme.toastDuration : Theme.toastDuration
-                    running: true
+                    running: !model.stays
                     onTriggered: root.dismiss(toast.toastId)
                 }
             }
