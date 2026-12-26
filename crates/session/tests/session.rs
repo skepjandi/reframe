@@ -1342,6 +1342,7 @@ fn every_action_errors_typed() {
             json!({ "shift": { "range": "beige" } }).to_string(),
         ),
         ("pick_color", json!({ "x": "left", "y": 0 }).to_string()),
+        ("colors_around", json!({ "x": "left", "y": 0 }).to_string()),
         ("start_color_pick", String::new()), // nothing is selected
         ("apply_filter", json!({ "filter": "bogus" }).to_string()),
         ("remove_filter", String::new()), // nothing is selected
@@ -1526,6 +1527,10 @@ fn every_action_errors_typed() {
             json!({ "side": "up", "dx": 1, "dy": 1 }).to_string(),
         ),
         ("edit_points", json!({ "how": "delete" }).to_string()),
+        (
+            "edit_gradient",
+            json!({ "path": "fill", "how": "remove" }).to_string(),
+        ),
         ("to_path", json!({}).to_string()),
         ("set_node", json!({ "path": "x", "value": 1 }).to_string()),
         ("toggle_node_key", json!({ "path": "x" }).to_string()),
@@ -1658,6 +1663,7 @@ fn every_action_errors_typed() {
         "set_use_proxies",
         "close_dictation",
         "export_colors",
+        "used_colors",
         "kits",
         "credits",
         "templates",

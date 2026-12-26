@@ -55,6 +55,14 @@ fn gradient(paint: &Paint) -> Option<Gradient> {
             let (center, radius) = (point(center), *radius as f32);
             (GradientShape::Radial { center, radius }, stops)
         }
+        Paint::Angular {
+            center,
+            angle,
+            stops,
+        } => {
+            let (center, turn) = (point(center), (angle / 360.0) as f32);
+            (GradientShape::Angular { center, turn }, stops)
+        }
     };
     let stops = stops.iter().map(|s| (s.at as f32, rgba(s.color)));
     Some(Gradient {

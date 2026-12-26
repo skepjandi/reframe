@@ -7,7 +7,7 @@ import QtQuick.Shapes
 // `originY` map canvas pixels to it. All decisions are the session's: `run(action, args)` runs one and
 // returns its result.
 // Properties: graphic (the inspector's `graphic`, or null), run, tool ("select" or something to draw),
-//   picture (asset id for the image tool), menu (entries of the selection's menu), showPivot.
+//   picture (asset id for the image tool), menu (entries of the selection's menu), showPivot, gradient.
 // Signals: toolDone() after something was drawn, menuPicked(entry).
 // Keys: arrows move by 1 (Shift 10), Tab and Shift+Tab go to the next one, Enter goes into a group or
 //   a text or shows the points of a path, Esc comes out, Delete deletes, [ and ] change the order (with Shift all the way), Ctrl with
@@ -26,6 +26,7 @@ FocusScope {
     property string tool: "select"
     property var picture: null
     property var menu: []
+    property var gradient: null // the one that is changed on the picture
     property bool showPivot: false // it covers the middle, so only when asked for
     property var guides: []
     property var pen: []
@@ -472,6 +473,13 @@ FocusScope {
         stage: root
         visible: points !== null && root.selecting
         points: root.graphic ? root.graphic.points || null : null
+    }
+
+    GradientOverlay {
+        anchors.fill: parent
+        stage: root
+        visible: gradient !== null && root.selecting && !pathOverlay.visible
+        gradient: root.gradient
     }
 
     // ---- guides, the area being chosen or drawn, and the pen's path

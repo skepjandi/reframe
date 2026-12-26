@@ -285,11 +285,12 @@ fn inside(project: &Project, clip: &Clip) -> Vec<Shown> {
             area,
             size: content.size * scale,
             color: match &content.fill {
-                Some(Paint::Linear { stops, .. } | Paint::Radial { stops, .. }) => {
-                    stops.first().map_or(content.color, |stop| stop.color)
-                }
                 Some(Paint::Solid { color }) => *color,
-                None => content.color,
+                fill => {
+                    let stops = fill.as_ref().and_then(Paint::stops);
+                    let first = stops.and_then(<[_]>::first);
+                    first.map_or(content.color, |stop| stop.color)
+                }
             },
             backing: backing(content),
         })

@@ -44,6 +44,8 @@ pub const MAX_DEPTH: usize = 16;
 pub const MAX_PATH_BYTES: usize = 1024 * 1024;
 pub const MAX_STOPS: usize = 16;
 pub const MAX_DASHES: usize = 16;
+/// Fills, and lines, of one shape.
+pub const MAX_COATS: usize = 8;
 pub const MAX_SIDE: f64 = 32_768.0;
 const MAX_POSITION: f64 = 100_000.0;
 
@@ -119,6 +121,30 @@ pub enum Hold {
 pub struct Pin {
     pub x: Hold,
     pub y: Hold,
+}
+
+/// Whether a node in a row or column takes the room that is left there, across and down.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(default, deny_unknown_fields)]
+pub struct Grow {
+    pub x: bool,
+    pub y: bool,
+}
+
+/// One more fill or line of a shape, above those before it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Coat<T> {
+    pub look: T,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub opacity: f64,
+    /// With what the shape has below it, not with what lies under the shape.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub blend: BlendMode,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub hidden: bool,
 }
 
 /// Cuts a node to the shape of the node beside it with this id, which is not drawn itself.
@@ -209,6 +235,19 @@ pub struct Node {
     pub fill: Option<Paint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stroke: Option<Outline>,
+    /// More fills over `fill`, from the bottom to the top.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fills: Vec<Coat<Paint>>,
+    /// More lines over `stroke`, from the bottom to the top.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub strokes: Vec<Coat<Outline>>,
+    /// Rectangles and pictures only: the radius of the upper left, upper right, lower right and lower left
+    /// corner, in place of `corner_radius`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corners: Option<[f64; 4]>,
+    /// In a row or column only: takes the room that is left there, in place of its own size.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub grow: Grow,
     /// Drawn as if by hand. Not for groups: each thing is drawn by itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hand: Option<Hand>,
@@ -335,6 +374,25 @@ pub struct Stack {
     /// Across the direction.
     #[serde(default, skip_serializing_if = "is_default")]
     pub align: Place,
+    /// Room inside of the group's edges: top, right, bottom and left.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub padding: [f64; 4],
+    /// Goes on in another row or column when the group's size is used up. The gap is between them, too.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub wrap: bool,
+}
+
+impl Stack {
+    /// One after the other with nothing between them.
+    pub fn new(direction: Direction) -> Stack {
+        Stack {
+            direction,
+            gap: 0.0,
+            align: Place::Center,
+            padding: [0.0; 4],
+            wrap: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -364,6 +422,15 @@ pub enum Paint {
         radius: f64,
         stops: Vec<Stop>,
     },
+    /// Runs clockwise around the centre.
+    Angular {
+        center: [f64; 2],
+        /// Where it starts, in clockwise degrees from the right. Always written, so that a paint put in place
+        /// of another one takes nothing of that.
+        #[serde(default)]
+        angle: f64,
+        stops: Vec<Stop>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -385,6 +452,9 @@ pub struct Outline {
     pub cap: Cap,
     #[serde(default, skip_serializing_if = "is_default")]
     pub join: Join,
+    /// Where it lies on a closed shape. An open line, one drawn by hand and a mark lie in the middle.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub align: LineAlign,
     /// Lengths of dashes and gaps in turn.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dash: Vec<f64>,
@@ -408,6 +478,17 @@ pub enum Cap {
     Butt,
     Round,
     Square,
+}
+
+/// Which side of the edge a line is on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum LineAlign {
+    #[default]
+    Center,
+    Inside,
+    Outside,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -784,6 +865,30 @@ impl Paint {
         }
     }
 
+    /// The colours of a gradient.
+    pub fn stops(&self) -> Option<&[Stop]> {
+        match self {
+            Paint::Solid { .. } => None,
+            Paint::Linear { stops, .. }
+            | Paint::Radial { stops, .. }
+            | Paint::Angular { stops, .. } => Some(stops),
+        }
+    }
+
+    pub fn stops_mut(&mut self) -> Option<&mut Vec<Stop>> {
+        match self {
+            Paint::Solid { .. } => None,
+            Paint::Linear { stops, .. }
+            | Paint::Radial { stops, .. }
+            | Paint::Angular { stops, .. } => Some(stops),
+        }
+    }
+
+    /// Whether builds before format version 8 cannot read it.
+    pub(crate) fn needs_v8(&self) -> bool {
+        matches!(self, Paint::Angular { .. })
+    }
+
     pub(crate) fn validate(&self) -> FieldResult {
         let point = |p: &[f64; 2]| p.iter().all(|v| in_range(*v, -10.0, 10.0));
         let stops = match self {
@@ -799,6 +904,15 @@ impl Paint {
             } => {
                 check(point(center), "paint.points")?;
                 check(in_range(*radius, 0.001, 10.0), "paint.radius")?;
+                stops
+            }
+            Paint::Angular {
+                center,
+                angle,
+                stops,
+            } => {
+                check(point(center), "paint.points")?;
+                check(in_range(*angle, -360.0, 360.0), "paint.angle")?;
                 stops
             }
         };
@@ -818,6 +932,7 @@ impl Outline {
             width,
             cap: Cap::Butt,
             join: Join::Miter,
+            align: LineAlign::Center,
             dash: Vec::new(),
             dash_offset: 0.0,
             trim_start: 0.0,
@@ -877,6 +992,10 @@ impl Node {
             shadow: None,
             fill: None,
             stroke: None,
+            fills: Vec::new(),
+            strokes: Vec::new(),
+            corners: None,
+            grow: Grow::default(),
             hand: None,
             scroll: None,
         }
@@ -1018,7 +1137,62 @@ impl Node {
 
     /// Whether builds before format version 8 cannot read it.
     fn needs_v8(&self) -> bool {
-        self.combined().is_some() || self.children().iter().any(Node::needs_v8)
+        let line = |line: &Outline| line.align != LineAlign::Center || line.paint.needs_v8();
+        let inside = match &self.kind {
+            NodeKind::Group {
+                stack: Some(stack), ..
+            } => stack.wrap || stack.padding != [0.0; 4],
+            NodeKind::Text { content, .. } => content.needs_v8(),
+            _ => false,
+        };
+        inside
+            || self.combined().is_some()
+            || self.corners.is_some()
+            || self.grow != Grow::default()
+            || !(self.fills.is_empty() && self.strokes.is_empty())
+            || self.fill.as_ref().is_some_and(Paint::needs_v8)
+            || self.stroke.as_ref().is_some_and(line)
+            || self.children().iter().any(Node::needs_v8)
+    }
+
+    /// The radii of the corners as they are seen in a box of this size: upper left, upper right, lower
+    /// right, lower left. `radius` is the one for all of them.
+    pub fn radii(&self, [w, h]: [f64; 2], radius: f64) -> [f64; 4] {
+        let radii = self.corners.unwrap_or([radius; 4]).map(|r| r.max(0.0));
+        let [a, b, c, d] = radii;
+        // Two that meet get smaller, all by as much.
+        let sides = [(w, a + b), (h, b + c), (w, c + d), (h, d + a)];
+        let by = sides
+            .into_iter()
+            .filter(|(side, both)| both > side)
+            .map(|(side, both)| side / both)
+            .fold(1.0, f64::min);
+        radii.map(|r| r * by)
+    }
+
+    /// Every fill that is seen, from the bottom to the top.
+    pub fn all_fills(&self) -> impl Iterator<Item = &Paint> {
+        let more = self.fills.iter().filter(|coat| !coat.hidden);
+        self.fill.iter().chain(more.map(|coat| &coat.look))
+    }
+
+    /// Every line that is seen, from the bottom to the top.
+    pub fn all_strokes(&self) -> impl Iterator<Item = &Outline> {
+        let more = self.strokes.iter().filter(|coat| !coat.hidden);
+        self.stroke.iter().chain(more.map(|coat| &coat.look))
+    }
+
+    /// How far its lines reach out of its edge; `width` is what the lowest has now.
+    pub fn line_reach(&self, width: f64) -> f64 {
+        let out = |line: &Outline, width: f64| match line.align {
+            LineAlign::Center => width / 2.0,
+            LineAlign::Inside => 0.0,
+            LineAlign::Outside => width,
+        };
+        let lowest = self.stroke.as_ref().map_or(0.0, |line| out(line, width));
+        let more = self.strokes.iter().filter(|coat| !coat.hidden);
+        more.map(|coat| out(&coat.look, coat.look.width))
+            .fold(lowest, f64::max)
     }
 
     /// Everything about the node alone; its place in the tree is checked by the graphic.
@@ -1047,6 +1221,30 @@ impl Node {
         if let Some(stroke) = &self.stroke {
             stroke.validate()?;
         }
+        let coats = |more: usize, first: bool| more + usize::from(first) <= MAX_COATS;
+        check(coats(self.fills.len(), self.fill.is_some()), "node.fills")?;
+        check(
+            coats(self.strokes.len(), self.stroke.is_some()),
+            "node.strokes",
+        )?;
+        for coat in &self.fills {
+            P::Opacity.accepts(coat.opacity, "node.fills")?;
+            coat.look.validate()?;
+        }
+        for coat in &self.strokes {
+            P::Opacity.accepts(coat.opacity, "node.strokes")?;
+            coat.look.validate()?;
+        }
+        if let Some(corners) = self.corners {
+            let round = matches!(
+                self.kind,
+                NodeKind::Rectangle { .. } | NodeKind::Image { .. }
+            );
+            check(round, "node.corners")?;
+            for radius in corners {
+                P::CornerRadius.accepts(radius, "node.corners")?;
+            }
+        }
         let sized = self.width.is_some() && self.height.is_some();
         let group = matches!(self.kind, NodeKind::Group { .. });
         if let Some(hand) = &self.hand {
@@ -1069,6 +1267,8 @@ impl Node {
             } => {
                 let gap = stack.is_none_or(|s| in_range(s.gap, -MAX_POSITION, MAX_POSITION));
                 check(gap, "stack.gap")?;
+                let room = |s: &Stack| s.padding.iter().all(|v| in_range(*v, 0.0, MAX_SIDE));
+                check(stack.as_ref().is_none_or(room), "stack.padding")?;
                 if combine.is_some() {
                     check(children.iter().all(Node::has_area), "group.combine")?;
                     check(self.scroll.is_none(), "group.combine")?;
@@ -1105,7 +1305,8 @@ impl Node {
             NodeKind::Ellipse {} => true,
             NodeKind::Mark(mark) => {
                 mark.validate()?;
-                check(self.fill.is_none(), "node.fill")?;
+                check(self.fill.is_none() && self.fills.is_empty(), "node.fill")?;
+                check(self.strokes.is_empty(), "node.strokes")?;
                 return check(self.stroke.is_some(), "node.stroke");
             }
             NodeKind::Particles(particles) => {
@@ -1130,7 +1331,9 @@ impl Node {
         };
         check(!shape || sized, "node.size")?;
         check(shape || self.fill.is_none(), "node.fill")?;
-        check(shape || self.stroke.is_none(), "node.stroke")
+        check(shape || self.stroke.is_none(), "node.stroke")?;
+        check(shape || self.fills.is_empty(), "node.fills")?;
+        check(shape || self.strokes.is_empty(), "node.strokes")
     }
 }
 

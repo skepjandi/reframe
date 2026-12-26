@@ -6,7 +6,8 @@ import QtQuick.Layouts
 // Properties: graphic (the inspector's `graphic`, or null), canOpen (a graphic, text or sticker is
 //   selected), tool, pictures ([{id, name}]), pivotShown. Signals: toolPicked(tool, picture), openRequested(),
 //   closeRequested(), arranged(how), pointsRequested(on), pointsEdited(how), pathRequested(), pivotToggled(on), layerPicked(id, add), layerChanged(id, set),
-//   layerMoved(id, parent, index).
+//   layerMoved(id, parent, index), gradientPicked(path) ("" ends it), gradientEdited(args).
+// `gradientPath` is the gradient whose handles are on the picture; `kit` are the colours of the brand kit.
 ScrollArea {
     id: root
     name: qsTr("Draw")
@@ -15,6 +16,18 @@ ScrollArea {
     property string tool: "select"
     property var pictures: []
     property bool pivotShown: false
+    property string gradientPath: ""
+    property var kit: null
+    readonly property var gradients: graphic ? graphic.gradients || [] : []
+    readonly property var gradient: gradients.filter(function (own) { return own.path === root.gradientPath })[0] || gradients[0] || null
+    signal gradientPicked(string path)
+    signal gradientEdited(var args)
+    function gradientName(path) {
+        if (path.indexOf("fills.") === 0) return qsTr("Fill %1").arg(Number(path.split(".")[1]) + 2)
+        if (path.indexOf("strokes.") === 0) return qsTr("Line %1").arg(Number(path.split(".")[1]) + 2)
+        return path === "stroke.paint" ? qsTr("Line") : qsTr("Fill")
+    }
+    readonly property bool cut: layers.some(function (layer) { return layer.selected && (layer.cuts || layer.cut_by !== null && layer.cut_by !== undefined) })
     signal toolPicked(string tool, var picture)
     signal openRequested
     signal closeRequested
@@ -55,6 +68,8 @@ ScrollArea {
         { how: "intersect", icon: "contrast", name: qsTr("Keep only where the shapes meet"), least: 2 },
         { how: "exclude", icon: "ban", name: qsTr("Keep only where the shapes do not meet"), least: 2 },
         { how: "flatten", icon: "spline", name: qsTr("Make one path of the combined shapes"), least: 1, combined: true },
+        { how: "mask", icon: "square-dashed", name: qsTr("Use the upper layer as a mask for the others"), least: 2 },
+        { how: "release_mask", icon: "expand", name: qsTr("Release the mask"), least: 1, cut: true },
         { how: "group", icon: "group", name: qsTr("Group (Ctrl+G)"), least: 1 },
         { how: "ungroup", icon: "ungroup", name: qsTr("Ungroup (Ctrl+Shift+G)"), least: 1 },
         { how: "forward", icon: "arrow-up", name: qsTr("One up (])"), least: 1 },
@@ -200,6 +215,34 @@ ScrollArea {
             }
         }
 
+        RowLayout {
+            visible: root.gradient !== null
+            Layout.fillWidth: true
+            Txt { text: qsTr("Gradient"); font.weight: Font.Medium; Layout.fillWidth: true }
+            Dropdown {
+                visible: root.gradients.length > 1
+                name: qsTr("Which gradient")
+                model: root.gradients.map(function (own) { return { value: own.path, label: root.gradientName(own.path) } })
+                selection: root.gradients.indexOf(root.gradient)
+                onPicked: (index, value) => root.gradientPicked(value)
+            }
+            IconBtn {
+                icon: "vector-square"
+                name: qsTr("Handles on the picture")
+                size: Theme.touch ? Theme.hitMinTouch : Theme.controlHeight
+                checkable: true
+                follows: root.gradientPath !== ""
+                onToggled: on => root.gradientPicked(on && root.gradient ? root.gradient.path : "")
+            }
+        }
+        GradientList {
+            visible: root.gradient !== null
+            Layout.fillWidth: true
+            gradient: root.gradient
+            kit: root.kit
+            onEdited: args => root.gradientEdited(Object.assign({ path: root.gradient.path }, args))
+        }
+
         Txt { visible: root.selected > 0; text: qsTr("Arrange"); font.weight: Font.Medium }
         Flow {
             visible: root.selected > 0
@@ -212,7 +255,7 @@ ScrollArea {
                     icon: modelData.icon
                     name: modelData.name
                     size: Theme.touch ? Theme.hitMinTouch : Theme.controlHeight
-                    enabled: root.selected >= modelData.least && (!modelData.combined || root.combined)
+                    enabled: root.selected >= modelData.least && (!modelData.combined || root.combined) && (!modelData.cut || root.cut)
                     onActivated: root.arranged(modelData.how)
                 }
             }
@@ -259,10 +302,15 @@ ScrollArea {
                     id: row
                     required property int index
                     readonly property var own: root.layers[index] || ({ id: 0, name: "", kind: "", depth: 0, hidden: false, locked: false, selected: false })
+                    readonly property string cutBy: {
+                        var by = own.cut_by
+                        var cutter = by === null || by === undefined ? undefined : root.layers.filter(function (layer) { return layer.id === by })[0]
+                        return cutter ? cutter.name : ""
+                    }
                     property bool naming: false
                     width: list.width
                     height: list.rowHeight
-                    name: own.name + ", " + own.kind + (own.hidden ? qsTr(", hidden") : "") + (own.locked ? qsTr(", locked") : "") + (own.touched ? qsTr(", changed by the agent") : "")
+                    name: own.name + ", " + own.kind + (own.hidden ? qsTr(", hidden") : "") + (own.locked ? qsTr(", locked") : "") + (own.cuts ? qsTr(", is a mask") : "") + (cutBy !== "" ? qsTr(", cut by %1").arg(cutBy) : "") + (own.touched ? qsTr(", changed by the agent") : "")
                     selected: own.selected
                     keyActivates: !naming
                     onActivated: root.layerPicked(own.id, false)
@@ -314,6 +362,12 @@ ScrollArea {
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                             TapHandler { onDoubleTapped: row.naming = true }
+                        }
+                        Icon { // a mask, and what it cuts
+                            visible: (row.own.cuts === true || row.cutBy !== "") && !row.naming
+                            name: row.own.cuts ? "square-dashed" : "scissors"
+                            size: Theme.iconSizeSmall
+                            color: Theme.muted
                         }
                         Icon { // an agent changed it last
                             visible: row.own.touched === true && !row.naming

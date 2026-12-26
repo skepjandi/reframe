@@ -13,7 +13,7 @@ import QtQuick.Layouts
 //   (the frame with the black around it: handles stay inside of it).
 // Signals: playToggled(bool playing), seekRequested(ticks), stepRequested(frames),
 //   fullscreenToggled(bool) (the host sets `fullscreen`), safeAreasToggled(bool), loopToggled(bool),
-//   cropToggled(bool), pointPicked(x, y) while `picking`, importRequested(), addRequested(),
+//   cropToggled(bool), importRequested(), addRequested(),
 //   pictureTapped(x, y) and pictureOpened(x, y) (a double click), as shares of the picture.
 // A tap on the picture pauses while it plays and plays in full screen; otherwise it is for what is
 //   under it.
@@ -76,13 +76,12 @@ FocusScope {
     property bool canCrop: false
     signal loopToggled(bool on)
     signal cropToggled(bool on)
-    // while the host waits for a point of the picture: a tap reports it (0..1) instead of playing
+    // while the host takes a colour from the picture (`PicturePicker`), a tap does not play
     property bool picking: false
     // off while an open graphic takes the taps on the picture
     property bool tappable: true
     signal pictureTapped(real x, real y)
     signal pictureOpened(real x, real y)
-    signal pointPicked(real x, real y)
     // while a note is placed: a tap reports a point, a drag a box (0..1), Enter the whole picture (null)
     property bool pinning: false
     property var pins: []       // the notes to show now: [{pin, number}]
@@ -204,21 +203,6 @@ FocusScope {
                 onPositionChanged: mouse => {
                     canvasLook.pan(mouse.x - last.x, mouse.y - last.y)
                     last = Qt.point(mouse.x, mouse.y)
-                }
-            }
-            Item {  // eyedropper: over the frame and its handles
-                visible: root.picking
-                z: 20
-                x: canvas.x
-                y: canvas.y
-                width: canvas.width
-                height: canvas.height
-                Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Pick a colour from the picture")
-                HoverHandler { cursorShape: Qt.CrossCursor }
-                TapHandler {
-                    gesturePolicy: TapHandler.WithinBounds
-                    onTapped: point => root.pointPicked(point.position.x / canvas.width, point.position.y / canvas.height)
                 }
             }
             Item {  // the notes, above the frame and its handles

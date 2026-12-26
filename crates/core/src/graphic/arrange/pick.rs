@@ -70,14 +70,17 @@ impl Arranger<'_> {
     fn on_combined(&self, spot: &Spot<'_>, at: [f64; 2], reach: f64, loose: bool) -> bool {
         let map = spot.to_graphic;
         let scale = (map.a * map.d - map.b * map.c).abs().sqrt();
-        let line = spot.node.stroke.as_ref().map_or(0.0, |s| s.width / 2.0) * scale;
+        let line = spot
+            .node
+            .line_reach(spot.node.stroke.as_ref().map_or(0.0, |s| s.width))
+            * scale;
         let area = self.area_of(spot.node.id, (reach / 4.0).max(0.1));
         let lines: Vec<Line> = area
             .unwrap_or_default()
             .into_iter()
             .map(Line::closed)
             .collect();
-        let filled = spot.node.fill.is_some() || loose;
+        let filled = spot.node.all_fills().next().is_some() || loose;
         (filled && inside(&lines, at, FillRule::NonZero))
             || lines.iter().any(|own| distance(own, at) <= reach + line)
     }
@@ -122,14 +125,16 @@ fn touches(spot: &Spot<'_>, at: [f64; 2], reach: f64, loose: bool) -> bool {
     let p = back.apply(at);
     let map = spot.to_graphic;
     let scale = (map.a * map.d - map.b * map.c).abs().sqrt();
-    let line = spot.node.stroke.as_ref().map_or(0.0, |s| s.width / 2.0);
+    let line = spot
+        .node
+        .line_reach(spot.node.stroke.as_ref().map_or(0.0, |s| s.width));
     let reach = reach / scale.max(1e-9) + line;
     let [w, h] = spot.size;
     let near = (-reach..=w + reach).contains(&p[0]) && (-reach..=h + reach).contains(&p[1]);
     if !near {
         return false;
     }
-    let filled = spot.node.fill.is_some() || loose;
+    let filled = spot.node.all_fills().next().is_some() || loose;
     match &spot.node.kind {
         // Through it to what it marks, and through the snow to what is behind.
         NodeKind::Mark(_) => false,

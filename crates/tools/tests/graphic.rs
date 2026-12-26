@@ -631,7 +631,7 @@ fn gradients_shadows_and_blend_modes_are_written_as_in_css() {
     );
     for (property, wrong) in [
         ("fill", "linear-gradient(#ff0000)"),
-        ("fill", "conic-gradient(#ff0000, #00ff00)"),
+        ("fill", "repeating-linear-gradient(#ff0000, #00ff00)"),
         ("shadow", "4 6 #000000"),
         ("blend", "mulitply"),
     ] {
@@ -675,6 +675,10 @@ fn reach(node: Node) -> Vec<(&'static str, Reach)> {
         shadow: _,
         fill: _,
         stroke: _,
+        fills: _,
+        strokes: _,
+        corners: _,
+        grow: _,
         hand: _,
         scroll: _,
     } = node;
@@ -698,6 +702,13 @@ fn reach(node: Node) -> Vec<(&'static str, Reach)> {
         ("height", set("height", json!(9))),
         ("pin", set("pin_x", json!("end"))),
         ("safe", set("safe", json!(true))),
+        ("fills", set("more_fills", json!("#fff 50%"))),
+        ("strokes", set("more_strokes", json!("#fff 3"))),
+        (
+            "corners",
+            Not("a drawing has paths; `radius` is for pictures and rectangles"),
+        ),
+        ("grow", set("grow", json!("across"))),
         ("depth", set("depth", json!(0.5))),
         ("rotation", set("rotation", json!(12))),
         ("scale_x", set("scale_x", json!(2))),
@@ -807,4 +818,81 @@ fn an_agent_combines_shapes_and_makes_one_path_of_them() {
         { "do": "set", "node": "badge2", "changes": [{ "property": "combine", "value": "unite" }] },
     ]);
     draws.fails(json!({ "clip": clip, "edits": place }));
+}
+
+#[test]
+fn an_agent_gives_a_shape_more_looks() {
+    use reframe_core::graphic::LineAlign;
+    use reframe_core::visual::BlendMode;
+    let mut draws = Draws::new();
+    let clip = draws.card();
+    let set = |name: &str, property: &str, value: Value| json!([{ "do": "set", "node": name, "changes": [{ "property": property, "value": value }] }]);
+    let mut change = |name: &str, property: &str, value: Value| {
+        draws.draw(json!({ "clip": clip, "edits": set(name, property, value) }));
+        node(&draws, clip, name)
+    };
+    let bar = change(
+        "bar",
+        "more_fills",
+        json!("#ff000080; linear-gradient(90deg, #000, #fff) multiply 50%"),
+    );
+    assert_eq!(bar.fills.len(), 2);
+    assert_eq!(
+        (bar.fills[1].blend, bar.fills[1].opacity),
+        (BlendMode::Multiply, 0.5)
+    );
+    let bar = change("bar", "more_strokes", json!("#fff 12; #000 4 inside 50%"));
+    assert_eq!(bar.strokes[0].look.width, 12.0);
+    assert_eq!(bar.strokes[1].look.align, LineAlign::Inside);
+    let bar = change("bar", "more_strokes", json!("none"));
+    assert!(bar.strokes.is_empty());
+    change("bar", "stroke", json!("#123456"));
+    let bar = change("bar", "stroke_align", json!("outside"));
+    assert_eq!(bar.stroke.unwrap().align, LineAlign::Outside);
+    let bar = change(
+        "bar",
+        "fill",
+        json!("conic-gradient(from 90deg, #000, #fff)"),
+    );
+    assert!(matches!(bar.fill, Some(Paint::Angular { angle, .. }) if angle == 0.0));
+
+    let group = json!([{ "do": "group", "nodes": ["bar", "dot"], "name": "badge" }]);
+    draws.draw(json!({ "clip": clip, "edits": group }));
+    draws.fails(json!({ "clip": clip, "edits": set("badge", "padding", json!(5)) }));
+    for (name, property, value) in [
+        ("badge", "stack", json!("row")),
+        ("badge", "padding", json!("1 2 3 4")),
+        ("badge", "wrap", json!(true)),
+        ("bar", "grow", json!("across")),
+    ] {
+        draws.draw(json!({ "clip": clip, "edits": set(name, property, value) }));
+    }
+    let NodeKind::Group {
+        stack: Some(stack), ..
+    } = node(&draws, clip, "badge").kind
+    else {
+        panic!("no row");
+    };
+    assert_eq!((stack.padding, stack.wrap), ([1.0, 2.0, 3.0, 4.0], true));
+    let grow = node(&draws, clip, "bar").grow;
+    assert_eq!((grow.x, grow.y), (true, false));
+    for (name, property, value) in [
+        ("bar", "more_fills", "#fff melt"),
+        ("bar", "more_strokes", "4 #fff"),
+        ("bar", "grow", "up"),
+        ("bar", "stroke_align", "left"),
+    ] {
+        draws.fails(json!({ "clip": clip, "edits": set(name, property, json!(value)) }));
+    }
+    let photo = photo(&mut draws, "sun.png", [255, 200, 0, 255]);
+    let place = json!([{ "do": "place", "media": photo, "name": "sun", "x": 0, "y": 0, "width": 10, "height": 10 }]);
+    draws.draw(json!({ "clip": clip, "edits": place }));
+    for (radius, corners) in [
+        (json!("4 4 0 0"), Some([4.0, 4.0, 0.0, 0.0])),
+        (json!(3), None),
+    ] {
+        draws.draw(json!({ "clip": clip, "edits": set("sun", "radius", radius) }));
+        assert_eq!(node(&draws, clip, "sun").corners, corners);
+    }
+    draws.fails(json!({ "clip": clip, "edits": set("sun", "radius", json!("1 2 3")) }));
 }

@@ -523,7 +523,9 @@ ApplicationWindow {
             mediaSelection = ""
     }
     property bool cropping: false
-    property bool pickingColor: false
+    property bool pickingColor: false // for the chroma key
+    readonly property bool pointing: pickingColor || Colors.asking
+    Binding { target: Colors; property: "pickable"; value: win.page === "editor" && !shell.player.stageEmpty }
     // Notes on the picture. One about a moment is shown for a second.
     property bool pinning: false
     readonly property var pinsNow: {
@@ -1577,6 +1579,7 @@ ApplicationWindow {
         onTriggered: win.advanceE2e()
     }
     Component.onCompleted: {
+        Colors.used = function () { return act("used_colors", {}).data.colors || [] }
         showInPlace()
         // the scripted session gets its own config directory, so rebinding keys in the test
         // never touches the real user settings
@@ -1753,7 +1756,7 @@ ApplicationWindow {
                 readonly property real canvasOriginY: (height - canvas.height * canvasScale) / 2
                 readonly property var geometry: inspectorData.stage
                 // handles only while editing, on a clip the picture shows
-                readonly property bool handles: !shell.fullscreen && !backend.playing && !win.pickingColor
+                readonly property bool handles: !shell.fullscreen && !backend.playing && !win.pointing
                                                 && inspectorData.playhead_in_clip !== null
                 // a new mask is as large as the picture, so only one of the two has handles at a time
                 readonly property bool masking: handles && shell.tool === "mask" && (!Theme.phone || shell.toolPanel.opened)
@@ -1809,6 +1812,32 @@ ApplicationWindow {
                         Txt { anchors.centerIn: parent; width: Math.min(implicitWidth, parent.width); text: modelData.by; small: true }
                     }
                 }
+                PicturePicker {
+                    anchors.fill: parent
+                    z: 40
+                    visible: win.pointing
+                    pixel: stageContent.canvasScale
+                    colorsAt: (x, y) => {
+                        var result = act("colors_around", { x: x, y: y, reach: 4 })
+                        return result.ok ? result.data.colors : []
+                    }
+                    onCanceled: {
+                        Colors.cancel()
+                        if (win.pickingColor) {
+                            win.pickingColor = false
+                            act("start_color_pick", { on: false })
+                        }
+                    }
+                    onPicked: (x, y) => {
+                        var chroma = win.pickingColor
+                        win.pickingColor = false
+                        var result = act("pick_color", { x: x, y: y })
+                        if (Colors.asking)
+                            result.ok ? Colors.give(result.data.color) : Colors.cancel()
+                        else if (result.ok && chroma)
+                            act("set_property", { path: "chroma.color", value: result.data.color })
+                    }
+                }
                 StillBar {
                     id: stillBar
                     x: shell.player.stageBounds.x - shell.player.stageRect.x
@@ -1860,7 +1889,7 @@ ApplicationWindow {
                         GraphicOverlay {
                             id: graphicOverlay
                             grid: win.openStill !== null ? layoutSettings.grid : 0
-                            visible: (win.graphic !== null || win.drawTool !== "select") && !win.pinning && !shell.fullscreen && !backend.playing && !win.pickingColor
+                            visible: (win.graphic !== null || win.drawTool !== "select") && !win.pinning && !shell.fullscreen && !backend.playing && !win.pointing
                             anchors.fill: parent
                             graphic: win.graphic
                             run: (action, args) => act(action, args)
@@ -1871,6 +1900,8 @@ ApplicationWindow {
                             picture: win.drawPicture
                             menu: win.arrangeMenu
                             showPivot: win.showPivot
+                            gradient: win.gradientPath !== "" && win.graphic !== null
+                                      ? (win.graphic.gradients || []).filter(function (own) { return own.path === win.gradientPath })[0] || null : null
                             onToolDone: win.drawTool = "select"
                             onMenuPicked: entry => act("arrange_nodes", { how: entry.how })
                             Component.onCompleted: win.graphicStage = graphicOverlay
@@ -1999,7 +2030,7 @@ ApplicationWindow {
         player.onCopiesDeclined: win.tooHeavy = false
         player.cropping: win.cropping
         player.canCrop: win.canCrop
-        player.picking: win.pickingColor
+        player.picking: win.pointing
         player.pinning: win.pinning
         player.pins: win.pinsNow
         player.onPinningToggled: on => win.placeNote(on)
@@ -2012,12 +2043,6 @@ ApplicationWindow {
         player.onPinPicked: notesDialog.open()
         player.onLoopToggled: on => act("set_loop", { enabled: on })
         player.onCropToggled: on => win.cropping = on && win.canCrop
-        player.onPointPicked: (x, y) => {
-            win.pickingColor = false
-            var result = act("pick_color", { x: x, y: y })
-            if (result.ok)
-                act("set_property", { path: "chroma.color", value: result.data.color })
-        }
         onFullscreenToggled: on => win.setFullscreen(on)
         onMagnetToggled: on => act("set_magnet", { on: on })
         onPreviewScalePicked: scale => act("set_preview_scale", { scale: scale })
@@ -2628,6 +2653,7 @@ ApplicationWindow {
     property string drawTool: "select"
     property var drawPicture: null
     property bool showPivot: false
+    property string gradientPath: "" // whose handles are on the picture
     property var graphicStage: null
     onGraphicChanged: if (graphic === null) drawTool = "select"
     readonly property var arrangeMenu: [
@@ -2660,6 +2686,10 @@ ApplicationWindow {
             tool: win.drawTool
             pivotShown: win.showPivot
             onPivotToggled: on => win.showPivot = on
+            gradientPath: win.gradientPath
+            kit: win.project.brand ? win.project.brand.colors : null
+            onGradientPicked: path => win.gradientPath = path
+            onGradientEdited: args => act("edit_gradient", args)
             pictures: assetData.assets.filter(function (asset) { return asset.kind === "image" && !asset.missing })
             onToolPicked: (tool, picture) => {
                 win.drawPicture = picture === null ? null : Number(picture)

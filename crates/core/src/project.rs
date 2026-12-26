@@ -578,6 +578,7 @@ impl Project {
             timeline.tracks().any(|(track, _)| {
                 track.clips.iter().any(|clip| match &clip.kind {
                     ClipKind::Graphic(graphic) => graphic.needs_v8(),
+                    ClipKind::Text(content) => content.needs_v8(),
                     ClipKind::Compound { timeline } => newer(timeline),
                     _ => false,
                 })

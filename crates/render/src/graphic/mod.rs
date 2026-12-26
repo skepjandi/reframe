@@ -29,8 +29,8 @@ use reframe_core::graphic::combine;
 use reframe_core::graphic::hand::{Hand, Mark as HandMark, Particles, Shading, Tool};
 use reframe_core::graphic::layout::{Moment, Placed};
 use reframe_core::graphic::{
-    Cap, Fit, Graphic, ImageFit, Join, Matte, MatteBy, Node, NodeKind, NodeProperty as P, Paint,
-    Place,
+    Cap, Fit, Graphic, ImageFit, Join, LineAlign, Matte, MatteBy, Node, NodeKind,
+    NodeProperty as P, Paint, Place,
 };
 use reframe_core::motion::{Motion, Motions, Side, Wipe};
 use reframe_core::project::{AssetKind, Id};
@@ -654,7 +654,7 @@ impl Artist<'_> {
             NodeKind::Group { children, .. } if node.combined().is_none() => children.len() > 1,
             NodeKind::Device(device) => device.flat,
             NodeKind::Chart { .. } => true,
-            _ => (node.fill.is_some() && node.stroke.is_some()) || node.hand.is_some(),
+            _ => node.all_fills().count() + node.all_strokes().count() > 1 || node.hand.is_some(),
         };
         let layered = node.shadow.is_some()
             || node.matte.is_some()
@@ -662,6 +662,7 @@ impl Artist<'_> {
             || self.blur_of(placed) > 0.0
             || motion.glow > 0.0
             || worked_over(node)
+            || mixes(node)
             || (alpha < 1.0 && parts);
         let at = At { alpha, ..at };
         let shape = node.combined().is_some()
@@ -677,7 +678,8 @@ impl Artist<'_> {
         // The outline of a shape is drawn along its line and a chart grows; everything else comes
         // from the left.
         let grows = matches!(node.kind, NodeKind::Chart { .. });
-        let wipe = match grows || (shape && node.stroke.is_some()) {
+        let lined = node.all_strokes().next().is_some();
+        let wipe = match grows || (shape && lined) {
             true => motion.wipe,
             false => look::wiped(motion),
         };
@@ -1097,23 +1099,34 @@ impl Artist<'_> {
         let sketch = self.sketch(node);
         let drawn = placed.motion.drawn;
         let color = |property| self.moment.value(node, property)?.color();
-        if let Some(fill) = &node.fill {
-            // An outline that is being drawn fills up once most of it is there.
-            let filled = match node.stroke.is_some() {
-                true => ((drawn - 0.6) / 0.4).clamp(0.0, 1.0) as f32,
-                false => 1.0,
-            };
-            let rule = shape::fill_rule(node);
+        let lined = node.all_strokes().next().is_some();
+        // An outline that is being drawn fills up once most of it is there.
+        let filled = match lined {
+            true => ((drawn - 0.6) / 0.4).clamp(0.0, 1.0) as f32,
+            false => 1.0,
+        };
+        let rule = shape::fill_rule(node);
+        let fills = node.fill.iter().map(|fill| {
+            let color = color(P::FillColor);
+            (fill, color, 1.0, BlendMode::SourceOver)
+        });
+        let more = node.fills.iter().filter(|coat| !coat.hidden);
+        let more = more.map(|coat| {
+            let blend = sk_blend(coat.blend);
+            (&coat.look, None, coat.opacity as f32, blend)
+        });
+        for (fill, color, opacity, blend) in fills.chain(more) {
             let hatched = sketch.filter(|sketch| sketch.hand.shading != Shading::Solid);
             if let Some(sketch) = hatched {
                 // Line by line, after the outline when there is one.
-                let there = match node.stroke.is_some() {
+                let there = match lined {
                     true => (drawn - 0.5) / 0.5,
                     false => drawn,
                 };
                 let (lines, width) = sketch.hatching(&outline, rule, there as f32);
-                let alpha = at.alpha * thin(&sketch);
-                let paint = shape::paint_of(fill, color(P::FillColor), size, alpha);
+                let alpha = at.alpha * thin(&sketch) * opacity;
+                let mut paint = shape::paint_of(fill, color, size, alpha);
+                paint.blend_mode = blend;
                 let stroke = tiny_skia::Stroke {
                     width,
                     line_cap: tiny_skia::LineCap::Round,
@@ -1126,25 +1139,70 @@ impl Artist<'_> {
             } else {
                 let area = sketch.and_then(|sketch| sketch.area(&outline));
                 let area = area.as_ref().unwrap_or(&outline);
-                let paint = shape::paint_of(fill, color(P::FillColor), size, at.alpha * filled);
+                let mut paint = shape::paint_of(fill, color, size, at.alpha * filled * opacity);
+                paint.blend_mode = blend;
                 far::fill(canvas, area, &paint, rule, at.place, mask);
             }
         }
-        if let Some(stroke) = &node.stroke {
-            let trim = [P::TrimStart, P::TrimEnd].map(|property| self.number(node, property));
-            let broad = self.broad(placed);
+        let broad = self.broad(placed);
+        let trimmed = |start: f64, end: f64| [start, start + (end - start) * drawn];
+        let lines = node.stroke.iter().map(|stroke| {
+            let [start, end] = [P::TrimStart, P::TrimEnd].map(|p| self.number(node, p));
             let now = StrokeNow {
                 color: color(P::StrokeColor),
+                blend: BlendMode::SourceOver,
                 width: broad.unwrap_or_else(|| self.number(node, P::StrokeWidth)),
                 dash_offset: self.number(node, P::DashOffset),
-                trim: [trim[0], trim[0] + (trim[1] - trim[0]) * drawn],
+                trim: trimmed(start, end),
                 trim_offset: self.number(node, P::TrimOffset),
             };
+            (stroke, now, 1.0)
+        });
+        let more = node.strokes.iter().filter(|coat| !coat.hidden);
+        let more = more.map(|coat| {
+            let line = &coat.look;
+            let now = StrokeNow {
+                color: None,
+                blend: sk_blend(coat.blend),
+                width: line.width,
+                dash_offset: line.dash_offset,
+                trim: trimmed(line.trim_start, line.trim_end),
+                trim_offset: line.trim_offset,
+            };
+            (line, now, coat.opacity as f32)
+        });
+        for (stroke, now, opacity) in lines.chain(more) {
+            let alpha = at.alpha * opacity;
             let Some(sketch) = sketch else {
+                let side = match shape::closed(&outline) {
+                    true => stroke.align,
+                    false => LineAlign::Center,
+                };
+                if side == LineAlign::Center {
+                    shape::stroke(canvas, mask, &outline, stroke, now, size, at.place, alpha);
+                    continue;
+                }
+                // Twice as wide, and only the half that is wanted.
+                let inside = side == LineAlign::Inside;
+                let window = (canvas.width(), canvas.height());
+                let Some(half) = far::side(mask, window, &outline, rule, at.place, inside) else {
+                    continue;
+                };
+                let wide = StrokeNow {
+                    width: now.width * 2.0,
+                    ..now
+                };
                 shape::stroke(
-                    canvas, mask, &outline, stroke, now, size, at.place, at.alpha,
+                    canvas,
+                    Some(&half),
+                    &outline,
+                    stroke,
+                    wide,
+                    size,
+                    at.place,
+                    alpha,
                 );
-                return;
+                continue;
             };
             let round = reframe_core::graphic::Outline {
                 cap: if broad.is_some() {
@@ -1155,7 +1213,7 @@ impl Artist<'_> {
                 join: Join::Round,
                 ..stroke.clone()
             };
-            let alpha = at.alpha * thin(&sketch);
+            let alpha = alpha * thin(&sketch);
             for line in sketch.strokes(&outline) {
                 shape::stroke(canvas, mask, &line, &round, now, size, at.place, alpha);
             }
@@ -1310,9 +1368,11 @@ impl Artist<'_> {
             ),
             ..tiny_skia::Paint::default()
         };
-        let radius = self.number(placed.node, P::CornerRadius) as f32;
-        let seen = [w.min(dw) as f32, h.min(dh) as f32];
-        let Some(outline) = shape::rounded_rect(seen[0], seen[1], radius) else {
+        let seen = [w.min(dw), h.min(dh)];
+        let radius = self.number(placed.node, P::CornerRadius);
+        let radii = placed.node.radii(seen, radius);
+        let [wide, high] = seen.map(|side| side as f32);
+        let Some(outline) = shape::corners_rect(wide, high, radii) else {
             return Ok(());
         };
         let to = Transform::from_translate(corner[0].max(0.0), corner[1].max(0.0));
@@ -1407,7 +1467,8 @@ impl Artist<'_> {
                 let bounds = self.outline(placed, scale_of(place))?.bounds();
                 // A sharp corner reaches up to four times half the width.
                 let line = self.broad(placed);
-                let line = line.unwrap_or_else(|| self.number(node, P::StrokeWidth)) as f32 * 2.0;
+                let line = line.unwrap_or_else(|| self.number(node, P::StrokeWidth));
+                let line = node.line_reach(line) as f32 * 4.0;
                 let line = line + node.hand.map_or(0.0, |hand| hand::strays(&bounds, &hand));
                 let edges = [bounds.left(), bounds.top(), bounds.right(), bounds.bottom()];
                 Area(edges).grown(line).placed(place)
@@ -1509,6 +1570,16 @@ fn helpers(node: &Node) -> impl Iterator<Item = Id> {
     node.matte.map(|matte| matte.node).into_iter().chain(shown)
 }
 
+/// Whether its fills and lines blend with each other, which needs a layer so that they do not with what is
+/// below.
+fn mixes(node: &Node) -> bool {
+    let fills = node.fills.iter().map(|coat| (coat.hidden, coat.blend));
+    let lines = node.strokes.iter().map(|coat| (coat.hidden, coat.blend));
+    fills
+        .chain(lines)
+        .any(|(hidden, blend)| !hidden && blend != CoreBlend::Normal)
+}
+
 fn blends(node: &Node) -> bool {
     node.blend != CoreBlend::Normal || node.children().iter().any(blends)
 }
@@ -1519,6 +1590,7 @@ fn effort(node: &Node) -> usize {
         || node.blur > 0.0
         || node.shadow.is_some()
         || node.matte.is_some()
+        || mixes(node)
         || node.hand.is_some();
     let own = if heavy { WORTH_KEEPING } else { 1 };
     own + node.children().iter().map(effort).sum::<usize>()

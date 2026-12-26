@@ -2,6 +2,7 @@
 //! dragging, and arranging. The geometry is [`reframe_core::graphic::arrange`]; every edit is an
 //! ordinary operation.
 
+mod gradient;
 mod make;
 mod motion;
 mod points;
@@ -15,7 +16,7 @@ use reframe_core::graphic::affine::Affine;
 use reframe_core::graphic::arrange::{Area, Arranger, Axis, Copied, Edge, Guide, Ruled};
 use reframe_core::graphic::combine::Combine;
 use reframe_core::graphic::layout::Moment;
-use reframe_core::graphic::{Node, NodeKind};
+use reframe_core::graphic::{Graphic, Matte, Node, NodeKind};
 use reframe_core::project::Project;
 use reframe_core::{Id, Operation, Ticks};
 use serde_json::{Map, Value, json};
@@ -24,6 +25,7 @@ use crate::actions::Outcome;
 use crate::error::{AppError, Result};
 use crate::state::EditorState;
 
+pub use gradient::{GradientEdit, GradientJson, StopJson};
 pub use make::{PenPoint, Tool};
 pub(crate) use motion::Tried;
 pub use motion::presets;
@@ -88,7 +90,21 @@ pub struct Way {
     pub grid: f64,
 }
 
-pub(crate) fn clip_in(project: &Project, id: Id) -> Result<&Clip> {
+pub(crate) fn changed_nodes(
+    clip: Id,
+    changes: impl IntoIterator<Item = (Id, Value)>,
+) -> Vec<Operation> {
+    let one = |(node, changes)| match changes {
+        Value::Object(changes) => Some(Operation::UpdateNode {
+            clip,
+            node,
+            changes,
+        }),
+        _ => None,
+    };
+    changes.into_iter().filter_map(one).collect()
+}
+fn clip_in(project: &Project, id: Id) -> Result<&Clip> {
     let clip = project.clip(id);
     clip.ok_or_else(|| AppError::missing("the graphic is gone"))
 }
@@ -503,6 +519,37 @@ impl EditorState {
 
     // --------------------------------------------------------------- arranging
 
+    fn own_graphic(&self) -> Result<&Graphic> {
+        let clip = clip_in(self.project(), self.open_clip()?)?;
+        match &clip.kind {
+            ClipKind::Graphic(graphic) => Ok(graphic),
+            _ => Err(AppError::state("that is not a graphic")),
+        }
+    }
+
+    /// The uppermost of the nodes cuts the others to its shape.
+    fn masked(&self, nodes: &[Id]) -> Result<Vec<Operation>> {
+        fn beside<'a>(all: &'a [Node], ids: &[Id]) -> Option<&'a [Node]> {
+            if all.iter().any(|node| ids.contains(&node.id)) {
+                return Some(all);
+            }
+            all.iter().find_map(|node| beside(node.children(), ids))
+        }
+        let graphic = self.own_graphic()?;
+        let chosen = beside(&graphic.nodes, nodes).unwrap_or_default().iter();
+        let mut chosen: Vec<&Node> = chosen.filter(|node| nodes.contains(&node.id)).collect();
+        if chosen.len() < 2 || chosen.len() != nodes.len() {
+            let reason = "select two or more layers that lie beside each other; the upper one cuts";
+            return Err(AppError::state(reason));
+        }
+        let Some(cutter) = chosen.pop() else {
+            return Ok(Vec::new());
+        };
+        let matte = json!({ "matte": { "node": cutter.id.0 } });
+        let cut = chosen.into_iter().map(|node| (node.id, matte.clone()));
+        Ok(changed_nodes(self.open_clip()?, cut))
+    }
+
     /// Everything that is done to a selection with one press.
     pub fn arrange_nodes(&mut self, how: &str) -> Result<Outcome> {
         if how == "delete" && self.drawing.points.is_some() {
@@ -558,6 +605,26 @@ impl EditorState {
                     self.take(vec![fresh], false);
                 }
                 Ok(made)
+            }
+            "mask" => {
+                let ops = self.masked(&nodes)?;
+                self.batch(ops)
+            }
+            "release_mask" => {
+                let graphic = self.own_graphic()?;
+                let mut ops = Vec::new();
+                graphic.visit(&mut |node| {
+                    let mine =
+                        |matte: Matte| nodes.contains(&node.id) || nodes.contains(&matte.node);
+                    if node.matte.is_some_and(mine) {
+                        ops.push((node.id, json!({ "matte": null })));
+                    }
+                });
+                if ops.is_empty() {
+                    return Err(AppError::state("nothing that is selected is cut by a mask"));
+                }
+                let clip = self.open_clip()?;
+                self.batch(changed_nodes(clip, ops))
             }
             "flatten" => {
                 let ops = self.arranger(|arranger, map| {

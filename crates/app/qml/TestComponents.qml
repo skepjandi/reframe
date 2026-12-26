@@ -995,6 +995,57 @@ QtObject {
         t.key(Qt.Key_Delete)
         t.same([names(), stage.log[1][1].side], [["nudge_nodes", "nudge_handle", "arrange_nodes"], "after"], "points and handles go by the keys")
         t.clear()
+
+        holder = t.make('Item { x: 20; y: 20; width: 600; height: 400 }')
+        var fade = '({ path: "fill", kind: "linear", from: [50, 50], to: [250, 50], stops: [{ at: 0, color: "#FF0000FF", place: [50, 50] }, { at: 0.6, color: "#0000FFFF", place: [170, 50] }] })'
+        stage = t.make('GraphicOverlay { width: 600; height: 400; canvasScale: 2; graphic: ({ nodes: [2], boxes: [], around: null, pivot: null, words: null, sections: [], layers: [] }); gradient: ' + fade
+                       + '; property var log: []; run: (action, args) => { log.push([action, args]); return { ok: true, data: { guides: [] } } } }', holder)
+        t.settle()
+        names = function () { return stage.log.map(function (entry) { return entry[0] }) }
+        t.drag(t.at(holder, 500, 100), t.at(holder, 520, 140))
+        last = stage.log[stage.log.length - 2]
+        t.same([names()[0], names()[names().length - 1], last[1].how, last[1].path], ["begin_gesture", "end_gesture", "end", "fill"], "the end of a gradient is dragged")
+        t.near(last[1].y, 70, 1, "to where the pointer is")
+        stage.log = []
+        var beside = 100 + Theme.space5
+        t.drag(t.at(holder, 340, beside), t.at(holder, 400, beside))
+        last = stage.log[stage.log.length - 2]
+        t.same([last[1].how, last[1].index], ["stop", 1], "and a colour of it")
+        t.clear()
+
+        var list = t.make('GradientList { width: 280; gradient: ' + fade + '; property var log: []; onEdited: args => log.push(args) }')
+        t.settle()
+        t.near(list.room(), 0.3, 1e-9, "one more colour goes into the largest gap")
+        t.check(!findByName(list, "Take colour 1 away").enabled, "two colours are the least")
+        t.clear()
+
+        var layersCut = '[{ id: 2, name: "Star", kind: "polygon", depth: 0, parent: null, index: 1, selected: false, cuts: true, cut_by: null }, { id: 1, name: "Photo", kind: "image", depth: 0, parent: null, index: 0, selected: true, cuts: false, cut_by: 2 }]'
+        draw = t.make('DrawPanel { width: 300; height: 700; graphic: ({ nodes: [1], layers: ' + layersCut + ' }) }')
+        t.settle()
+        t.check(findWhere(draw, function (it) { return String(it.name).indexOf("Photo, image") === 0 && it.name.indexOf("cut by Star") > 0 }) !== null, "a layer says what cuts it")
+        t.check(draw.cut && findByName(draw, "Release the mask").enabled, "and can be released")
+        t.clear()
+
+        holder = t.make('Item { x: 20; y: 20; width: 400; height: 300 }')
+        var picker = t.make('PicturePicker { width: 400; height: 300; pixel: 2; property var log: []; colorsAt: (x, y) => ["#111111FF", "#222222FF", "#333333FF", "#444444FF", "#555555FF", "#666666FF", "#777777FF", "#888888FF", "#999999FF"];'
+                            + ' onPicked: (x, y) => log.push([x, y]); onCanceled: log.push("no") }', holder)
+        t.settle()
+        picker.forceActiveFocus()
+        picker.look(200, 150)
+        t.key(Qt.Key_Right)
+        t.key(Qt.Key_Down, Qt.ShiftModifier)
+        t.key(Qt.Key_Return)
+        t.key(Qt.Key_Escape)
+        t.same(picker.log, [[202 / 400, 170 / 300], "no"], "the keys take a colour, a pixel at a time")
+        t.same(findWhere(picker, function (it) { return it.middle !== undefined }).middle, "#555555FF", "the magnifier shows the one in the middle")
+        t.clear()
+
+        var got = []
+        Colors.ask(function (hex) { got.push(hex) })
+        t.check(Colors.asking, "a field asks for a colour")
+        Colors.give("#010203FF")
+        Colors.give("#040506FF")
+        t.same([got, Colors.asking], [["#010203FF"], false], "and gets it once")
     }
 
     // ---- stores and split panes ----------------------------------------------------------------------------

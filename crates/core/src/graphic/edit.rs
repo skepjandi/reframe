@@ -177,6 +177,12 @@ pub(crate) fn update(clip: &mut Clip, id: Id, changes: &Map<String, Value>) -> R
     if !names(changes, &["kind", "content", "spans"]) {
         keep_spans(node, &mut changed);
     }
+    if !matches!(
+        changed.kind,
+        NodeKind::Rectangle { .. } | NodeKind::Image { .. }
+    ) {
+        changed.corners = None;
+    }
     match changed.children_mut() {
         Some(slot) => *slot = children,
         None if children.is_empty() => {}

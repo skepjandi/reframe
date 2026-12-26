@@ -9,6 +9,7 @@ pub mod brand;
 pub mod bundled;
 pub mod charts;
 pub mod check;
+mod colors;
 mod dictation;
 pub mod dispatch;
 pub mod downloads;

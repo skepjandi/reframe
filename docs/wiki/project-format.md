@@ -132,11 +132,14 @@ Node {
   depth?                                 // 0 stays, 1 (the default) moves with the camera, up to 4 is in front; not inside groups
   rotation?, scale_x?, scale_y?, pivot_x?, pivot_y?, opacity?, blend?, blur?, shadow?
   matte { node, by: alpha | brightness, invert }?   // cut to the shape of a node beside it, which is not drawn itself
-  fill: Paint?, stroke { paint, width, cap, join, dash[], dash_offset, trim_start, trim_end, trim_offset }?   // shapes only
+  fill: Paint?, stroke { paint, width, cap, join, dash[], dash_offset, trim_start, trim_end, trim_offset, align: center | inside | outside }?   // shapes only
+  fills? [{ look: Paint, opacity?, blend?, hidden? }], strokes? [{ look: stroke, opacity?, blend?, hidden? }]   // over fill and stroke, each at most 8 together with it (v8)
+  corners [4 numbers]?                   // rectangles and pictures: upper left, upper right, lower right, lower left, in place of corner_radius (v8)
+  grow { x, y }?                         // in a row or column: takes the room that is left (v8)
   hand { tool: pen | marker | pencil | chalk, rough, shading: solid | hachure | cross | scribble, seed, boil }?   // not for groups
   scroll [x, y]?                         // groups with a size: units a second
 }
-kind    group { stack {direction, gap, align}?, clip, combine?, children[] } | rectangle { corner_radius } | ellipse
+kind    group { stack {direction, gap, align, padding[4]?, wrap?}?, clip, combine?, children[] } | rectangle { corner_radius } | ellipse
         | polygon { points, inner_ratio? } | path { data, view?, rule } | text { content: TextContent, fit: grow | shrink, vertical }
         | image { asset, fit: contain | cover | stretch, corner_radius }
         | mark { on, shape: underline | circle | box | cross_out | highlight | arrow, words?, gap }
@@ -145,12 +148,16 @@ kind    group { stack {direction, gap, align}?, clip, combine?, children[] } | r
                    turn?, tilt?, roll?, zoom?, lens?, light?, shadow?, glare?, scroll? }
 Screen  media { asset, from?, speed?, fit? } | node { node }           // a node beside the device, which is not drawn itself
 Touch   { at, x, y, to?, duration? }                                  // times of the clip, places as fractions of the screen
-Paint   solid { color } | linear { from, to, stops[] } | radial { center, radius, stops[] }   // points are fractions of the node's box
+Paint   solid { color } | linear { from, to, stops[] } | radial { center, radius, stops[] } | angular { center, angle, stops[] }   // points are fractions of the node's box
 ```
 
 **Other shapes of canvas.** Nodes are placed for the design size. On another canvas a graphic with `fit: canvas` covers it: the shorter sides match, and the pins say what each node does with the longer one. It keeps its distance to an edge or to the middle, grows with the canvas (`stretch`), or moves and grows in proportion (`scale`). Groups pass this on to their children. `safe` moves a node inside the safe area, 5% from every edge, and breaks text into more lines or makes the node smaller if it must. With `fit: own` a graphic keeps its shape, one unit to a canvas pixel, like a sticker. Without a width or height a node is as big as its content, and `x` or `y` then says where its pin holds: an edge or the middle. A box turned by `rotation` counts as if it were upright.
 
 **Charts:** a node of the type `chart` keeps its data in `chart`: `{kind, labels[], series[]{name, color?, values[], x?}, states[]{name, values[][]}, first_state?, state, horizontal, stacked, number{decimals?, prefix, suffix, compact, decimal_comma}, range?, highlight?, title?, source?, values, style}`. The kinds are `bar`, `line`, `area`, `donut`, `progress`, `number`, `table`, `scatter` and `race`. `null` is a missing value: a line breaks there. `states` are other numbers for the same labels; keyframes of `node.<id>.chart.state` move from one to the next. The animation preset `draw` makes a chart grow. `style` is a `TextContent` for everything written in it. Bars and areas begin at zero unless `range` says otherwise, and then the axis gets a mark. At most 200 labels, 20 series, 200 states and 20,000 numbers.
+
+**Fills and lines** are drawn from the bottom to the top: `fill`, `fills`, `stroke`, `strokes`. Keyframes are for `fill` and `stroke` only. `blend` of one of the others is with what the shape has below it, not with what is under the shape. A line `inside` or `outside` needs a closed shape; an open line and one drawn by hand lie in the middle. `corners` that do not fit get smaller together, as in CSS. An `angular` paint runs clockwise around `center` from `angle` (0 points right) and is stretched with the box, as a `radial` one is.
+
+**Rows and columns.** With a size and `wrap`, what does not fit goes on in another row; `gap` is between the rows, too. Children with `grow` share what the others leave along the row, and are as high as the row across it; without a size of the group there is nothing to share, and they keep their own.
 
 **Drawn by hand** (`graphic/hand.rs`, #123). `hand` makes the lines of a shape stray, puts its fill on in lines, and shakes the edges of letters and pictures. The same `seed` gives the same drawing; `boil` shows one of five drawings after the other, each for that time. A `mark` has no place of its own: it lies on the node beside it that it names, or on some words of it, moves and turns with it, and is deleted with it. `draw` and the trims draw it on. It cannot lie on another mark.
 
@@ -323,7 +330,7 @@ Tracking and auto reframe write ordinary keyframes, which the user edits: those 
 
 **v6 → v7:** `stabilization` and `deflicker` held one measured value per clip frame, which a split, trim or re-time made wrong. Only the setting is kept (`{}`), also inside compound clips. The app measures the videos again in the background, and the command line does before an export ([Analysis](#analysis)). `animation_in`, `animation_out` and `animation_loop` become the list `animations`; files of version 7 written between two releases are changed the same way.
 
-**v7 → v8:** version stamp only; v8 adds `kind`, and `guides` of a still (lines to put things along, at most 100 each way, never drawn), and `combine` of a group node (`unite`, `subtract`, `intersect`, `exclude`): the shapes, texts and groups in it are drawn as one shape with the group's own `fill` and `stroke`.
+**v7 → v8:** version stamp only; v8 adds `kind`, and `guides` of a still (lines to put things along, at most 100 each way, never drawn), and `combine` of a group node (`unite`, `subtract`, `intersect`, `exclude`): the shapes, texts and groups in it are drawn as one shape with the group's own `fill` and `stroke`. Also in v8, all optional: more fills and lines of a node (`fills`, `strokes`), a line inside or outside of the edge (`align`), `corners`, the `angular` paint, and in rows and columns `padding` (top, right, bottom, left), `wrap` and `grow`. A project without any of these still opens in the builds before.
 
 ## Operations
 

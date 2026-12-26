@@ -37,7 +37,7 @@ use serde_json::{Map, Value, json};
 use crate::actions::Outcome;
 use crate::begin::NewProject;
 use crate::downloads::Consent;
-use crate::drawing::{Grip, Hold, PenPoint, Tool, Way};
+use crate::drawing::{GradientEdit, Grip, Hold, PenPoint, Tool, Way};
 use crate::error::{AppError, Result};
 use crate::export_job::{ExportSettings, available_colors};
 use crate::registries::brief_aspect;
@@ -184,6 +184,8 @@ pub const ACTIONS: &[&str] = &[
     "remove_chroma_key",
     "start_color_pick",
     "pick_color",
+    "colors_around",
+    "used_colors",
     // speed, audio
     "set_speed",
     "reverse",
@@ -281,6 +283,7 @@ pub const ACTIONS: &[&str] = &[
     "add_point",
     "nudge_handle",
     "edit_points",
+    "edit_gradient",
     "to_path",
     "set_node",
     "toggle_node_key",
@@ -1306,6 +1309,11 @@ impl EditorState {
             "remove_mask" => self.remove_mask(a.opt_id("clip")?),
             "start_color_pick" => self.start_color_pick(a.opt_id("clip")?, a.flag("on", true)?),
             "pick_color" => self.pick_color(a.f64("x")?, a.f64("y")?),
+            "colors_around" => {
+                let reach = a.opt_u32("reach")?.unwrap_or(4) as usize;
+                self.colors_around(a.f64("x")?, a.f64("y")?, reach)
+            }
+            "used_colors" => Ok(self.used_colors()),
             "set_chroma_key" => self.set_chroma_key(
                 a.opt_id("clip")?,
                 a.color("color")?,
@@ -1766,6 +1774,19 @@ impl EditorState {
             "add_point" => self.add_point(a.point("x", "y")?, a.opt_f64("reach")?.unwrap_or(0.0)),
             "nudge_handle" => self.nudge_handle(side_of(a.str("side")?)?, a.point("dx", "dy")?),
             "edit_points" => self.edit_points(a.str("how")?, a.opt_f64("within")?),
+            "edit_gradient" => {
+                let edit = GradientEdit {
+                    how: a.str("how")?.to_owned(),
+                    index: a.opt_u32("index")?.unwrap_or(0) as usize,
+                    point: match a.opt_f64("x")? {
+                        Some(_) => Some(a.point("x", "y")?),
+                        None => None,
+                    },
+                    at: a.opt_f64("at")?,
+                    color: a.color("color")?,
+                };
+                self.edit_gradient(a.str("path")?, &edit)
+            }
             "to_path" => self.to_path(),
             "set_node" => self.set_node(a.str("path")?, a.get("value").unwrap_or(&Value::Null)),
             "toggle_node_key" => self.toggle_node_key(a.str("path")?),

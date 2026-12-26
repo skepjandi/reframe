@@ -23,8 +23,8 @@ pub struct Copied {
 }
 
 /// How a node looks, without what it is.
-const LOOKS: [&str; 7] = [
-    "fill", "stroke", "shadow", "opacity", "blend", "blur", "hand",
+const LOOKS: [&str; 10] = [
+    "fill", "stroke", "fills", "strokes", "corners", "shadow", "opacity", "blend", "blur", "hand",
 ];
 /// What the style of a text is made of, besides its words.
 const NOT_STYLE: [&str; 4] = ["text", "spans", "area", "path"];
@@ -523,10 +523,12 @@ impl<'a> Arranger<'a> {
             for (field, value) in style {
                 match field.as_str() {
                     // A text has no fill of its own to give.
-                    "fill" | "stroke" if shape && !from_text => {
+                    "fills" | "strokes" if matches!(kind, NodeKind::Mark(_)) => {}
+                    "fill" | "stroke" | "fills" | "strokes" if shape && !from_text => {
                         changes.insert(field.clone(), value.clone());
                     }
-                    "fill" | "stroke" => {}
+                    "fill" | "stroke" | "fills" | "strokes" => {}
+                    "corners" if !round => {}
                     "content" if text => {
                         changes.insert("kind".into(), serde_json::json!({ "content": value }));
                     }

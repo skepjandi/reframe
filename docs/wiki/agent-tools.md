@@ -409,6 +409,8 @@ Effect: file.
 | `set_lut_colors` | only the person who has the table knows what it was made for |
 | `start_color_pick` | for clicking on the picture |
 | `pick_color` | for clicking on the picture |
+| `colors_around` | for clicking on the picture |
+| `used_colors` | for choosing a colour by hand |
 | `add_pin` | notes are what the user tells the agent |
 | `remove_pin` | only the user deletes a note |
 | `open_still` | what the player shows is up to the user |
