@@ -8,6 +8,17 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(ui): a canvas for photos and designs
+
+**Area:** `feat(ui)`, `feat(render)`, `feat(session)`
+
+- An open picture can be zoomed from 5% to 6400% and moved: Ctrl or Cmd with the wheel, a pinch, Space or the middle button and a drag, or the menu under it. Shapes and letters are drawn anew at every size, so they stay sharp, and from 400% on a photo shows its pixels (#307).
+- Rulers, guides that are pulled out of them and are kept with the picture, and a grid. What is dragged catches on all three.
+- Photo and design projects show no timeline until you ask for it. All pictures of the project are in a strip, to add, copy, name, sort and delete.
+- V, R, O, P and T choose the tools while the canvas has the focus. They can be changed like all shortcuts.
+- What an agent just changed is outlined for a moment and marked in the layers, and a picture that is still to come shows its words.
+- A shape that is drawn very small is no longer taken for a click and made large.
+
 ### feat(core): a project can begin as a photo or a design
 
 **Area:** `feat(core)`, `feat(session)`, `feat(ui)`, `feat(cli)`

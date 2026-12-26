@@ -30,6 +30,7 @@ use reframe_core::{
 };
 use reframe_fx::effects::{self, ParamKind};
 use reframe_media::VideoColors;
+use reframe_render::Window;
 use serde_json::{Map, Value, json};
 
 use crate::actions::Outcome;
@@ -203,6 +204,7 @@ pub const ACTIONS: &[&str] = &[
     "translate_still",
     "remove_still",
     "open_still",
+    "look_at",
     "find_moments",
     "close_moments",
     "export_stills",
@@ -1361,6 +1363,13 @@ impl EditorState {
                     slices: a.opt_u32("slices")?,
                     set: a.opt_str("set")?.map(str::to_owned),
                     background: a.color("background")?,
+                    guides: match a.get("guides") {
+                        None | Some(Value::Null) => None,
+                        Some(lines) => Some(
+                            serde_json::from_value(lines.clone())
+                                .map_err(|_| bad("guides", "{x: [numbers], y: [numbers]}"))?,
+                        ),
+                    },
                     index,
                 };
                 self.set_still(a.id("still")?, &change)
@@ -1377,6 +1386,20 @@ impl EditorState {
             "remove_still" => self.remove_still(a.id("still")?),
             "open_still" => {
                 self.open_still(a.opt_id("still")?, a.opt_str("language")?)?;
+                none
+            }
+            "look_at" => {
+                let window = match a.opt_f64("scale")? {
+                    None => None,
+                    Some(scale) => Some(Window {
+                        x: a.f64("x")?,
+                        y: a.f64("y")?,
+                        scale,
+                        width: a.u32("width")?,
+                        height: a.u32("height")?,
+                    }),
+                };
+                self.look_at(window)?;
                 none
             }
             "find_moments" => {
@@ -1664,6 +1687,7 @@ impl EditorState {
                     uniform: a.flag("uniform", false)?,
                     centered: a.flag("centered", false)?,
                     snap: a.opt_f64("snap")?.unwrap_or(0.0),
+                    grid: a.opt_f64("grid")?.unwrap_or(0.0),
                 },
             ),
             "end_drag" => {

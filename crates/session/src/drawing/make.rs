@@ -176,7 +176,8 @@ impl EditorState {
                 let back = map.inverse()?;
                 let [mut from, mut to] = [from, to].map(|p| back.apply(p));
                 let short = arranger.frame[0].min(arranger.frame[1]);
-                let click = (to[0] - from[0]).hypot(to[1] - from[1]) < short * 0.01;
+                // How near is a click is up to who knows how closely the picture is looked at.
+                let click = from == to;
                 let line = matches!(tool, Tool::Line | Tool::Arrow);
                 if click {
                     let half = short * USUAL / 2.0;

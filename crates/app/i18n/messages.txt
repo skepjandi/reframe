@@ -263,6 +263,7 @@ not colour settings: %1
 not the colours of a look: %1
 not tone curves: %1
 note %1 does not exist
+nothing can be looked at like that
 nothing in the project can be changed by a table; add a template first
 nothing in the project is named %1; there is %2
 nothing is being dragged
@@ -277,6 +278,7 @@ only a project kept in the app's own storage can be deleted here
 only a video media clip can be tracked
 only travel goes from or to a node
 open a graphic first
+open a still first
 opening the file
 parameter %1 needs a number
 parameter %1 needs a whole number

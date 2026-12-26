@@ -111,14 +111,28 @@ impl Arranger<'_> {
                 to: other.to[across],
             })
         });
+        let ruled = self.ruled.lines[axis].iter().map(|at| Catch {
+            at: *at,
+            from: 0.0,
+            to: wide,
+        });
         let own = [area.from[axis], area.middle()[axis], area.to[axis]];
         let own: Vec<f64> = (0..3).filter(|i| sides[*i]).map(|i| own[i]).collect();
-        let near = others.chain(frame).filter_map(|catch| {
+        let near = others.chain(frame).chain(ruled).filter_map(|catch| {
             let ways = own.iter().map(|line| catch.at - line);
             let by = ways.min_by(|a, b| a.abs().total_cmp(&b.abs()))?;
             (by.abs() <= reach).then_some((by, catch))
         });
-        let (by, catch) = near.min_by(|a, b| a.0.abs().total_cmp(&b.0.abs()))?;
+        let nearest = near.min_by(|a, b| a.0.abs().total_cmp(&b.0.abs()));
+        let Some((by, catch)) = nearest else {
+            // The grid can be seen already.
+            let grid = self.ruled.grid;
+            let ways = own.iter().map(|line| (line / grid).round() * grid - line);
+            let by = ways.filter(|_| grid > 0.0);
+            let by = by.min_by(|a, b| a.abs().total_cmp(&b.abs()))?;
+            let guides = Vec::new();
+            return (by.abs() <= reach).then_some(Found { by, guides });
+        };
         let guide = Guide {
             from: point(axis, catch.at, catch.from),
             to: point(axis, catch.at, catch.to),

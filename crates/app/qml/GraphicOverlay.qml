@@ -33,6 +33,7 @@ FocusScope {
     signal toolDone
     signal menuPicked(var entry)
 
+    property real grid: 0 // a drag catches on it, in canvas pixels
     readonly property var boxes: graphic ? graphic.boxes : []
     readonly property var single: boxes.length === 1 ? boxes[0] : null
     readonly property var box: single || (graphic ? graphic.around : null)
@@ -66,7 +67,8 @@ FocusScope {
             x: p.x, y: p.y,
             uniform: (modifiers & Qt.ShiftModifier) !== 0,
             centered: (modifiers & Qt.AltModifier) !== 0,
-            snap: (modifiers & (Qt.ControlModifier | Qt.MetaModifier)) ? 0 : catching
+            snap: (modifiers & (Qt.ControlModifier | Qt.MetaModifier)) ? 0 : catching,
+            grid: grid
         })
         guides = result.ok ? result.data.guides : []
     }
@@ -249,6 +251,60 @@ FocusScope {
         name: qsTr("Selection")
         model: root.menu
         onTriggered: (index, entry) => root.menuPicked(entry)
+    }
+
+    // ---- pictures that are still to come, and what an agent just did
+    component Spot: Rectangle {
+        property var own: ({ x: 0, y: 0, width: 0, height: 0, rotation: 0 })
+        width: own.width * root.canvasScale
+        height: own.height * root.canvasScale
+        x: root.stageX(own.x) - width / 2
+        y: root.stageY(own.y) - height / 2
+        rotation: own.rotation
+        color: Theme.transparent
+    }
+    Repeater {
+        model: root.graphic ? root.graphic.awaited || [] : []
+        delegate: Spot {
+            required property var modelData
+            own: modelData
+            color: Theme.raised
+            border.width: Theme.borderWidth
+            border.color: Theme.outline
+            Column {
+                anchors.centerIn: parent
+                width: parent.width - 2 * Theme.space2
+                visible: width > Theme.rowTall && parent.height > Theme.rowTall
+                spacing: Theme.space1
+                Icon { name: "image"; size: Theme.iconSizeLarge; color: Theme.muted; anchors.horizontalCenter: parent.horizontalCenter }
+                Txt {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    text: modelData.name
+                    muted: true
+                    wrapMode: Text.WordWrap
+                    maximumLineCount: 4
+                }
+            }
+        }
+    }
+    readonly property real touches: graphic ? graphic.touches || 0 : 0
+    property bool pointing: false
+    onTouchesChanged: if (touches > 0) {
+        pointing = true
+        enough.restart()
+    }
+    Timer { id: enough; interval: Theme.toastDuration / 2; onTriggered: root.pointing = false }
+    Repeater {
+        model: root.graphic ? root.graphic.touched || [] : []
+        delegate: Spot {
+            required property var modelData
+            own: modelData
+            border.width: Theme.focusWidth
+            border.color: Theme.text
+            opacity: root.pointing ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: Theme.durationSlow; easing.type: Theme.easing } }
+        }
     }
 
     // ---- what is selected

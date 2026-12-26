@@ -218,6 +218,55 @@ pub const REGISTRY: &[Shortcut] = &[
         group: "Timeline",
         keys: &["Alt+Right", "Alt+Shift+Right"],
     },
+    // canvas of a still: only while it has the focus
+    Shortcut {
+        id: "canvas_select",
+        label: "Select and move",
+        group: "Canvas",
+        keys: &["V"],
+    },
+    Shortcut {
+        id: "canvas_rectangle",
+        label: "Draw a rectangle",
+        group: "Canvas",
+        keys: &["R"],
+    },
+    Shortcut {
+        id: "canvas_ellipse",
+        label: "Draw an ellipse",
+        group: "Canvas",
+        keys: &["O"],
+    },
+    Shortcut {
+        id: "canvas_pen",
+        label: "Draw with the pen",
+        group: "Canvas",
+        keys: &["P"],
+    },
+    Shortcut {
+        id: "canvas_text",
+        label: "Write a text",
+        group: "Canvas",
+        keys: &["T"],
+    },
+    Shortcut {
+        id: "canvas_fit",
+        label: "Show all of the picture",
+        group: "Canvas",
+        keys: &["Ctrl+0"],
+    },
+    Shortcut {
+        id: "canvas_actual",
+        label: "Show the picture at 100%",
+        group: "Canvas",
+        keys: &["Ctrl+1"],
+    },
+    Shortcut {
+        id: "canvas_selection",
+        label: "Show what is selected",
+        group: "Canvas",
+        keys: &["Ctrl+2"],
+    },
     // project
     Shortcut {
         id: "save",
@@ -567,7 +616,9 @@ mod tests {
         assert_eq!(ids.len(), count, "ids are unique");
         for entry in REGISTRY {
             assert!(!entry.label.is_empty());
-            assert!(["Playback", "Editing", "Timeline", "Project"].contains(&entry.group));
+            assert!(
+                ["Playback", "Editing", "Timeline", "Canvas", "Project"].contains(&entry.group)
+            );
             assert!(!entry.keys.is_empty(), "{} has no default", entry.id);
             for key in entry.keys {
                 assert_eq!(&normalize(key).unwrap(), key, "{} is canonical", key);

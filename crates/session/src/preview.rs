@@ -24,7 +24,7 @@ use reframe_core::{Id, Project, Ticks};
 use reframe_engine::{Scope, Scopes};
 use reframe_frame::{Frame, HdrFrame, Picture};
 use reframe_media::Peak;
-use reframe_render::{Quality, RenderOptions, Renderer};
+use reframe_render::{Quality, RenderOptions, Renderer, Window};
 
 use crate::error::{AppError, Result};
 use crate::events::{Event, EventSink};
@@ -74,6 +74,8 @@ pub struct Published {
     pub scopes: Option<Arc<Scopes>>,
     /// The picture with its light, when the request asked for it and the project is HDR.
     pub hdr: Option<Arc<HdrFrame>>,
+    /// The part of the still that it shows.
+    pub window: Option<Window>,
 }
 
 /// What to show.
@@ -94,6 +96,8 @@ pub struct Request {
     /// Stripes where an HDR picture is brighter than a normal screen shows.
     pub marks: bool,
     pub cutout: Option<Arc<dyn reframe_render::CutoutResolver>>,
+    /// Only a part of a still, at the size it has on the screen.
+    pub window: Option<Window>,
 }
 
 enum Message {
@@ -250,6 +254,14 @@ struct Extras {
 
 fn drawn(renderer: &Renderer, request: &Request, quality: Quality) -> Result<(Arc<Frame>, Extras)> {
     let (project, time) = (&request.project, request.time);
+    if let Some(window) = &request.window {
+        let frame = Arc::new(renderer.render_window(project, window)?);
+        let scopes = || Scopes::of(&Picture::Normal(Arc::clone(&frame)));
+        let scopes = request.scopes.then(scopes).transpose();
+        let scopes = scopes.map_err(|e| AppError::invalid(e.to_string()))?;
+        let scopes = scopes.map(Arc::new);
+        return Ok((frame, Extras { scopes, hdr: None }));
+    }
     if !(request.scopes || request.hdr || request.marks) {
         let frame = renderer.render_frame_with(project, time, quality)?;
         return Ok((Arc::new(frame), Extras::default()));
@@ -318,6 +330,7 @@ fn worker(rx: Receiver<Message>, shared: Arc<Shared>, sink: EventSink) {
                 generation,
                 load,
                 time: newest.time,
+                window: newest.window,
                 frame,
                 scopes,
                 hdr,
@@ -347,7 +360,8 @@ fn worker(rx: Receiver<Message>, shared: Arc<Shared>, sink: EventSink) {
             scale: MAX_PREVIEW_SCALE,
             use_proxies: false,
         };
-        if failed || quality == full {
+        // A part of a still is as sharp as it gets.
+        if failed || quality == full || newest.window.is_some() {
             continue;
         }
         match rx.recv_timeout(REFINE_AFTER) {
@@ -999,6 +1013,7 @@ mod tests {
             hdr: false,
             marks: false,
             cutout: None,
+            window: None,
         }
     }
 

@@ -139,6 +139,9 @@ ApplicationWindow {
         property string language: ""
         // where the window was: {x, y, width, height, maximized}
         property string place: ""
+        // of the canvas for pictures
+        property bool rulers: true
+        property real grid: 0
         Component.onCompleted: Language.choose(win.e2eArg("language") || language)
     }
     // From right to left where the language is read that way. Time, pictures and curves are not.
@@ -258,6 +261,60 @@ ApplicationWindow {
     }
     // Pictures of the project that are not in the video. The player shows the open one in its place.
     readonly property var openStill: project.open_still || null
+    // ---- the canvas of a picture
+    // A photo or a design has nothing on its timeline: it stays away until somebody asks for it.
+    readonly property bool canHideTimeline: project.kind !== "video" && project.clip_count === 0 && project.recovery_pending === 0 && openStill !== null
+    property bool timelineShown: false
+    // where each picture was looked at last, while the app runs
+    property var looks: ({})
+    property real lookedAt: 0
+    readonly property real openStillId: openStill !== null ? openStill.id : 0
+    onOpenStillIdChanged: {
+        if (lookedAt > 0)
+            looks[lookedAt] = shell.player.look.state()
+        lookedAt = openStillId
+        shell.player.look.restore(looks[openStillId])
+        lookSoon()
+    }
+    function lookSoon() { Qt.callLater(sendLook) }
+    function sendLook() {
+        var part = openStill !== null ? shell.player.look.part() : null
+        if (part !== null)
+            act("look_at", part)
+    }
+    Connections {
+        target: shell.player.look
+        function onPlaceChanged() { win.lookSoon() }
+        function onStageChanged() { win.lookSoon() }
+        function onDensityChanged() { win.lookSoon() }
+    }
+    function lookAtSelection() {
+        var box = graphic !== null ? graphic.around : null
+        if (box === null)
+            return
+        // around a turned box, too
+        var turn = box.rotation * Math.PI / 180, cos = Math.abs(Math.cos(turn)), sin = Math.abs(Math.sin(turn))
+        var width = box.width * cos + box.height * sin, height = box.width * sin + box.height * cos
+        shell.player.look.show(box.x - width / 2, box.y - height / 2, width, height)
+    }
+    function canvasKey(id) {
+        var tools = { canvas_select: "select", canvas_rectangle: "rectangle", canvas_ellipse: "ellipse", canvas_pen: "pen", canvas_text: "text" }
+        if (tools[id]) drawTool = tools[id]
+        else if (id === "canvas_fit") shell.player.look.fit()
+        else if (id === "canvas_actual") shell.player.look.zoomTo(1)
+        else if (id === "canvas_selection") lookAtSelection()
+    }
+    function openMade(made) {
+        if (made.ok)
+            act("open_still", { still: made.created[0] })
+    }
+    function removePicture(id) {
+        var at = project.stills.findIndex(function (still) { return still.id === id })
+        var next = project.stills[at + 1] || project.stills[at - 1]
+        if (id === openStillId && next)
+            act("open_still", { still: next.id })
+        act("remove_still", { still: id })
+    }
     readonly property var shownCanvas: openStill || project
     property var stillPurposes: []
     property var stillExport: null // what is being written: {stills, folder, anyway, replace}
@@ -1224,6 +1281,22 @@ ApplicationWindow {
         e2eDriver.wait(300)
         if (project.kind !== "design" || openStill === null || openStill.width !== newProjectSheet.sideWidth || !shell.canExport)
             return e2eFail("the dialog did not begin a design")
+        if (!canHideTimeline || !shell.timelineHidden)
+            return e2eFail("a design has a timeline nobody asked for")
+        var look = shell.player.look, before = JSON.stringify([project.revision, project.stills])
+        look.zoomTo(64)
+        e2eDriver.wait(500)
+        if (backend.previewUrl.indexOf("?part=") < 0 || JSON.stringify([project.revision, project.stills]) !== before)
+            return e2eFail("looking closer did not show a part, or changed the project")
+        // a rectangle of 2 by 2 pixels, drawn at 6400%
+        drawTool = "rectangle"
+        var side = Math.floor(openStill.width / 2), high = Math.floor(openStill.height / 2)
+        e2eDragOnStage(Qt.point(graphicStage.stageX(side), graphicStage.stageY(high)), Qt.point(graphicStage.stageX(side + 2), graphicStage.stageY(high + 2)))
+        var drawn = graphic.boxes[0]
+        if (!drawn || Math.abs(drawn.width - 2) > 0.05 || Math.abs(drawn.x - side - 1) > 0.05)
+            return e2eFail("what was drawn at 6400% is not where the pointer was: " + JSON.stringify(drawn))
+        canvasKey("canvas_fit")
+        e2eAction("undo", {})
         var file = e2eArg("output") + ".photo.png", taken = false
         shell.grabToImage(function (result) { taken = result.saveToFile(file) })
         for (var i = 0; i < 50 && !taken; i++)
@@ -1232,11 +1305,14 @@ ApplicationWindow {
             return e2eFail("no picture of the window could be taken")
         askWhatToMake({ photo: file })
         newProjectSheet.accept()
+        e2eDriver.wait(300)
+        if (discardDialog.opened) // what was drawn and undone
+            discardDialog.accept()
         if (placeFor !== null) {
             saveProjectDialog.close()
             projectPlaceDialog.close()
             placeFor = null
-            begin({ kind: "photo", purpose: "", words: "", photo: file }, { photo: file, folder: e2eArg("project") + "-photo" })
+            begin({ kind: "photo", purpose: "", words: "", photo: file }, { photo: file, folder: e2eArg("project") + "-photo", discard: true })
         }
         e2eDriver.wait(300)
         if (project.kind !== "photo" || openStill === null || graphic === null || graphic.layers.length !== 1)
@@ -1618,6 +1694,45 @@ ApplicationWindow {
         }
         onLanguageRequested: languageDialog.open()
         detailsSlot: inspectorPanel
+        still: win.openStill !== null
+        pictureSize: win.openStill !== null ? Qt.size(win.openStill.width, win.openStill.height) : Qt.size(0, 0)
+        timelineHidden: win.canHideTimeline && !win.timelineShown
+        canvasBar: Component {
+            Column {
+                spacing: Theme.space1
+                PictureStrip {
+                    visible: project.kind !== "video" || project.stills.length > 1
+                    width: parent.width
+                    stills: project.stills
+                    open: win.openStill !== null ? win.openStill.id : 0
+                    revision: project.revision
+                    onPicked: id => act("open_still", { still: id })
+                    onAdded: win.openMade(act("add_still", { width: win.openStill.width, height: win.openStill.height }))
+                    onCopied: id => win.openMade(act("copy_still", { still: id }))
+                    onRenamed: (id, name) => act("set_still", { still: id, name: name })
+                    onMoved: (id, index) => act("set_still", { still: id, index: index })
+                    onExportRequested: id => win.exportStills([id])
+                    onRemoved: id => win.removePicture(id)
+                }
+                CanvasBar {
+                    width: parent.width
+                    look: shell.player.look
+                    canUndo: historyData.can_undo
+                    canRedo: historyData.can_redo
+                    rulers: layoutSettings.rulers
+                    grid: layoutSettings.grid
+                    hasSelection: win.graphic !== null && win.graphic.around !== null
+                    canHide: win.canHideTimeline
+                    timeline: win.timelineShown
+                    onUndoRequested: act("undo", {})
+                    onRedoRequested: act("redo", {})
+                    onSelectionRequested: win.lookAtSelection()
+                    onRulersToggled: on => layoutSettings.rulers = on
+                    onGridPicked: size => layoutSettings.grid = size
+                    onTimelineToggled: on => win.timelineShown = on
+                }
+            }
+        }
         stageTaken: win.graphic !== null || win.cropping
         barsSlot: win.graphic !== null && win.openStill === null ? motionBars : null // a still does not move
         stageSlot: Component {
@@ -1652,9 +1767,20 @@ ApplicationWindow {
                 }
                 Image {
                     objectName: "preview"
-                    anchors.fill: parent
+                    // Of a still only the part that can be seen is there. It stays where it belongs in the
+                    // picture until the next one has come.
+                    property var part: null
+                    readonly property bool whole: part === null || win.openStill === null
+                    x: whole ? 0 : part[0] * stageContent.canvasScale
+                    y: whole ? 0 : part[1] * stageContent.canvasScale
+                    width: whole ? parent.width : part[2] * stageContent.canvasScale
+                    height: whole ? parent.height : part[3] * stageContent.canvasScale
+                    onStatusChanged: if (status === Image.Ready) {
+                        var given = String(source).split("?part=")[1]
+                        part = given ? given.split(",").map(Number) : null
+                    }
                     source: backend.previewUrl
-                    fillMode: Image.PreserveAspectFit
+                    fillMode: whole ? Image.PreserveAspectFit : Image.Stretch
                     cache: false
                     asynchronous: true
                     retainWhileLoading: true // without it there is no picture until the next one is there
@@ -1677,10 +1803,14 @@ ApplicationWindow {
                 }
                 StillBar {
                     id: stillBar
-                    anchors.fill: parent
+                    x: shell.player.stageBounds.x - shell.player.stageRect.x
+                    y: shell.player.stageBounds.y - shell.player.stageRect.y + (canvasRulers.visible ? canvasRulers.thick : 0)
+                    width: shell.player.stageBounds.width
+                    height: shell.player.stageBounds.height - (canvasRulers.visible ? canvasRulers.thick : 0)
                     z: 30
                     visible: win.openStill !== null
                     still: win.openStill
+                    closable: !win.canHideTimeline
                     revision: project.revision
                     onLanguagePicked: language => act("open_still", { still: win.openStill.id, language: language })
                     onWordsRequested: stillWords.open()
@@ -1704,8 +1834,24 @@ ApplicationWindow {
                         y: -parent.y
                         width: stageContent.width
                         height: stageContent.height
+                        CanvasRulers {
+                            id: canvasRulers
+                            visible: win.openStill !== null && !shell.fullscreen
+                            x: -parent.x
+                            y: -parent.y
+                            z: 1 // guides can be taken from over the picture
+                            width: parent.parent.width
+                            height: parent.parent.height
+                            look: shell.player.look
+                            rulers: layoutSettings.rulers && !Theme.phone
+                            grid: layoutSettings.grid
+                            guides: win.openStill !== null && layoutSettings.rulers ? win.openStill.guides : ({ x: [], y: [] })
+                            movable: win.drawTool === "select"
+                            onGuidesEdited: guides => act("set_still", { still: win.openStill.id, guides: guides })
+                        }
                         GraphicOverlay {
                             id: graphicOverlay
+                            grid: win.openStill !== null ? layoutSettings.grid : 0
                             visible: (win.graphic !== null || win.drawTool !== "select") && !win.pinning && !shell.fullscreen && !backend.playing && !win.pickingColor
                             anchors.fill: parent
                             graphic: win.graphic
@@ -1808,6 +1954,7 @@ ApplicationWindow {
             volume: inspectorPanel,
             smart: smartPanel
         })
+        Component.onCompleted: player.canvasKey.connect(win.canvasKey)
         onPlayToggled: playing => {
             if (!playing || timelineData.duration > 0)
                 act(playing ? "play" : "pause", {})

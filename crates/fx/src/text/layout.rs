@@ -143,7 +143,8 @@ fn family(font: &FontSource) -> Family<'_> {
 }
 
 impl TextEngine {
-    pub(super) fn layout(&mut self, style: &TextStyle, text: &str) -> Result<Layout, FxError> {
+    /// The text with its lines broken, once every font it asks for was looked for.
+    pub(super) fn ready(&mut self, style: &TextStyle, text: &str) -> Buffer {
         let fonts = style.spans.iter().filter_map(|span| span.font.as_ref());
         for font in fonts.chain([&style.font]) {
             if let FontSource::Family(name) = font
@@ -152,15 +153,6 @@ impl TextEngine {
                 self.load_installed();
             }
         }
-        let flat;
-        let text = match &style.path {
-            Some(_) => {
-                // A path is one line.
-                flat = text.replace(['\n', '\r'], " ");
-                flat.as_str()
-            }
-            None => text,
-        };
         let mut buffer = self.shaped(style, text);
         let missing = |buffer: &Buffer| {
             let mut runs = buffer.layout_runs();
@@ -171,6 +163,20 @@ impl TextEngine {
             self.load_installed();
             buffer = self.shaped(style, text);
         }
+        buffer
+    }
+
+    pub(super) fn layout(&mut self, style: &TextStyle, text: &str) -> Result<Layout, FxError> {
+        let flat;
+        let text = match &style.path {
+            Some(_) => {
+                // A path is one line.
+                flat = text.replace(['\n', '\r'], " ");
+                flat.as_str()
+            }
+            None => text,
+        };
+        let buffer = self.ready(style, text);
         let mut layout = self.collect(style, &buffer);
         if let Some(path) = &style.path {
             follow(&mut layout, style.align, &path.line, path.offset);

@@ -32,6 +32,11 @@ pub struct GraphicJson {
     pub animations: Vec<MotionJson>,
     /// The selected text, to be typed in.
     pub words: Option<WordsJson>,
+    /// Counts the edits of agents that changed something here, and the boxes around what the last one did.
+    pub touches: u64,
+    pub touched: Vec<BoxJson>,
+    /// Pictures that are still to come, with the words of what they will show.
+    pub awaited: Vec<AwaitedJson>,
     pub can_paste: bool,
     pub can_paste_style: bool,
 }
@@ -60,6 +65,15 @@ pub struct LayerJson {
     pub hidden: bool,
     pub locked: bool,
     pub selected: bool,
+    /// An agent changed it last.
+    pub touched: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AwaitedJson {
+    #[serde(flatten)]
+    pub place: BoxJson,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -174,6 +188,7 @@ impl EditorState {
                 hidden: node.hidden,
                 locked: node.locked,
                 selected: self.drawing.nodes.contains(&node.id),
+                touched: self.drawing.touched.contains(&node.id),
             });
             self.layers(node.children(), Some(node.id), depth + 1, out);
         }
@@ -215,9 +230,21 @@ impl EditorState {
                 }),
                 _ => None,
             });
-            (boxes.collect(), around, pivot, scale, words)
+            let touched = self.drawing.touched.iter();
+            let touched = touched.filter_map(|id| arranger.spot(*id));
+            let touched = touched.map(|spot| boxed(map.after(spot.to_graphic), spot.size));
+            let awaited = arranger
+                .spots
+                .iter()
+                .filter(|spot| matches!(spot.node.kind, NodeKind::Image { asset: Id(0), .. }));
+            let awaited = awaited.map(|spot| AwaitedJson {
+                place: boxed(map.after(spot.to_graphic), spot.size),
+                name: spot.node.name.clone(),
+            });
+            let marks = (touched.collect(), awaited.collect());
+            (boxes.collect(), around, pivot, scale, words, marks)
         });
-        let (boxes, around, pivot, scale, words) = shown.ok()?;
+        let (boxes, around, pivot, scale, words, (touched, awaited)) = shown.ok()?;
         let last = nodes.last().and_then(|id| graphic.node(*id));
         let sections = last.map(|node| {
             let top = self.drawing.group.is_none();
@@ -265,6 +292,9 @@ impl EditorState {
             sections: sections.unwrap_or_default(),
             animations: animations.collect(),
             words,
+            touches: self.drawing.touches,
+            touched,
+            awaited,
             can_paste: self.drawing.copied.is_some(),
             can_paste_style: self.drawing.style.is_some(),
         })

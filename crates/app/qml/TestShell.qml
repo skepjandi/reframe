@@ -776,6 +776,60 @@ QtObject {
         t.same([sheet.log[1].kind, sheet.log[1].photo], ["photo", "/tmp/Beach.jpg"], "a photo that was opened with the app is taken")
         t.clear()
 
+        // ---- the canvas
+        var canvas = t.make('Item { id: host; width: 600; height: 400; property alias look: look; property alias overlay: overlay; property alias rulers: rulers; property var edits: [];'
+            + ' CanvasLook { id: look; stage: Qt.size(600, 400); picture: Qt.size(1080, 1350); density: 2 }'
+            + ' GraphicOverlay { id: overlay; anchors.fill: parent; canvasScale: look.scale; originX: look.place.x; originY: look.place.y }'
+            + ' CanvasRulers { id: rulers; anchors.fill: parent; look: look; guides: ({ x: [540], y: [] }); onGuidesEdited: guides => host.edits.push(guides) } }')
+        var look = canvas.look
+        t.near(look.place.height, 400 - 2 * look.margin, 1, "a picture fits into the canvas at first")
+        ;[0.05, 1, 64].forEach(function (level) {
+            look.zoomTo(level)
+            ;[[0, 0], [540.25, 675.5], [1079.75, 1349]].forEach(function (at) {
+                var back = canvas.overlay.toCanvas(canvas.overlay.stageX(at[0]), canvas.overlay.stageY(at[1]))
+                t.near(back.x, at[0], 1e-6, "from the picture to the pointer and back at " + level * 100 + "%, across")
+                t.near(back.y, at[1], 1e-6, "from the picture to the pointer and back at " + level * 100 + "%, down")
+            })
+        })
+        look.fit()
+        var under = canvas.overlay.toCanvas(420, 130)
+        look.zoomTo(16, 420, 130)
+        var still_ = canvas.overlay.toCanvas(420, 130)
+        t.near(still_.x, under.x, 1 / 16, "zooming keeps what is under the pointer")
+        t.near(still_.y, under.y, 1 / 16, "zooming keeps what is under the pointer, down")
+        var seen = look.part()
+        t.same([seen.scale, seen.width, seen.height], [16, 1200, 800], "only what can be seen is asked for, in pixels of the screen")
+        look.pan(1e6, 1e6)
+        t.check(look.part() !== null, "the picture cannot be lost")
+        look.show(500, 600, 100, 50)
+        t.near(canvas.overlay.stageX(550), 300, 1, "what is shown is in the middle")
+        look.fit()
+        t.pause()
+        var ruler = findByName(canvas, "Ruler across")
+        t.check(ruler !== null && findByName(canvas, "Upright guide at 540") !== null, "rulers and guides can be found by name")
+        t.drag(Qt.point(300, 10), Qt.point(300, 200))
+        t.pause()
+        var made = canvas.edits[canvas.edits.length - 1]
+        t.check(made !== undefined && made.x.length === 1 && made.y.length === 1, "a guide is pulled out of the ruler")
+        if (made)
+            t.near(made.y[0], canvas.overlay.toCanvas(300, 200).y, 1, "and is where it was let go")
+        var line = canvas.overlay.stageX(540)
+        t.drag(Qt.point(line, 300), Qt.point(5, 300))
+        t.pause()
+        t.same(canvas.edits[canvas.edits.length - 1].x, [], "a guide dropped on the ruler is gone")
+        t.clear()
+
+        var strip = t.make('PictureStrip { width: 300; property var log: []; open: -7; stills: [{id: -7, name: "Front", width: 100, height: 100}, {id: -8, name: "Back", width: 100, height: 100}];'
+            + ' onPicked: id => log.push(["picked", id]); onMoved: (id, index) => log.push(["moved", id, index]); onAdded: log.push(["added"]) }')
+        t.pause()
+        t.tap(t.at(findByName(strip, "Back")))
+        findByName(strip, "Front").forceActiveFocus()
+        t.key(Qt.Key_Right, Qt.AltModifier)
+        t.pause()
+        t.tap(t.at(findByName(strip, "Add an empty picture")))
+        t.same(strip.log, [["picked", -8], ["moved", -7, 1], ["added"]], "pictures are picked, sorted and added in the strip")
+        t.clear()
+
         var importSheet = t.make('ImportSheet { property string chosen: ""; onPhotosRequested: chosen = "photos"; onFilesRequested: chosen = "files" }')
         importSheet.open()
         t.pause()

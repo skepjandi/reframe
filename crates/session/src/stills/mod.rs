@@ -11,10 +11,10 @@ use reframe_core::color::Role;
 use reframe_core::graphic::control::{Control, ControlKind};
 use reframe_core::graphic::{Graphic, Hold, Node, NodeKind, Pin};
 use reframe_core::still::purpose::{self, Covered, Purpose};
-use reframe_core::still::{Still, Translation, Words};
+use reframe_core::still::{Guides, Still, Translation, Words};
 use reframe_core::text::{Align, Shadow, TextContent};
 use reframe_core::{Id, Operation, Project, Rgba, Ticks};
-use reframe_render::{RenderOptions, Renderer};
+use reframe_render::{RenderOptions, Renderer, Window};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -36,8 +36,16 @@ const QUALITY: u8 = 95;
 #[derive(Default)]
 pub(crate) struct Shown {
     open: Option<(Id, Option<String>)>,
+    /// The part of the open one that is looked at.
+    window: Option<Window>,
     moments: MomentJob,
 }
+
+/// The largest side of the player, in pixels of the screen.
+const MAX_WINDOW: u32 = 8192;
+/// Pixels of the screen for one of the still. A screen may have four for each unit of its zoom.
+const MIN_ZOOM: f64 = 0.005;
+const MAX_ZOOM: f64 = 256.0;
 
 /// Writes stills to files; see [`EditorState::export_stills`].
 pub fn export(
@@ -79,6 +87,7 @@ pub struct StillChange {
     pub slices: Option<u32>,
     pub set: Option<String>,
     pub background: Option<Rgba>,
+    pub guides: Option<Guides>,
     /// Its place in the list.
     pub index: Option<usize>,
 }
@@ -102,6 +111,7 @@ pub struct StillJson {
     /// The words of its parts, to translate them.
     pub texts: Vec<Words>,
     pub languages: Vec<Translation>,
+    pub guides: Guides,
     /// What others cover: `{by, x, y, width, height}`, as fractions of the picture.
     pub covered: Value,
 }
@@ -378,6 +388,9 @@ impl EditorState {
         if let Some(background) = change.background {
             still.background = background;
         }
+        if let Some(guides) = &change.guides {
+            still.guides.clone_from(guides);
+        }
         reframe_core::still::fits(still.width, still.height, still.slices).map_err(|_| {
             let (width, height, slices) = (still.width, still.height, still.slices);
             AppError::invalid(format!(
@@ -455,11 +468,20 @@ impl EditorState {
                 }
                 let clip = still.clip.id;
                 self.pause();
+                if self
+                    .stills
+                    .open
+                    .as_ref()
+                    .is_none_or(|(open, _)| *open != id)
+                {
+                    self.stills.window = None;
+                }
                 self.stills.open = Some((id, language.map(str::to_owned)));
                 Some(clip)
             }
             None => {
                 self.stills.open = None;
+                self.stills.window = None;
                 None
             }
         };
@@ -485,6 +507,33 @@ impl EditorState {
         let (id, language) = self.stills.open.as_ref()?;
         let still = self.project().still(*id)?;
         Some(still.as_project(self.project(), language.as_deref()))
+    }
+
+    /// Which part of the open still the player shows, and how large. The project and what is exported
+    /// know nothing of it. `None` for all of it.
+    pub fn look_at(&mut self, window: Option<Window>) -> Result<()> {
+        if self.stills.open.is_none() {
+            return Err(AppError::state("open a still first"));
+        }
+        if let Some(window) = &window {
+            let sides = [window.width, window.height];
+            let far = f64::from(reframe_core::still::MAX_WIDTH) * 4.0;
+            let sized = sides.iter().all(|side| (1..=MAX_WINDOW).contains(side));
+            let near = window.x.abs() <= far && window.y.abs() <= far;
+            if !(sized && near && (MIN_ZOOM..=MAX_ZOOM).contains(&window.scale)) {
+                return Err(AppError::invalid("nothing can be looked at like that"));
+            }
+        }
+        if self.stills.window != window {
+            self.stills.window = window;
+            self.request_preview();
+        }
+        Ok(())
+    }
+
+    pub(crate) fn window(&self) -> Option<Window> {
+        self.stills.open.as_ref()?;
+        self.stills.window
     }
 
     /// Closes a still that an undo or an edit took away.
@@ -601,6 +650,7 @@ fn shown(still: &Still) -> StillJson {
             })
             .unwrap_or_default(),
         texts: texts(still),
+        guides: still.guides.clone(),
         languages: still.languages.clone(),
         covered: json!(covered),
     }
