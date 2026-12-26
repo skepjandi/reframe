@@ -13,8 +13,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use reframe_core::history::{GestureId, History, HistoryLimits, Step};
+use reframe_core::import::Imported;
 use reframe_core::origin::{Entered, Origin};
-use reframe_core::store::{ProjectStore, RecoveryReport};
+use reframe_core::store::{ProjectStore, RecoveryReport, StoreError};
 use reframe_core::{
     Applied, Asset, AssetKind, Canvas, ClipKind, ColorSettings, FrameRate, Id, Made, Operation,
     Project, TICKS_PER_SECOND, Ticks, Timeline,
@@ -319,8 +320,10 @@ pub struct EditorState {
     pub(crate) log: ChangeLog,
     pub(crate) turns: Vec<ActiveTurn>,
     pub(crate) turns_begun: u64,
-    /// The open document is a copy for the moment: nothing is shown or recorded.
-    pub(crate) on_copy: bool,
+    /// The open document, while `doc` is a copy of it for the moment: nothing is shown or recorded.
+    pub(crate) original: Option<Doc>,
+    /// Files the copy brought into the project folder.
+    pub(crate) brought_in: Vec<Imported>,
     /// The turn, and its label, that asked for the running tool.
     pub(crate) job_turn: Option<(String, String)>,
     gestures: Gestures,
@@ -468,7 +471,8 @@ impl EditorState {
             log: ChangeLog::default(),
             turns: Vec::new(),
             turns_begun: 0,
-            on_copy: false,
+            original: None,
+            brought_in: Vec::new(),
             job_turn: None,
             gestures: Gestures::default(),
             assets: AssetCache::default(),
@@ -545,6 +549,7 @@ impl EditorState {
             .unwrap_or_default();
         self.use_speech_engine();
         self.changed.shortcuts = true;
+        self.changed.models = true;
         // the recent list is published with the project snapshot and now has a place to be read from
         self.changed.project = true;
     }
@@ -560,12 +565,20 @@ impl EditorState {
     }
 
     pub fn folder(&self) -> Option<&Path> {
-        self.doc.folder()
+        self.store().map(ProjectStore::folder)
+    }
+
+    /// Where the project is kept, also while a copy of it is edited.
+    pub(crate) fn store(&self) -> Option<&ProjectStore> {
+        match self.original.as_ref().unwrap_or(&self.doc) {
+            Doc::Memory(_) => None,
+            Doc::Stored(store) => Some(store),
+        }
     }
 
     /// The folder media is resolved against (`.` for a scratch project, which has no media).
     pub fn root(&self) -> PathBuf {
-        let own = self.doc.folder().or(self.media_root.as_deref());
+        let own = self.folder().or(self.media_root.as_deref());
         own.map_or_else(|| PathBuf::from("."), Path::to_path_buf)
     }
 
@@ -1099,7 +1112,7 @@ impl EditorState {
     fn record(&mut self, op: Operation, entered: Entered) -> Result<Applied> {
         let (name, origin) = (op.name(), entered.origin.clone());
         let applied = self.doc.apply(op, entered)?;
-        if self.on_copy {
+        if self.original.is_some() {
             self.revision += 1;
         } else if !applied.changes.is_empty() {
             self.after_project_replaced();
@@ -1145,27 +1158,63 @@ impl EditorState {
     /// them and queues posters and waveforms. Returns what was created and what failed; one bad
     /// file never stops the others.
     pub fn import_media(&mut self, paths: &[PathBuf]) -> Result<ImportReport> {
-        let Doc::Stored(store) = &mut self.doc else {
+        self.refuse_in_draft()?;
+        if self.store().is_none() {
             return Err(AppError::state(
                 "save the project to a folder before importing media",
             ));
-        };
+        }
         let mut report = ImportReport::default();
         for path in paths {
-            let imported = inspect_media(path).and_then(|kind| {
-                store
-                    .import_media_as(path, Some(kind))
-                    .map_err(|e| e.to_string())
-            });
+            let imported = inspect_media(path)
+                .and_then(|kind| self.import_file(path, kind).map_err(|e| e.to_string()));
             match imported {
                 Ok(id) => report.imported.push(id),
                 Err(error) => report.failed.push((path.clone(), error)),
             }
         }
-        if !report.imported.is_empty() {
+        if !report.imported.is_empty() && self.original.is_none() {
             self.after_project_replaced();
         }
         Ok(report)
+    }
+
+    fn import_file(&mut self, path: &Path, kind: AssetKind) -> Result<Id> {
+        if let Doc::Stored(store) = &mut self.doc {
+            return Ok(store.import_media_as(path, Some(kind))?);
+        }
+        let imported = self.bring_file(self.project(), path, kind)?;
+        let op = match &imported {
+            Imported::Existing(id) => return Ok(*id),
+            new => ProjectStore::registration(new),
+        };
+        self.brought_in.push(imported);
+        let made = op.map(|op| self.apply(op)).transpose()?;
+        let made = made.and_then(|made| made.created.first().copied());
+        made.ok_or_else(|| AppError::state("the import created no asset"))
+    }
+
+    /// Copies a file into the folder of the project for `project`, a changed copy of it.
+    pub(crate) fn bring_file(
+        &self,
+        project: &Project,
+        path: &Path,
+        kind: AssetKind,
+    ) -> Result<Imported> {
+        let store = self.store().ok_or_else(|| {
+            AppError::state("save the project to a folder before importing media")
+        })?;
+        let plan = store.plan_import_for(project, path, Some(kind))?;
+        let imported = plan.run(&mut |_, _| reframe_core::import::Step::Continue);
+        Ok(imported.map_err(StoreError::from)?)
+    }
+
+    /// Deletes what a copy brought in when the project does not have it after all.
+    pub(crate) fn forget_unused_files(&mut self) {
+        let brought_in = std::mem::take(&mut self.brought_in);
+        if let Some(store) = self.store() {
+            brought_in.iter().for_each(|file| store.forget_import(file));
+        }
     }
 
     /// Imports a file that a service generated, marked as such. One undoable step.
@@ -2486,7 +2535,7 @@ pub struct ImportReport {
 
 /// What kind of media the file at `path` really is, or why it cannot be used. Looking before
 /// importing keeps files nothing can read out of the project.
-pub(crate) fn inspect_media(path: &Path) -> std::result::Result<AssetKind, String> {
+pub fn inspect_media(path: &Path) -> std::result::Result<AssetKind, String> {
     let name = path.file_name().map_or_else(
         || path.display().to_string(),
         |n| n.to_string_lossy().into_owned(),

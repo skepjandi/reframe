@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use reframe_media::VideoColors;
 use reframe_render::export::Preset;
-use reframe_session::export_job::{ExportSettings, ExportState};
+use reframe_session::export_job::{ExportSettings, ExportState, can_export};
 use reframe_session::state::EditorState;
 use reframe_session::stills::StillExport;
 use schemars::JsonSchema;
@@ -40,6 +40,11 @@ pub struct Export {
     pub transparent: Option<bool>,
     /// The stills instead of the video, all under this name. When one breaks a rule, nothing is written
     pub stills: Option<bool>,
+}
+
+/// Whether an agent can use the preset on this device. A folder of pictures cannot be shown in the chat.
+pub(crate) fn offers(preset: &str) -> bool {
+    preset != Preset::Pngs.name() && can_export(preset)
 }
 
 fn is_plain(name: &str) -> bool {
@@ -136,13 +141,18 @@ pub fn start(state: &mut EditorState, args: &Export) -> Result<Job> {
     }
     let id = args.preset.as_deref().unwrap_or("mp4-h264");
     let presets = &reframe_session::registries::registries().export_presets;
-    // A folder of pictures cannot be shown in the chat; the user exports those in the editor.
-    let file = |preset: &Preset| *preset != Preset::Pngs;
-    let preset = Preset::parse(id).filter(file).ok_or_else(|| {
-        let known = presets.iter().map(|preset| preset.id.as_str());
-        let known = known.filter(|id| *id != Preset::Pngs.name());
-        ToolError::unknown("export preset", id, known).at("preset")
-    })?;
+    if id == Preset::Pngs.name() {
+        let reason =
+            "a folder of pictures is exported by the user, in the editor: Export, PNG pictures";
+        return Err(ToolError::invalid(reason).at("preset"));
+    }
+    let preset = Preset::parse(id)
+        .filter(|_| can_export(id))
+        .ok_or_else(|| {
+            let known = presets.iter().map(|preset| preset.id.as_str());
+            let known = known.filter(|id| offers(id));
+            ToolError::unknown("export preset", id, known).at("preset")
+        })?;
     let rate = state.project().canvas.frame_rate;
     let time = |time: &Option<Time>, field: &str| {
         let time = time.as_ref().map(|time| time.ticks(rate));

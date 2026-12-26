@@ -5,6 +5,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use reframe_core::canvas::MIN_DIMENSION;
 use reframe_core::{
     AssetKind, Canvas, ClipKind, Id, OpError, Operation, Project, Ticks, TrackKind,
 };
@@ -131,16 +132,17 @@ pub fn alone(state: &EditorState, media: Id) -> Result<Project> {
         return Err(ToolError::not_now("this file is missing or cannot be read").at("media"));
     }
     let sound = info.kind == AssetKind::Audio;
-    let size = |side: u32| (side.max(2) + 1) & !1;
-    let canvas = Canvas::new(
-        size(info.width),
-        size(info.height),
-        project.canvas.frame_rate,
-    );
-    let failed = |_: OpError| ToolError::new(Code::Failed, "this file cannot be shown by itself");
+    let failed = |error: OpError| {
+        let reason = format!("this file cannot be opened by itself: {error}");
+        ToolError::new(Code::Failed, reason)
+    };
     // Everything but the media goes; the ids stay ahead of those in use.
     let mut shown = project.clone();
-    shown.canvas = canvas;
+    if info.width > 0 && info.height > 0 {
+        let size = |side: u32| (side.max(MIN_DIMENSION) + 1) & !1;
+        let rate = project.canvas.frame_rate;
+        shown.canvas = Canvas::new(size(info.width), size(info.height), rate);
+    }
     shown.timeline.main.clips.clear();
     shown.timeline.overlay.clear();
     shown.timeline.audio.clear();

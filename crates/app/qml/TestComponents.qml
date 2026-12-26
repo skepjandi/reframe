@@ -507,6 +507,10 @@ QtObject {
         ef.rangeIndex = 1
         ef.presetIndex = 4
         t.same(ef.options(), { preset: "wav", start: "3", end: "6", loudness: -14 }, "a sound export has no picture settings")
+        ef.available = { "mp4-h264": ["normal"], "webm-vp9": [], "mkv-ffv1": ["normal"] }
+        ef.presetIndex = 1
+        t.same(ef.offered.map(function (p) { return p.id }), ["mp4-h264", "mkv-ffv1", "gif", "wav"], "a format without an encoder is not offered")
+        t.check(ef.options().preset === "mkv-ffv1", "and the next one takes its place")
         t.clear()
 
         // a control bound to the host follows it after edits, and returns to it when an edit is refused

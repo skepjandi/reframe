@@ -12,6 +12,9 @@ rust::Vec<rust::String> languages();
 bool right_to_left();
 // A name or message from Rust in the language of the interface, or as it is.
 rust::String translated(rust::Str text);
+// Where Qt keeps the settings of this app. Its name comes from `program`, the path it was started with, or from
+// the bundle, so this makes an application for a moment: only for a process that opens no window.
+rust::String settings_folder(rust::Str program);
 } // namespace reframe_ui
 
 extern "C" void reframe_language_engine(void *engine);

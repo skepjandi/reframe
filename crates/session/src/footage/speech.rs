@@ -47,7 +47,7 @@ pub(crate) struct InstalledModels(pub Option<PathBuf>);
 impl InstalledModels {
     fn folder(&self) -> Result<&Path> {
         let folder = self.0.as_deref();
-        folder.ok_or_else(|| AppError::state("set the app's config directory first"))
+        folder.ok_or_else(crate::models::no_models_folder)
     }
 
     fn transcriber(&self) -> &'static str {

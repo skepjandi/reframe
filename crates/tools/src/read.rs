@@ -673,6 +673,7 @@ pub fn catalog(args: &ListCatalog, own: &Value) -> Result<Reply> {
         Catalog::CaptionFormats => strings(&all.caption_formats),
         Catalog::ExportPresets => {
             let presets = all.export_presets.iter();
+            let presets = presets.filter(|preset| crate::export::offers(&preset.id));
             presets
                 .map(|p| json!({ "id": p.id, "label": p.label }))
                 .collect()
