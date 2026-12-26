@@ -500,7 +500,7 @@ fn full(state: &EditorState, clip: &Clip) -> Value {
         );
     }
     if let ClipKind::Graphic(graphic) = &clip.kind {
-        out.insert("graphic".into(), crate::graphic::parts(clip));
+        out.insert("graphic".into(), crate::graphic::parts(project, clip));
         out.insert("svg".into(), crate::graphic::as_svg(graphic));
         if !graphic.controls.is_empty() {
             let controls = reframe_session::templates::shown_controls(graphic);

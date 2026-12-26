@@ -464,3 +464,83 @@ fn accepted(mut imported: Imported) {
         panic!("the project no longer validates: {error:?}");
     }
 }
+
+#[test]
+fn pictures_of_the_project_are_read_and_written_by_their_number() {
+    let media = Media::from([(12, [400.0, 200.0])]);
+    let body = r#"<g transform="translate(10 5)"><image id="product" href="media:12" x="20" y="10" width="80" height="60" preserveAspectRatio="xMidYMid slice" rx="4"/></g>
+        <image id="small" xlink:href="media:12" width="40" transform="rotate(90)" opacity="0.5" xmlns:xlink="http://www.w3.org/1999/xlink"/>"#;
+    let file =
+        format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100">{body}</svg>"#);
+    assert!(
+        super::read(file.as_bytes()).is_err(),
+        "only when it is asked for"
+    );
+    let first = super::read_with_media(file.as_bytes(), &media).unwrap();
+    let read = |graphic: &Graphic| {
+        let mut found = Vec::new();
+        graphic.visit(&mut |node| {
+            if let NodeKind::Image {
+                asset,
+                fit,
+                corner_radius,
+            } = &node.kind
+            {
+                let size = [node.width.unwrap(), node.height.unwrap()].map(f64::round);
+                found.push((
+                    node.name.clone(),
+                    asset.0,
+                    *fit,
+                    *corner_radius,
+                    size,
+                    node.rotation.round(),
+                ));
+            }
+        });
+        found
+    };
+    let shown = read(&first.graphic);
+    assert_eq!(
+        shown[0],
+        (
+            "product".into(),
+            12,
+            ImageFit::Cover,
+            4.0,
+            [80.0, 60.0],
+            0.0
+        )
+    );
+    // Without a height it keeps its shape.
+    assert_eq!(
+        shown[1],
+        (
+            "small".into(),
+            12,
+            ImageFit::Contain,
+            0.0,
+            [40.0, 20.0],
+            90.0
+        )
+    );
+    assert!(first.pictures.is_empty());
+
+    let (text, notes) = super::write_with_media(&first.graphic);
+    assert!(notes.is_empty(), "{notes:?}");
+    let again = super::read_with_media(text.as_bytes(), &media).unwrap();
+    assert_eq!(read(&again.graphic), shown, "{text}");
+    // A file for other programs has no numbers of ours in it.
+    let (text, notes) = super::write(&first.graphic);
+    assert!(!text.contains("media:") && !notes.is_empty());
+    for bad in [
+        "file:///etc/passwd",
+        "media:../x",
+        "https://example.com/a.png",
+    ] {
+        let file = file.replace("media:12", bad);
+        assert!(
+            super::read_with_media(file.as_bytes(), &media).is_err(),
+            "{bad}"
+        );
+    }
+}

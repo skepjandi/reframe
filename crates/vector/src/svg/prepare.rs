@@ -1,13 +1,18 @@
-//! Two changes to the file before `usvg` reads it. The size of the view box becomes the size of the
+//! Changes to the file before `usvg` reads it. The size of the view box becomes the size of the
 //! picture, so that its coordinates stay what they are. And every line of text becomes a small
-//! rectangle in its place: `usvg` then works out colour and place, and no font is needed.
+//! rectangle in its place: `usvg` then works out colour and place, and no font is needed. So does a picture
+//! of the project, which only has a number here.
 
 use std::fmt::Write;
 use std::ops::Range;
 
+use reframe_core::graphic::ImageFit;
 use usvg::roxmltree::{Document, Node};
 
+use super::Media;
+
 pub const MARK: &str = "reframe-words-";
+pub const MEDIA_MARK: &str = "reframe-media-";
 /// The longer side that a picture of an impossible size gets.
 const USUAL_SIDE: f64 = 1_000.0;
 
@@ -23,6 +28,20 @@ pub struct Words {
     pub spacing: f64,
 }
 
+/// A picture of the project, and how it lies in its box.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pictured {
+    pub asset: u64,
+    pub name: String,
+    pub fit: ImageFit,
+    pub radius: f64,
+}
+
+/// The number in `media:12`.
+pub fn media(href: &str) -> Option<u64> {
+    href.trim().strip_prefix("media:")?.trim().parse().ok()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Anchor {
     Start,
@@ -34,6 +53,7 @@ pub enum Anchor {
 pub struct Prepared {
     pub text: String,
     pub words: Vec<Words>,
+    pub pictured: Vec<Pictured>,
     pub notes: Vec<&'static str>,
 }
 
@@ -174,7 +194,7 @@ fn letters(node: Node<'_, '_>, sheet: &Sheet, text: &str) -> Words {
     }
 }
 
-pub fn prepare(text: &str) -> Prepared {
+pub fn prepare(text: &str, media: Option<&Media>) -> Prepared {
     let unchanged = || Prepared {
         text: text.to_owned(),
         ..Prepared::default()
@@ -206,6 +226,13 @@ pub fn prepare(text: &str) -> Prepared {
         let rows = rows(node, &sheet, &mut made);
         edits.push((node.range(), group(text, node, &rows, &sheet)));
     }
+    if let Some(media) = media {
+        for node in doc.descendants() {
+            if let Some(new) = pictured(text, node, media, &mut made) {
+                edits.push((node.range(), new));
+            }
+        }
+    }
     if edits.is_empty() {
         return Prepared {
             text: text.to_owned(),
@@ -223,6 +250,63 @@ pub fn prepare(text: &str) -> Prepared {
     }
     made.text.push_str(&text[at..]);
     made
+}
+
+/// A rectangle for an `image` that names a file of the project.
+fn pictured(
+    source: &str,
+    node: Node<'_, '_>,
+    media: &Media,
+    made: &mut Prepared,
+) -> Option<String> {
+    if node.tag_name().name() != "image" {
+        return None;
+    }
+    let href = node.attributes().find(|a| a.name() == "href")?;
+    let asset = self::media(href.value())?;
+    let [w, h] = media.get(&asset).copied().unwrap_or([100.0, 100.0]);
+    let (width, height) = match (length(node, "width"), length(node, "height")) {
+        (Some(width), Some(height)) => (width, height),
+        (Some(width), None) => (width, width * h / w),
+        (None, Some(height)) => (height * w / h, height),
+        (None, None) => (w, h),
+    };
+    let ratio = node.attribute("preserveAspectRatio").unwrap_or_default();
+    let index = made.pictured.len();
+    made.pictured.push(Pictured {
+        asset,
+        name: node.attribute("id").unwrap_or_default().to_owned(),
+        fit: match ratio {
+            "none" => ImageFit::Stretch,
+            ratio if ratio.ends_with("slice") => ImageFit::Cover,
+            _ => ImageFit::Contain,
+        },
+        radius: length(node, "rx").unwrap_or(0.0).max(0.0),
+    });
+    let (x, y) = (length(node, "x"), length(node, "y"));
+    let mut out = format!(
+        "<rect id=\"{MEDIA_MARK}{index}\" x=\"{}\" y=\"{}\" width=\"{width}\" height=\"{height}\"",
+        x.unwrap_or(0.0),
+        y.unwrap_or(0.0),
+    );
+    // Its place and look go along; the rest is said above, or means nothing for a picture.
+    let kept = [
+        "transform",
+        "opacity",
+        "style",
+        "class",
+        "clip-path",
+        "mask",
+        "filter",
+        "display",
+        "visibility",
+    ];
+    for attribute in node.attributes().filter(|a| kept.contains(&a.name())) {
+        out.push(' ');
+        out.push_str(&source[attribute.range()]);
+    }
+    out.push_str("/>");
+    Some(out)
 }
 
 fn size(root: Node<'_, '_>, edits: &mut Vec<(Range<usize>, String)>, made: &mut Prepared) {
