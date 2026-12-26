@@ -495,7 +495,7 @@ pub struct ProviderHub {
     context: Arc<Mutex<MediaContext>>,
     pyramids: Arc<Mutex<std::collections::HashMap<Id, Arc<Pyramid>>>>,
     /// The newest pictures of the option tiles, by image id.
-    looks: Arc<Mutex<VecDeque<(String, Arc<Frame>)>>>,
+    looks: Arc<Mutex<Tiles>>,
     /// Draws the thumbnails of the project in the folder beside it.
     thumbnails: Arc<Mutex<Option<ProjectRenderer>>>,
 }
@@ -503,6 +503,7 @@ pub struct ProviderHub {
 /// How many tiles are kept: every filter and effect of a clip, and a few that move.
 const LOOKS: usize = 160;
 
+type Tiles = VecDeque<(String, Arc<Frame>)>;
 type ProjectRenderer = (PathBuf, Arc<Renderer>);
 
 /// An image request that parsed.

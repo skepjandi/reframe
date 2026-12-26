@@ -14,6 +14,7 @@ All notable changes to reframe are documented here.
 
 - The tiles of filters, looks, effects, transitions and animations show the selected clip with that choice on it. Transitions and animations play under the pointer, on a phone after they are picked (#262).
 - Text styles are written in themselves, stickers show their picture, masks and canvas ratios their shape.
+- The player no longer goes blank for a clip with *Box blur* while the preview is smaller than the video.
 
 ### fix(ui): small problems found in a pass over all panels
 
