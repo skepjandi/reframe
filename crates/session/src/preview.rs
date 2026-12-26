@@ -757,7 +757,10 @@ impl ProviderHub {
             crate::look::sample(&project, clip, kind, look, phase)?
         } else {
             // Undone or deleted since the tile asked; the tile is about to go too.
-            return Ok(Arc::new(Frame::filled(1, 1, [0; 4])?));
+            let blank = Frame::filled(1, 1, [0; 4]);
+            return Ok(Arc::new(
+                blank.map_err(|e| AppError::invalid(e.to_string()))?,
+            ));
         };
         let picture = self.small_picture(&root, &sample.project, sample.at, height)?;
         let Some(path) = sample.included else {
@@ -765,13 +768,16 @@ impl ProviderHub {
         };
         let table = std::fs::read(&path)
             .map_err(|error| AppError::io(path.display().to_string(), error))?;
-        let invalid = |error: reframe_fx::FxError| AppError::invalid(error.to_string());
-        let lut = reframe_fx::Lut::parse_cube_bytes(&table).map_err(invalid)?;
+        let lut = reframe_fx::Lut::parse_cube_bytes(&table)
+            .map_err(|error| AppError::invalid(error.to_string()))?;
         let grade = reframe_fx::Look {
             lut: Some(reframe_fx::LutLayer::new(lut, 1.0)),
             ..Default::default()
         };
-        Ok(Arc::new(grade.apply(&picture).map_err(invalid)?))
+        let graded = grade.apply(&picture);
+        Ok(Arc::new(
+            graded.map_err(|error| AppError::invalid(error.to_string()))?,
+        ))
     }
 
     pub fn image(&self, id: &str) -> Result<Arc<Frame>> {

@@ -8,12 +8,11 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use reframe_core::canvas::Background;
+use reframe_core::keyframe::Interpolation;
 use reframe_core::motion::{AnimationPreset, AnimationSlot};
 use reframe_core::op::Edge;
-use reframe_core::visual::{Filter, Interpolation, Transition};
-use reframe_core::{
-    Clip, Id, Operation, Project, TICKS_PER_SECOND, Ticks, TrackKind, apply,
-};
+use reframe_core::visual::{Filter, Transition};
+use reframe_core::{Clip, Id, Operation, Project, TICKS_PER_SECOND, Ticks, TrackKind, apply};
 
 use crate::error::{AppError, Result};
 
@@ -47,20 +46,33 @@ pub fn key(folder: Option<&Path>, project: &Project, clip: &Clip) -> String {
     let mut hash = DefaultHasher::new();
     folder.hash(&mut hash);
     (project.canvas.width, project.canvas.height).hash(&mut hash);
-    serde_json::to_string(&clip).unwrap_or_default().hash(&mut hash);
+    serde_json::to_string(&clip)
+        .unwrap_or_default()
+        .hash(&mut hash);
     format!("{:016x}", hash.finish())
 }
 
 /// The clip with the choice `id` of `kind` applied, and the moment to show. `kind` is `filter`, `lut` (an
 /// asset or a look of the app), `effect`, `head` or `tail` (transitions), `in`, `out`, `loop` or `whole`
 /// (animations). Without a `phase` something that moves is shown half way.
-pub fn sample(project: &Project, clip: Id, kind: &str, id: &str, phase: Option<u8>) -> Result<Sample> {
+pub fn sample(
+    project: &Project,
+    clip: Id,
+    kind: &str,
+    id: &str,
+    phase: Option<u8>,
+) -> Result<Sample> {
     let mut project = project.clone();
     let gone = || AppError::missing(format!("clip {} is gone", clip.0));
     let loc = project.timeline.find_clip(clip).ok_or_else(gone)?;
     project.captions = Default::default();
     let Project { timeline, .. } = &mut project;
-    for track in timeline.overlay.iter_mut().chain([&mut timeline.main]).chain(&mut timeline.audio) {
+    for track in timeline
+        .overlay
+        .iter_mut()
+        .chain([&mut timeline.main])
+        .chain(&mut timeline.audio)
+    {
         if track.id != loc.track {
             track.clips.clear();
         }
@@ -75,7 +87,10 @@ pub fn sample(project: &Project, clip: Id, kind: &str, id: &str, phase: Option<u
     let animation = |slot| Operation::SetAnimation {
         clip,
         slot,
-        animation: Some(AnimationPreset { id: id.to_owned(), duration: Ticks(round) }),
+        animation: Some(AnimationPreset {
+            id: id.to_owned(),
+            duration: Ticks(round),
+        }),
     };
     let transition = |edge| Operation::SetTransition {
         clip,
@@ -91,15 +106,32 @@ pub fn sample(project: &Project, clip: Id, kind: &str, id: &str, phase: Option<u
     let mut included = None;
     let (op, (from, length)) = match kind {
         "filter" => {
-            let filter = Some(Filter { id: id.to_owned(), intensity: 1.0 });
+            let filter = Some(Filter {
+                id: id.to_owned(),
+                intensity: 1.0,
+            });
             (Some(Operation::SetFilter { clip, filter }), middle)
         }
         "effect" => {
             let (id, params) = (id.to_owned(), BTreeMap::new());
-            (Some(Operation::AddEffect { clip, id, params, index: None }), middle)
+            (
+                Some(Operation::AddEffect {
+                    clip,
+                    id,
+                    params,
+                    index: None,
+                }),
+                middle,
+            )
         }
         "lut" => match id.parse() {
-            Ok(asset) => (Some(Operation::SetLut { clip, lut: Some(Id(asset)) }), middle),
+            Ok(asset) => (
+                Some(Operation::SetLut {
+                    clip,
+                    lut: Some(Id(asset)),
+                }),
+                middle,
+            ),
             Err(_) => {
                 let known = crate::bundled::asset_path(&format!("luts/{id}"));
                 let none = || AppError::missing(format!("there is no look {id:?}"));
@@ -122,7 +154,11 @@ pub fn sample(project: &Project, clip: Id, kind: &str, id: &str, phase: Option<u
         Some(phase) => from + length * (2 * i64::from(phase) + 1) / (2 * i64::from(PHASES)),
         None => from + length / 2,
     };
-    Ok(Sample { project, at: Ticks(at), included })
+    Ok(Sample {
+        project,
+        at: Ticks(at),
+        included,
+    })
 }
 
 /// The name of a text style, written in it.
@@ -133,12 +169,39 @@ pub fn text_style(id: &str) -> Result<Sample> {
     project.canvas.width = TEXT_SIDE;
     project.canvas.height = TEXT_SIDE;
     project.canvas.background = Background::Solid(crate::text::rgba(TEXT_GROUND));
-    let longest = preset.name.split(' ').map(|word| word.chars().count()).max().unwrap_or(1);
-    let size = (f64::from(TEXT_SIDE) * 1.4 / longest as f64).min(f64::from(TEXT_SIDE) / 4.0);
-    let content = crate::text::content_from_preset(&preset.name.replace(' ', "\n"), Some(id), size)?;
+    let longest = preset
+        .name
+        .split(' ')
+        .map(|word| word.chars().count())
+        .max()
+        .unwrap_or(1);
+    // No word may break: a bold letter is up to 0.78 of the size wide, plus what the style puts between.
+    let letter = 0.78 + f64::from(preset.style.letter_spacing);
+    let side = f64::from(TEXT_SIDE);
+    let size = (side * 0.92 / (longest as f64 * letter)).min(side / 4.0);
+    let content =
+        crate::text::content_from_preset(&preset.name.replace(' ', "\n"), Some(id), size)?;
     let track = Id(project.next_id());
-    apply(&mut project, Operation::AddTrack { kind: TrackKind::Overlay, index: None })?;
+    apply(
+        &mut project,
+        Operation::AddTrack {
+            kind: TrackKind::Overlay,
+            index: None,
+        },
+    )?;
     let duration = Ticks(2 * TICKS_PER_SECOND);
-    apply(&mut project, Operation::AddText { track, content, start: Ticks::ZERO, duration })?;
-    Ok(Sample { project, at: Ticks(TICKS_PER_SECOND), included: None })
+    apply(
+        &mut project,
+        Operation::AddText {
+            track,
+            content,
+            start: Ticks::ZERO,
+            duration,
+        },
+    )?;
+    Ok(Sample {
+        project,
+        at: Ticks(TICKS_PER_SECOND),
+        included: None,
+    })
 }
