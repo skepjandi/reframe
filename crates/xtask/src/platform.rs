@@ -156,6 +156,10 @@ pub struct CrossSpec {
     pub extra_env: Vec<(String, String)>,
 }
 
+/// Phones with memory pages of 16 KB load only libraries that are aligned to them, and Google Play asks for it.
+/// The linker of NDK 27 aligns to 4 KB by itself.
+const PAGES_16_KB: &str = "--extra-ldsoflags=-Wl,-z,max-page-size=16384";
+
 fn android_cross_spec(clang: &str, ndk: &str) -> CrossSpec {
     let bin = std::path::Path::new(clang)
         .parent()
@@ -182,7 +186,7 @@ fn android_cross_spec(clang: &str, ndk: &str) -> CrossSpec {
         configure_extra: ["ar", "nm", "ranlib", "strip"]
             .iter()
             .map(|tool| format!("--{tool}={bin}/llvm-{tool}"))
-            .chain(std::iter::once("--extra-libs=-lm".to_owned()))
+            .chain(["--extra-libs=-lm".to_owned(), PAGES_16_KB.to_owned()])
             .collect(),
         extra_env: [
             ("AR", "ar"),
@@ -398,6 +402,7 @@ mod tests {
                 .any(|a| a.ends_with("/ndk/build/cmake/android.toolchain.cmake"))
         );
         assert_eq!(spec.vpx_target, "arm64-android-gcc");
+        assert!(spec.configure_extra.contains(&PAGES_16_KB.to_owned()));
     }
 
     #[test]
