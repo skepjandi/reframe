@@ -10,9 +10,8 @@ use reframe_core::visual::MaskShape;
 use reframe_core::{
     AspectPreset, Asset, AssetKind, Clip, ClipKind, Id, Project, TICKS_PER_SECOND, Ticks, TrackKind,
 };
+use serde_json::json;
 use std::collections::HashMap;
-use std::fs;
-use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 use crate::media::AssetInfo;
@@ -979,54 +978,33 @@ impl EditorState {
         registries_json()
     }
 
-    /// Recent projects: `path`, `name`, `folder`, `exists`, `modified` (project.json mtime in ms),
-    /// and a `poster` file URL when the small project-folder thumbnail exists.
+    /// The recent projects as `[{path, name, folder, exists, modified, poster}]`; `folder` is the
+    /// project folder's own name, which tells apart projects that share a title, `modified` the
+    /// time of the last save in ms (0 when unknown), and `poster` the picture's file, or "".
     pub fn recent_json(&self) -> String {
         let list: Vec<serde_json::Value> = self
             .recent_projects()
             .into_iter()
             .map(|p| {
                 let project_file = p.path.join(reframe_core::store::PROJECT_FILE);
-                let modified = fs::metadata(&project_file)
+                let modified = std::fs::metadata(&project_file)
                     .and_then(|metadata| metadata.modified())
                     .ok()
                     .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
                     .map_or(0, |time| time.as_millis() as u64);
+                let poster = p.path.join(reframe_core::store::PROJECT_POSTER);
+                let poster = if poster.is_file() { poster.display().to_string() } else { String::new() };
                 json!({
                     "path": p.path.display().to_string(),
                     "name": p.name,
                     "folder": p.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
                     "exists": project_file.is_file(),
                     "modified": modified,
-                    "poster": file_url(&p.path.join(reframe_core::store::PROJECT_POSTER)),
+                    "poster": poster,
                 })
             })
             .collect();
         to_json(&list)
-    }
-
-    fn file_url(path: &Path) -> String {
-        if !fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_file()) {
-            return String::new();
-        }
-        let Ok(path) = path.canonicalize() else {
-            return String::new();
-        };
-        let path = path.to_string_lossy().replace('\\', "/");
-        let path = if path.starts_with('/') {
-            path
-        } else {
-            format!("/{path}")
-        };
-        let mut url = String::from("file://");
-        for byte in path.bytes() {
-            if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b':' | b'-' | b'_' | b'.' | b'~') {
-                url.push(char::from(byte));
-            } else {
-                url.push_str(&format!("%{byte:02X}"));
-            }
-        }
-        url
     }
 
     /// The `shortcuts` snapshot: the sheet's groups and the id-to-sequences map QML dispatches

@@ -126,10 +126,8 @@ Item {
                         id: card
                         required property var modelData
                         readonly property bool present: modelData.exists !== false
-                        readonly property string poster: String(modelData.poster || "")
                         readonly property string dateText: modelData.modified > 0
-                            ? Qt.locale().toString(new Date(Number(modelData.modified)), Locale.ShortFormat)
-                            : qsTr("Date unavailable")
+                            ? new Date(modelData.modified).toLocaleString(Qt.locale(), Locale.ShortFormat) : ""
                         width: root._cardWidth
                         height: root._cardWidth * 0.62 + Theme.rowTall
                         excluded: more
@@ -155,18 +153,17 @@ Item {
                             Image {
                                 id: posterImage
                                 anchors.fill: parent
-                                source: card.poster
-                                visible: card.poster !== ""
+                                source: Format.fileUrl(card.modelData.poster)
+                                cache: false // the same file has a new picture after a save
                                 fillMode: Image.PreserveAspectCrop
                                 asynchronous: true
-                                smooth: true
                             }
                             Icon {
                                 anchors.centerIn: parent
                                 name: card.present ? "clapperboard" : "circle-exclamation-point"
                                 size: Theme.iconSizeLarge
                                 color: card.present ? Theme.muted : Theme.danger
-                                visible: !card.present || !posterImage.visible || posterImage.status !== Image.Ready
+                                visible: posterImage.status !== Image.Ready
                             }
                         }
                         Column {
@@ -181,9 +178,11 @@ Item {
                                 font.weight: Font.Medium
                             }
                             Txt {
+                                width: parent.width
                                 text: card.present ? card.dateText : qsTr("Folder missing")
                                 small: true
                                 color: card.present ? Theme.muted : Theme.danger
+                            }
                         }
                         Rectangle {
                             anchors.fill: parent

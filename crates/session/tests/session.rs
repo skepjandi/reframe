@@ -3027,6 +3027,14 @@ fn reopened_projects_have_posters_and_each_clip_its_own_waveform() {
     // How far each half can be drawn out again.
     assert_eq!(halves[1].source_offset, Some(TICKS_PER_SECOND));
     assert_eq!(halves[0].source_duration, Some(2 * TICKS_PER_SECOND));
+
+    // The start page tells projects apart by a picture and the time of the last save.
+    state.set_config_dir(Some(tmp.path().to_path_buf()));
+    must(&mut state, "save_project", "{}");
+    let recent: Value = serde_json::from_str(&state.recent_json()).unwrap();
+    assert!(recent[0]["modified"].as_u64().unwrap() > 0);
+    let picture = fs::read(recent[0]["poster"].as_str().unwrap()).unwrap();
+    assert!(picture.starts_with(&[0xFF, 0xD8]), "a JPEG");
 }
 
 /// Clips side by side move together, and clips of the packed main track change places.

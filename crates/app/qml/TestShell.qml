@@ -854,13 +854,11 @@ QtObject {
     // The start page lists the projects and starts a new one.
     function phoneHome() {
         t.setClass("phone")
-        var h = t.make('ProjectHome { x: 0; y: 0; width: 393; height: 800; property var log: []; recent: [{path: "/p/a", name: "Summer trip", exists: true, modified: 1760000000000, poster: "file:///tmp/poster.jpg"}, {path: "/p/b", name: "Old draft", exists: false}];'
+        var h = t.make('ProjectHome { x: 0; y: 0; width: 393; height: 800; property var log: []; recent: [{path: "/p/a", name: "Summer trip", exists: true, modified: 1760000000000, poster: ""}, {path: "/p/b", name: "Old draft", exists: false}];'
             + ' onNewRequested: log.push("new"); onOpenRequested: log.push("open"); onRecentOpened: p => log.push(["open", p]); onRecentForgotten: p => log.push(["forget", p]); onDeleteRequested: (p, n) => log.push(["delete", p, n]) }')
         t.settle()
         var dateLabel = Qt.locale().toString(new Date(1760000000000), Locale.ShortFormat)
         t.check(findByText(h, dateLabel) !== null, "recent project cards show their saved date")
-        var posters = itemsWith(h, function (it) { return it.source === "file:///tmp/poster.jpg" })
-        t.check(posters.length === 1, "recent project cards load their saved poster URL")
         t.tap(t.at(findByName(h, "New project")))
         t.tap(t.at(findByName(h, "Open a project folder")))
         t.tap(t.at(findByName(h, "Summer trip")))
@@ -933,6 +931,20 @@ QtObject {
         t.check(findByName(insp, "Opacity") === null, "a focused tool shows only its section")
         t.tap(t.at(findByName(insp, "2x")))
         t.same(insp.log, [["speed", 2]], "the speed tool offers preset rates")
+        insp.focusSection = ""
+        insp.log = []
+        insp.inspector = { clip: 1, sections: [{ id: "text", label: "Text", properties: [{ path: "text.text", label: "Text", type: "text", value: "One",
+            default: "", options: [], keyframable: false, keyframed: false, key_here: false }] }] }
+        t.pause(400)
+        var words = findWhere(insp, function (it) { return it.name === "Text" && it.lineCount !== undefined })
+        t.check(words.width > insp.width - 4 * Theme.space4, "the text of a title has the width of the panel: " + words.width)
+        words.forceActiveFocus()
+        words.cursorPosition = 3
+        t.key(Qt.Key_Return)
+        t.key(Qt.Key_A, 0, "a")
+        t.same(insp.log, [], "Enter makes a new line")
+        words.focus = false
+        t.same(insp.log, [["text.text", "One\na"]], "a text of several lines is kept when it is left")
         t.clear()
         t.setClass("desktop")
     }

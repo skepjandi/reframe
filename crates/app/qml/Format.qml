@@ -73,6 +73,13 @@ QtObject {
         var text = String(id).replace(/_/g, " ").replace(/\bcolor\b/g, "colour")
         return Language.of(text.charAt(0).toUpperCase() + text.slice(1), Language.shown)
     }
+    // A file's path as a URL, "" for none.
+    function fileUrl(path) {
+        if (!path)
+            return ""
+        var slashed = path.replace(/\\/g, "/")
+        return "file://" + (slashed.startsWith("/") ? "" : "/") + encodeURI(slashed).replace(/[?#]/g, encodeURIComponent)
+    }
     // The place of a handle on a box, in words.
     readonly property var _sides: ({ "top-left": qsTr("top left"), top: qsTr("top"), "top-right": qsTr("top right"), right: qsTr("right"),
         "bottom-right": qsTr("bottom right"), bottom: qsTr("bottom"), "bottom-left": qsTr("bottom left"), left: qsTr("left") })
