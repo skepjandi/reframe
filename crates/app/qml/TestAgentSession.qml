@@ -115,10 +115,17 @@ QtObject {
     // A picture from the user's own server: connect it, say what to make, and it is with the media.
     function generating() {
         var dialogs = shell.Overlay.overlay
-        shell.tool = "generate"
-        if (Theme.phone)
+        if (Theme.phone) {
             shell.pickPhoneTool("generate")
+        } else {
+            var tab = control(shell, "Generate")
+            check(tab !== null, "there is no tab for Generate")
+            var at = tab.mapToItem(null, tab.width / 2, tab.height / 2)
+            drv.mouse(0, at.x, at.y, 1, 0)
+            drv.mouse(1, at.x, at.y, 1, 0)
+        }
         drv.wait(300)
+        check(shell.tool === "generate", "the tool Generate cannot be reached")
         press("Choose how")
         drv.wait(300)
         var shown = names()

@@ -52,7 +52,7 @@ Candidates are starting points for the Phase 4 evaluation, not choices.
 
 > **Status: Implemented** for pictures, voice-overs, music, sound effects and short videos. The models on the device were run for real on one Mac. No service got a real request yet: the tests use a fake one. Not built: script to video, avatars, imitated voices.
 
-The panel *Generate* makes a file and puts it with the project's media. The built-in agent does the same with its tool `generate_media`. Nothing in the editor needs either, and nothing is set up at first.
+The panel *Generate*, beside *Media*, makes a file and puts it with the project's media. The built-in agent does the same with its tool `generate_media`. Nothing in the editor needs either, and nothing is set up at first.
 
 | | On this device | With a service |
 |---|---|---|
