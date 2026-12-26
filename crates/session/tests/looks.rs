@@ -84,7 +84,7 @@ fn tile(state: &EditorState, clip: u64, what: &str, phase: &str) -> Arc<Frame> {
 fn every_choice_has_a_picture_of_the_selected_clip() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, clip) = bench(dir.path());
-    let registries: Value = serde_json::from_str(&state.registries_json()).unwrap();
+    let registries: Value = serde_json::from_str(state.registries_json()).unwrap();
     let ids = |list: &str| -> Vec<String> {
         let entries = registries[list].as_array().unwrap().iter();
         entries
@@ -143,7 +143,7 @@ fn every_choice_has_a_picture_of_the_selected_clip() {
 fn a_text_style_is_written_in_itself() {
     let dir = tempfile::tempdir().unwrap();
     let (state, _) = bench(dir.path());
-    let registries: Value = serde_json::from_str(&state.registries_json()).unwrap();
+    let registries: Value = serde_json::from_str(state.registries_json()).unwrap();
     let mut seen: Vec<Vec<u8>> = Vec::new();
     for preset in registries["text_presets"].as_array().unwrap() {
         let id = preset["id"].as_str().unwrap();
