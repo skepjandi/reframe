@@ -1,6 +1,6 @@
 # Project Format
 
-> **Status: Implemented** in `crates/core` (`reframe-core`): the v7 model (v1–v6 files migrate), the operation layer, history, the project store with atomic saves and the autosave journal, caption parsers and writers, templates and snapping. The CLI (`crates/cli`) drives all of it headlessly. Statements below were checked against the code and its tests; anything not yet built is under [Not built yet](#not-built-yet).
+> **Status: Implemented** in `crates/core` (`reframe-core`): the v8 model (v1–v7 files migrate), the operation layer, history, the project store with atomic saves and the autosave journal, caption parsers and writers, templates and snapping. The CLI (`crates/cli`) drives all of it headlessly. Statements below were checked against the code and its tests; anything not yet built is under [Not built yet](#not-built-yet).
 
 ## Folder
 
@@ -8,7 +8,7 @@ A project is a folder:
 
 ```
 my-video.reframe/
-├── project.json        # the model below (format_version 7)
+├── project.json        # the model below (format_version 8)
 ├── media/              # imported sources; the only place assets may live
 ├── analysis/           # what was measured in the videos (disposable; see Analysis)
 ├── conversations/      # what was said to the agent, and what it did (not copied by Duplicate)
@@ -30,10 +30,10 @@ CLI: `reframe new`, `info`, `import`, `ops apply`, `captions import|export`, `sm
 
 All positions and durations are `Ticks` (`i64`, 1/705,600,000 s). Frame rates are exact (`{num, den}`, rejected unless a whole number of ticks per frame). Floats appear only inside pixel and audio math and for values that are not times (opacity, scale, dB). Speed rates are exact `Rational {num, den}` (reduced, 1/100 to 100, denominator at most 10,000, numerator at most 1,000,000). JSON floats round-trip exactly (`serde_json` `float_roundtrip`), so a saved project reloads bit-identical.
 
-## Model (format version 7)
+## Model (format version 8)
 
 ```
-Project   { format_version: 7, min_version?, name, canvas, assets[], timeline, markers[], pins?[], captions, teleprompter, brief?,
+Project   { format_version: 8, min_version?, name, kind?, canvas, assets[], timeline, markers[], pins?[], captions, teleprompter, brief?,
             extensions?, next_id }
 Canvas    { width, height, frame_rate: {num, den}, background, color? { range: normal|hdr, precision: standard|high, blending: classic|light } }
             background: {solid: Rgba} | {blur_main: {radius}} | {image: {asset}}
@@ -289,6 +289,8 @@ A project file is **untrusted input**: `Project::from_json` bounds the size, upg
 
 **`min_version`.** `format_version` says who wrote a file, `min_version` the oldest reader that understands it. A build opens a file whose `min_version` is not above its own version and keeps the higher `format_version` when it saves. Otherwise it refuses with both numbers. A field this build does not know is still refused, so a later version that adds one must raise `min_version` or use `extensions`.
 
+<a id="project-kind"></a>**`kind` (v8, optional).** `video` (left out), `photo` or `design`: what is shown first when the project is opened. It limits nothing. A project that is a video and uses nothing else of v8 is written with `min_version: 7`, so the builds before it still open it.
+
 <a id="the-brief"></a>**Brief (v7, optional).** What the video is for: `purpose`, `audience`, `platform` and `tone` (500 letters each), `length` (ticks), `aspect`, `must_include`, `must_avoid` and `notes` (20 texts each) and `reference`, all optional. `reference` is the id of a video of the project that the user wants this one to be like: `check_edit` compares the numbers with it. When the file is gone, it counts as none. Nothing is rendered from it; people and agents read it. `by_user` names the parts the user set: `Brief::change` refuses an agent that wants to replace one, and `notes` are the user's alone. It is left out of the file while it is empty.
 
 **Extensions.** A map from a namespaced name (`vendor.feature`) to any JSON value, on the project, an asset or a clip. Nothing reads it here; it is written back unchanged, copied with a clip that is split or duplicated, and part of undo.
@@ -313,13 +315,15 @@ Tracking and auto reframe write ordinary keyframes, which the user edits: those 
 
 ## Schema
 
-[`docs/schema/project-v7.schema.json`](../schema/project-v7.schema.json) describes the current format for other tools. `cargo xtask schema` writes it from the Rust types (`reframe-core` with the `schema` feature, which no app turns on). Tests fail when it is out of date, when it refuses an upgraded example from `crates/core/tests/fixtures/`, or when it accepts a shape the reader refuses. It covers the shape only: limits, references and overlaps are checked by `Project::validate`.
+[`docs/schema/project-v8.schema.json`](../schema/project-v8.schema.json) describes the current format for other tools. `cargo xtask schema` writes it from the Rust types (`reframe-core` with the `schema` feature, which no app turns on). Tests fail when it is out of date, when it refuses an upgraded example from `crates/core/tests/fixtures/`, or when it accepts a shape the reader refuses. It covers the shape only: limits, references and overlaps are checked by `Project::validate`.
 
 ### Migration
 
 `migrate::upgrade` rewrites the JSON value before the strict model is read. **v1 → v2:** a clip's `asset` becomes `kind: {"type": "media", "asset": …}`; everything new in v2 has a default. **v2 → v3:** version stamp only; v3 adds the clip fields `stabilization`, `deflicker`, `slowmo`, `cutout` and the caption style fields `highlight_color`, `highlight_words`, all optional with defaults. **v3 → v4:** the previous boolean `audio.vocal_isolation` becomes `"isolate"` when true and `"off"` when false; optional `audio.duck` has defaults. **v4 → v5:** version stamp only; v5 adds optional track switches with false defaults. **v5 → v6:** version stamp only; v6 adds optional cue `lane` and project `teleprompter` settings with defaults. The bump exists because the model rejects unknown fields: older builds refuse newer files instead of misreading them. Checked-in v1–v5 fixtures (`crates/core/tests/fixtures/`) are loaded, kept clip for clip, re-saved as v7 and checked for idempotence; files newer than this build are refused, never guessed.
 
 **v6 → v7:** `stabilization` and `deflicker` held one measured value per clip frame, which a split, trim or re-time made wrong. Only the setting is kept (`{}`), also inside compound clips. The app measures the videos again in the background, and the command line does before an export ([Analysis](#analysis)). `animation_in`, `animation_out` and `animation_loop` become the list `animations`; files of version 7 written between two releases are changed the same way.
+
+**v7 → v8:** version stamp only; v8 adds `kind`.
 
 ## Operations
 
@@ -395,6 +399,7 @@ Every change is an `Operation` (serde: `{"op": "snake_case_name", …fields}`), 
 | `caption_clips` | `clips[]`, `cues[]` (source time) | the clips play one asset; replaces what they had in the same lanes, so a translation joins the original |
 | `attach_cues` | `clip`, `cues[]` | moves timeline cues into the clip, where they are heard now |
 | `release_captions` | `clip` | the clip's captions become timeline cues |
+| `set_project_kind` | `kind` | `video`, `photo` or `design` (v8) |
 | `set_brief` | `brief` | what the video is for (v7); [`Brief::change`](#the-brief) builds it |
 | `set_teleprompter` | `script?`, `speed?`, `font_size?`, `mirror?`, `countdown?` | project-level display settings; validated and undoable |
 | `add_template` | `track`, `start`, `duration?`, `template`, `values?` | see Templates |
@@ -428,7 +433,7 @@ Compound clips' inner clips are edited by ungrouping first.
 
 | Command | Does |
 |---------|------|
-| `reframe new <folder> [--name --size WxH --fps N[/D]]` | create a project |
+| `reframe new <folder> [--name --kind video\|photo\|design --photo FILE --size WxH --fps N[/D]]` | create a project; a photo gives its own size |
 | `reframe info <folder>` | validate and summarize (format, canvas, duration, tracks, clips, assets, markers, captions, magnet, migration, missing media, recoverable edits) |
 | `reframe import <folder> <file>` | clone or copy media in and register it |
 | `reframe ops apply <folder> <ops.json> [--dry-run]` | apply an operation (or an array, or `{"ops": […]}`) as one undo step; written only if all succeed |

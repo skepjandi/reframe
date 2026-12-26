@@ -2,7 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-use reframe_core::store::PROJECT_FILE;
+use reframe_core::AssetKind;
+use reframe_core::store::{PROJECT_FILE, ProjectStore};
 use serde::Serialize;
 
 use crate::dispatch::path_from_url;
@@ -12,6 +13,8 @@ use crate::dispatch::path_from_url;
 pub struct Opened {
     pub project: Option<PathBuf>,
     pub files: Vec<PathBuf>,
+    /// The only file, when it is a picture: it may be a photo to work on.
+    pub photo: Option<PathBuf>,
 }
 
 /// Reads the arguments that are no options. Paths are taken from `folder` on, where the app was started. A
@@ -34,6 +37,11 @@ pub fn opened_with(arguments: &[String], folder: &Path) -> Opened {
     }
     if opened.project.is_some() {
         opened.files.clear();
+    }
+    if let [file] = &opened.files[..]
+        && ProjectStore::media_kind(file) == Some(AssetKind::Image)
+    {
+        opened.photo = Some(file.clone());
     }
     opened
 }
@@ -61,6 +69,10 @@ mod tests {
             assert_eq!(open(&[argument]).files, [file.as_path()], "{argument}");
         }
         assert_eq!(open(&["gone.mp4"]).files, [dir.path().join("gone.mp4")]);
+        // One picture may be a photo to work on; several, or a video, are media.
+        assert_eq!(open(&["a.JPG"]).photo, Some(dir.path().join("a.JPG")));
+        assert_eq!(open(&["a.jpg", "b.jpg"]).photo, None);
+        assert_eq!(open(&["gone.mp4"]).photo, None);
         for argument in ["My film", "My film/project.json"] {
             let opened = open(&["a b.mp4", argument]);
             assert_eq!(opened.project.as_deref(), Some(project.as_path()));

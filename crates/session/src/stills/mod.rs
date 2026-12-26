@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use reframe_core::brand::TypeRole;
 use reframe_core::color::Role;
 use reframe_core::graphic::control::{Control, ControlKind};
-use reframe_core::graphic::{Graphic, Hold, ImageFit, Node, NodeKind, Pin};
+use reframe_core::graphic::{Graphic, Hold, Node, NodeKind, Pin};
 use reframe_core::still::purpose::{self, Covered, Purpose};
 use reframe_core::still::{Still, Translation, Words};
 use reframe_core::text::{Align, Shadow, TextContent};
@@ -141,22 +141,6 @@ pub fn purposes() -> Value {
     all.collect()
 }
 
-/// Fills all of the still, whatever shape it gets.
-fn everywhere(asset: Id, width: f64, height: f64) -> Node {
-    let mut node = Node::new(NodeKind::Image {
-        asset,
-        fit: ImageFit::Cover,
-        corner_radius: 0.0,
-    });
-    node.name = "picture".to_owned();
-    (node.width, node.height) = (Some(width), Some(height));
-    node.pin = Pin {
-        x: Hold::Stretch,
-        y: Hold::Stretch,
-    };
-    node
-}
-
 /// A line of text that holds on to the side where there is room for it.
 fn title(text: &str, room: Room, width: f64, height: f64, project: &Project) -> Node {
     let mut content = TextContent::new(text);
@@ -254,7 +238,9 @@ impl EditorState {
             room = moments::judge(&moments::small(&frame), wide / high).map_or(room, |j| j.room);
             let jpeg = reframe_media::encode_jpeg(&frame, QUALITY)?;
             let asset = self.keep_picture(&jpeg, at)?;
-            graphic.nodes.push(everywhere(asset, wide, high));
+            graphic
+                .nodes
+                .push(reframe_core::still::everywhere(asset, wide, high));
             picture = Some(asset);
         }
         let text = wanted.title.as_deref().map(str::trim);

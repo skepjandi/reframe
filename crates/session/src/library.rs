@@ -9,6 +9,7 @@ use std::time::SystemTime;
 
 use serde::Deserialize;
 
+use reframe_core::ProjectKind;
 use reframe_core::store::{PROJECT_FILE, ProjectStore};
 
 use crate::error::Result;
@@ -41,6 +42,8 @@ pub fn list(library: &Path) -> Result<Vec<RecentProject>> {
     #[derive(Deserialize)]
     struct Named {
         name: String,
+        #[serde(default)]
+        kind: ProjectKind,
     }
     let mut found: Vec<(SystemTime, RecentProject)> = ProjectStore::list_projects(library)?
         .into_iter()
@@ -50,16 +53,18 @@ pub fn list(library: &Path) -> Result<Vec<RecentProject>> {
                 .and_then(|m| m.modified())
                 .unwrap_or(SystemTime::UNIX_EPOCH);
             // A damaged project is listed under its folder's name; opening it says what is wrong.
-            let name = File::open(&file)
-                .ok()
+            let named = File::open(&file).ok();
+            let named = named
                 .and_then(|f| serde_json::from_reader::<_, Named>(BufReader::new(f)).ok())
-                .map(|n| n.name)
-                .unwrap_or_else(|| {
-                    path.file_name()
+                .unwrap_or_else(|| Named {
+                    name: path
+                        .file_name()
                         .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default()
+                        .unwrap_or_default(),
+                    kind: ProjectKind::Video,
                 });
-            (saved, RecentProject { path, name })
+            let Named { name, kind } = named;
+            (saved, RecentProject { path, name, kind })
         })
         .collect();
     found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.path.cmp(&b.1.path)));

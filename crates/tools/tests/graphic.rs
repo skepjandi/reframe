@@ -4,7 +4,7 @@
 mod common;
 
 use common::Bench;
-use reframe_core::graphic::NodeKind;
+use reframe_core::graphic::{ImageFit, Node, NodeKind, Paint};
 use reframe_core::{Clip, ClipKind, Id, Rgba};
 use reframe_tools::ToolError;
 use serde_json::{Value, json};
@@ -357,4 +357,404 @@ fn presets_with_a_shape_of_their_own_ask_for_it() {
     }
     let error = told(json!({ "preset": "fade", "when": "in", "d": "M0 0 L1 1" }));
     assert!(error.message.contains("`morph`"), "{error}");
+}
+
+// ------------------------------------------------------------------------------------- layers
+
+/// A photo in the project, red or blue.
+fn photo(draws: &mut Draws, name: &str, color: [u8; 4]) -> u64 {
+    let file = draws.0.folder.path().join(name);
+    let picture = reframe_frame::Frame::filled(80, 40, color).unwrap();
+    std::fs::write(&file, reframe_media::encode_jpeg(&picture, 90).unwrap()).unwrap();
+    draws.0.state.import_media(&[file]).unwrap().imported[0].0
+}
+
+fn node(draws: &Draws, clip: u64, name: &str) -> Node {
+    let ClipKind::Graphic(graphic) = &draws.clip(clip).kind else {
+        panic!("no graphic");
+    };
+    let mut found = None;
+    graphic.visit(&mut |node| {
+        if node.name == name {
+            found = Some(node.clone());
+        }
+    });
+    found.unwrap_or_else(|| panic!("no {name}"))
+}
+
+/// A person locks a layer in the layer list.
+fn lock(draws: &mut Draws, clip: u64, name: &str) {
+    let id = node(draws, clip, name).id;
+    let mut done = |action: &str, args: Value| {
+        let out = draws.0.state.invoke_json(action, &args.to_string());
+        assert!(out.contains("\"ok\":true"), "{action}: {out}");
+    };
+    done("open_graphic", json!({ "clip": clip }));
+    done(
+        "set_layer",
+        json!({ "node": id.0, "set": { "locked": true } }),
+    );
+}
+
+#[test]
+fn a_poster_has_a_photo_as_a_layer_that_can_be_swapped() {
+    let mut draws = Draws::new();
+    let (red, blue) = (
+        photo(&mut draws, "red.jpg", [200, 0, 0, 255]),
+        photo(&mut draws, "blue.jpg", [0, 0, 200, 255]),
+    );
+    let poster = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 36">
+        <rect id="background" width="64" height="36" fill="#222222"/>
+        <image id="product" href="media:{red}" x="4" y="4" width="30" height="20" preserveAspectRatio="xMidYMid slice"/>
+        <text id="headline" x="38" y="12" font-size="6" fill="#ffffff">Sale</text>
+        <rect id="button" x="38" y="22" width="20" height="8" rx="2" fill="#ff8800"/></svg>"##
+    );
+    let made = draws.draw(json!({ "svg": poster, "at": 0, "duration": 4 }));
+    let clip = made["clip"].as_u64().unwrap();
+    assert_eq!(made["graphic"]["parts"].as_array().unwrap().len(), 4);
+    assert_eq!(part(&made, "product")["media"], red);
+    assert!(part(&made, "product").get("under").is_none());
+
+    let before = draws.clip(clip).clone();
+    let swap = json!({ "do": "replace", "node": "product", "media": blue });
+    draws.draw(json!({ "clip": clip, "edits": [swap] }));
+    let (was, is) = (&before.kind, &draws.clip(clip).kind);
+    let (ClipKind::Graphic(was), ClipKind::Graphic(is)) = (was, is) else {
+        panic!("no graphic");
+    };
+    let changed: Vec<&str> = was
+        .nodes
+        .iter()
+        .zip(&is.nodes)
+        .filter(|(a, b)| a != b)
+        .map(|(a, _)| a.name.as_str())
+        .collect();
+    assert_eq!(changed, ["product"]);
+    let NodeKind::Image { asset, fit, .. } = node(&draws, clip, "product").kind else {
+        panic!("no picture");
+    };
+    assert_eq!((asset.0, fit), (blue, ImageFit::Cover));
+
+    // Read as SVG and drawn again it is the same design.
+    let read = draws.0.ok("get_clips", json!({ "clips": [clip] }));
+    let svg = read["clips"][0]["svg"].as_str().unwrap().to_owned();
+    let again = draws.draw(json!({ "svg": svg, "at": 5, "duration": 2 }));
+    assert_eq!(part(&again, "product")["media"], blue);
+    assert_eq!(part(&again, "product")["size"], json!([30.0, 20.0]));
+
+    // A number from nowhere, a sound or a path is no picture.
+    let video = draws.0.video.0;
+    for wrong in ["999".to_owned(), video.to_string(), "../a.jpg".to_owned()] {
+        let edit = json!({ "do": "place", "media": wrong });
+        let error = draws.fails(json!({ "clip": clip, "edits": [edit] }));
+        assert_eq!(error.field.as_deref(), Some("media"));
+        assert!(error.choices.contains(&red.to_string()), "{error:?}");
+    }
+    let foreign = svg.replace(&format!("media:{blue}"), "media:999");
+    let error = draws.fails(json!({ "svg": foreign, "at": 1 }));
+    assert!(error.choices.contains(&blue.to_string()), "{error:?}");
+    let elsewhere = svg.replace(&format!("media:{blue}"), "https://example.com/a.png");
+    draws.fails(json!({ "svg": elsewhere, "at": 1 }));
+}
+
+#[test]
+fn layers_are_placed_grouped_copied_cut_and_lined_up() {
+    let mut draws = Draws::new();
+    let red = photo(&mut draws, "red.jpg", [200, 0, 0, 255]);
+    let clip = draws.card();
+    let place =
+        json!({ "do": "place", "media": red, "name": "photo", "x": 2, "y": 2, "width": 20 });
+    let under = json!({ "do": "order", "node": "photo", "below": "bar" });
+    let answer = draws.draw(json!({ "clip": clip, "edits": [place, under] }));
+    // Its shape decides about the height, and it lies under the bar.
+    assert_eq!(part(&answer, "photo")["size"], json!([20.0, 10.0]));
+    let names = |answer: &Value| -> Vec<String> {
+        let parts = answer["graphic"]["parts"].as_array().unwrap().iter();
+        parts
+            .map(|part| part["name"].as_str().unwrap_or("").to_owned())
+            .collect()
+    };
+    assert_eq!(names(&answer), ["photo", "bar", "name", "dot"]);
+
+    let seen = |answer: &Value, name: &str| part(answer, name)["shows_at"].clone();
+    let before = (seen(&answer, "bar"), seen(&answer, "name"));
+    let group = json!({ "do": "group", "nodes": ["bar", "name"], "name": "label" });
+    let answer = draws.draw(json!({ "clip": clip, "edits": [group] }));
+    let label = part(&answer, "label")["node"].clone();
+    assert_eq!(part(&answer, "bar")["in"], label);
+    assert_eq!(
+        before,
+        (seen(&answer, "bar"), seen(&answer, "name")),
+        "nothing moves"
+    );
+
+    let edits = json!([
+        { "do": "duplicate", "node": "label", "name": "second" },
+        { "do": "set", "node": "second", "changes": [{ "property": "y", "value": 2 }] },
+    ]);
+    let answer = draws.draw(json!({ "clip": clip, "edits": edits }));
+    assert_eq!(part(&answer, "second")["kind"], "group");
+    assert_eq!(
+        names(&answer).iter().filter(|name| *name == "bar").count(),
+        2
+    );
+    let edits = json!([{ "do": "remove", "node": "second" }, { "do": "ungroup", "node": "label" }]);
+    let answer = draws.draw(json!({ "clip": clip, "edits": edits }));
+    assert_eq!(before, (seen(&answer, "bar"), seen(&answer, "name")));
+
+    let mask = json!({ "do": "mask", "node": "photo", "by": "dot" });
+    let answer = draws.draw(json!({ "clip": clip, "edits": [mask] }));
+    assert_eq!(
+        part(&answer, "photo")["cut_by"],
+        part(&answer, "dot")["node"]
+    );
+    let all = json!({ "do": "mask", "node": "photo" });
+    draws.draw(json!({ "clip": clip, "edits": [all] }));
+    assert!(node(&draws, clip, "photo").matte.is_none());
+
+    let edits = json!([
+        { "do": "align", "nodes": ["photo", "bar"], "to": "right" },
+        { "do": "align", "nodes": ["dot"], "to": "center" },
+    ]);
+    let answer = draws.draw(json!({ "clip": clip, "edits": edits }));
+    let right = |name: &str| {
+        let area = seen(&answer, name);
+        area[0].as_f64().unwrap() + area[2].as_f64().unwrap()
+    };
+    assert!((right("photo") - right("bar")).abs() < 0.11);
+    assert!((seen(&answer, "dot")[0].as_f64().unwrap() + 4.0 - 32.0).abs() < 0.11);
+    let spread = json!({ "do": "align", "nodes": ["photo", "bar"], "to": "spread_down" });
+    let error = draws.fails(json!({ "clip": clip, "edits": [spread] }));
+    assert_eq!(error.field.as_deref(), Some("nodes"));
+    let spread = json!({ "do": "align", "nodes": ["photo", "bar", "dot"], "to": "spread_down" });
+    draws.draw(json!({ "clip": clip, "edits": [spread] }));
+}
+
+#[test]
+fn what_lies_under_another_layer_is_said() {
+    let mut draws = Draws::new();
+    let clip = draws.card();
+    let over = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 36"><rect id="cover" width="64" height="36" fill="#000000"/></svg>"##;
+    let answer = draws.draw(json!({ "clip": clip, "svg": over }));
+    let cover = part(&answer, "cover")["node"].clone();
+    assert_eq!(part(&answer, "dot")["under"], json!([cover]));
+    assert!(part(&answer, "cover").get("under").is_none());
+}
+
+#[test]
+fn a_locked_layer_is_left_alone() {
+    let mut draws = Draws::new();
+    let clip = draws.card();
+    lock(&mut draws, clip, "name");
+    let set = |node: &str| json!({ "do": "set", "node": node, "changes": [{ "property": "x", "value": 1 }] });
+    for edit in [
+        set("name"),
+        json!({ "do": "remove", "node": "name" }),
+        json!({ "do": "animate", "node": "name", "preset": "fade", "when": "in" }),
+        json!({ "do": "mask", "node": "name", "by": "dot" }),
+    ] {
+        let error = draws.fails(json!({ "clip": clip, "edits": [set("bar"), edit.clone()] }));
+        assert!(error.message.contains("locked"), "{edit}: {error:?}");
+    }
+    // The other tool does not get around it.
+    let id = node(&draws, clip, "name").id;
+    let error = draws.0.edit_fails(json!([
+        { "do": "keyframes", "clip": clip, "property": format!("node.{}.opacity", id.0), "keys": [{ "at": 2, "value": 0.2 }] },
+    ]));
+    assert!(error.message.contains("locked"), "{error:?}");
+    let answer = draws.draw(json!({ "clip": clip, "edits": [set("bar")] }));
+    assert!(part(&answer, "name")["locked"].is_string());
+}
+
+#[test]
+fn one_layer_is_seen_alone_and_all_with_their_outlines() {
+    let mut draws = Draws::new();
+    let clip = draws.card();
+    let mut look = |args: Value| {
+        let reply = draws.0.call("look", args).unwrap();
+        let picture = reply.parts.into_iter().find_map(|part| match part {
+            reframe_tools::Part::Jpeg(bytes) => Some(bytes),
+            _ => None,
+        });
+        let file = draws.0.folder.path().join("seen.jpg");
+        std::fs::write(&file, picture.unwrap()).unwrap();
+        let seen = reframe_media::ImageSource::open(&file).unwrap();
+        reframe_frame::Frame::clone(seen.frame_at(reframe_core::Ticks::ZERO))
+    };
+    let whole = look(json!({ "still": clip }));
+    let dot = look(json!({ "still": clip, "layer": "dot" }));
+    let boxes = look(json!({ "still": clip, "outlines": true }));
+    let at = |picture: &reframe_frame::Frame, x: f64, y: f64| {
+        let (w, h) = (f64::from(picture.width()), f64::from(picture.height()));
+        picture
+            .pixel((x / 64.0 * w) as u32, (y / 36.0 * h) as u32)
+            .unwrap()
+    };
+    // The bar is blue in the whole and gone when only the dot is shown.
+    let blue = |[r, _, b, _]: [u8; 4]| b > 150 && r < 80;
+    assert!(blue(at(&whole, 30.0, 30.5)) && !blue(at(&dot, 30.0, 30.5)));
+    assert_eq!(at(&whole, 54.0, 26.0)[0] / 8, at(&dot, 54.0, 26.0)[0] / 8);
+    assert_ne!(whole.data(), boxes.data());
+    let error = draws
+        .0
+        .fails("look", json!({ "still": clip, "layer": "dott" }));
+    assert_eq!(error.choices[0], "dot");
+    draws.0.fails("look", json!({ "layer": "dot" }));
+}
+
+#[test]
+fn gradients_shadows_and_blend_modes_are_written_as_in_css() {
+    let mut draws = Draws::new();
+    let clip = draws.card();
+    let set = |property: &str, value: Value| json!({ "do": "set", "node": "bar", "changes": [{ "property": property, "value": value }] });
+    let edits = json!([
+        set(
+            "fill",
+            json!("linear-gradient(90deg, #ff0000, #0000ff 80%)")
+        ),
+        set("shadow", json!("4 6 12 #00000080")),
+        set("blend", json!("multiply")),
+    ]);
+    draws.draw(json!({ "clip": clip, "edits": edits }));
+    let bar = node(&draws, clip, "bar");
+    let Some(Paint::Linear { from, to, stops }) = &bar.fill else {
+        panic!("{:?}", bar.fill);
+    };
+    let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).abs() + (a[1] - b[1]).abs() < 1e-9;
+    assert!(near(*from, [0.0, 0.5]) && near(*to, [1.0, 0.5]));
+    assert_eq!((stops[0].at, stops[1].at), (0.0, 0.8));
+    let shadow = bar.shadow.unwrap();
+    assert_eq!(
+        (shadow.dx, shadow.dy, shadow.blur, shadow.color.a),
+        (4.0, 6.0, 12.0, 128)
+    );
+    for (property, wrong) in [
+        ("fill", "linear-gradient(#ff0000)"),
+        ("fill", "conic-gradient(#ff0000, #00ff00)"),
+        ("shadow", "4 6 #000000"),
+        ("blend", "mulitply"),
+    ] {
+        draws.fails(json!({ "clip": clip, "edits": [set(property, json!(wrong))] }));
+    }
+}
+
+/// How an agent changes a field of a layer.
+enum Reach {
+    /// This edit of a layer called `it`, with `other` beside it.
+    By(Value),
+    /// Why it cannot.
+    Not(&'static str),
+}
+
+/// Every field of a layer. A new one does not compile here until somebody says how an agent reaches it.
+fn reach(node: Node) -> Vec<(&'static str, Reach)> {
+    use Reach::{By, Not};
+    let Node {
+        id: _,
+        name: _,
+        kind: _,
+        hidden: _,
+        locked: _,
+        x: _,
+        y: _,
+        width: _,
+        height: _,
+        pin: _,
+        safe: _,
+        depth: _,
+        rotation: _,
+        scale_x: _,
+        scale_y: _,
+        pivot_x: _,
+        pivot_y: _,
+        opacity: _,
+        blend: _,
+        matte: _,
+        blur: _,
+        shadow: _,
+        fill: _,
+        stroke: _,
+        hand: _,
+        scroll: _,
+    } = node;
+    let set = |property: &str, value: Value| {
+        By(
+            json!({ "do": "set", "node": "it", "changes": [{ "property": property, "value": value }] }),
+        )
+    };
+    vec![
+        ("id", Not("the project gives it out")),
+        ("name", set("name", json!("bottle"))),
+        (
+            "kind",
+            Not("each kind has fields of its own: text, radius, fit, a picture"),
+        ),
+        ("hidden", set("hidden", json!(true))),
+        ("locked", Not("a lock is the user's")),
+        ("x", set("x", json!(3))),
+        ("y", set("y", json!(3))),
+        ("width", set("width", json!(9))),
+        ("height", set("height", json!(9))),
+        ("pin", set("pin_x", json!("end"))),
+        ("safe", set("safe", json!(true))),
+        ("depth", set("depth", json!(0.5))),
+        ("rotation", set("rotation", json!(12))),
+        ("scale_x", set("scale_x", json!(2))),
+        ("scale_y", set("scale_y", json!(2))),
+        ("pivot_x", set("pivot_x", json!(0))),
+        ("pivot_y", set("pivot_y", json!(0))),
+        ("opacity", set("opacity", json!(0.4))),
+        ("blend", set("blend", json!("screen"))),
+        (
+            "matte",
+            By(json!({ "do": "mask", "node": "it", "by": "other" })),
+        ),
+        ("blur", set("blur", json!(3))),
+        ("shadow", set("shadow", json!("1 1 2 #000000"))),
+        ("fill", set("fill", json!("#123456"))),
+        ("stroke", set("stroke", json!("#654321"))),
+        ("hand", set("hand", json!("marker"))),
+        (
+            "scroll",
+            Not("only a group with a size scrolls: tested by itself"),
+        ),
+    ]
+}
+
+#[test]
+fn an_agent_reaches_every_field_of_a_layer() {
+    const TWO: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 36">
+      <rect id="other" x="1" y="1" width="8" height="8" fill="#ffffff"/>
+      <rect id="it" x="10" y="10" width="20" height="12" fill="#1144cc"/></svg>"##;
+    let field = |node: &Node, name: &str| serde_json::to_value(node).unwrap().get(name).cloned();
+    let two = || {
+        let mut draws = Draws::new();
+        let made = draws.draw(json!({ "svg": TWO, "at": 0, "duration": 4 }));
+        (draws, made["clip"].as_u64().unwrap())
+    };
+    let (mut draws, clip) = two();
+    let before = node(&draws, clip, "it");
+    for (name, reach) in reach(before.clone()) {
+        let edit = match reach {
+            Reach::By(edit) => edit,
+            Reach::Not(why) => {
+                assert!(!why.is_empty(), "{name}");
+                continue;
+            }
+        };
+        let (mut draws, clip) = two();
+        draws.draw(json!({ "clip": clip, "edits": [edit] }));
+        let ClipKind::Graphic(graphic) = &draws.clip(clip).kind else {
+            panic!("no graphic");
+        };
+        let after = graphic.node(before.id).unwrap();
+        assert_ne!(field(after, name), field(&before, name), "{name}");
+    }
+    let edits = json!([
+        { "do": "group", "nodes": ["it", "other"], "name": "both" },
+        { "do": "set", "node": "both", "changes": [{ "property": "scroll_x", "value": 5 }] },
+    ]);
+    draws.draw(json!({ "clip": clip, "edits": edits }));
+    assert_eq!(node(&draws, clip, "both").scroll, Some([5.0, 0.0]));
 }

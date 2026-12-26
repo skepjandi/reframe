@@ -4230,6 +4230,26 @@
       ],
       "type": "object"
     },
+    "ProjectKind": {
+      "oneOf": [
+        {
+          "enum": [
+            "video"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "photo",
+          "description": "Begins with a photo.",
+          "type": "string"
+        },
+        {
+          "const": "design",
+          "description": "Begins with an empty picture of a chosen size.",
+          "type": "string"
+        }
+      ]
+    },
     "Rational": {
       "additionalProperties": false,
       "properties": {
@@ -5500,6 +5520,10 @@
       },
       "type": "array"
     },
+    "kind": {
+      "$ref": "#/$defs/ProjectKind",
+      "description": "What it was started as (v8). It decides what is shown first, never what is possible."
+    },
     "markers": {
       "description": "Sorted by `(time, id)`.",
       "items": {
@@ -5554,6 +5578,6 @@
     "timeline",
     "next_id"
   ],
-  "title": "Reframe project, format 7",
+  "title": "Reframe project, format 8",
   "type": "object"
 }

@@ -18,6 +18,7 @@ use crate::error::{Code, PrivateFolders, Result, ToolError};
 use crate::export::Export;
 use crate::find::FindMedia;
 use crate::graphic::EditGraphic;
+use crate::layers::Locks;
 use crate::listen::Listen;
 use crate::look::Look;
 use crate::read::{GetClips, GetProject, ListCatalog};
@@ -142,7 +143,7 @@ tools! {
     "apply_edits" ApplyEdits(ApplyEdits) Edit
         "Change the project. All edits happen in order or none does, and together they are one undo step. Clips are named by their numbers; `as` gives something new a name that later edits of the same batch use as `$name`. On a main track that closes gaps, every cut moves what comes after it, so give times as they are at that point of the batch, or work from the end to the start."
     "edit_graphic" EditGraphic(EditGraphic) Edit
-        "Draw and animate titles, lower thirds, shapes and diagrams: write them as SVG, then move their parts by their ids. The answer lists the parts; `get_clips` gives a graphic back as SVG. Then `look` and `check_edit`."
+        "Draw and animate titles, lower thirds, shapes, diagrams and whole designs: write them as SVG, then change their parts by their ids. Name each part for what it is. Pictures of the project go in as `<image href=\"media:12\" …>`. The answer lists the parts from the bottom to the top; `get_clips` gives a graphic back as SVG. Then `look` and `check_edit`."
     "smart_edit" SmartEdit(SmartEdit) Edit
         "Edits that need to watch or listen to the media first, and take a while: transcribe, remove pauses, cut to music, stabilize and more. One at a time."
     "history" History(History) Edit
@@ -267,7 +268,11 @@ fn apply_edits(state: &mut EditorState, turn: &str, args: &ApplyEdits) -> Result
         base_revision: args.base_revision,
         dry_run,
     };
-    let (made, receipt) = state.agent_edit(edits, |state| apply::run(state, &args.edits))?;
+    let (made, receipt) = state.agent_edit(edits, |state| {
+        let locks = Locks::of(state.project());
+        let made = apply::run(state, &args.edits)?;
+        locks.check(state.project()).map(|()| made)
+    })?;
     view::receipt(state, &receipt, &made, dry_run)
 }
 
@@ -287,12 +292,16 @@ fn edit_graphic(state: &mut EditorState, turn: &str, args: &EditGraphic) -> Resu
         base_revision: args.base_revision,
         dry_run: false,
     };
-    let (done, receipt) = state.agent_edit(edits, |state| graphic::run(state, args))?;
+    let (done, receipt) = state.agent_edit(edits, |state| {
+        let locks = Locks::of(state.project());
+        let done = graphic::run(state, args)?;
+        locks.check(state.project()).map(|()| done)
+    })?;
     let clip = state.project().clip(done.clip);
     let mut out = json!({
         "revision": receipt.revision,
         "clip": done.clip.0,
-        "graphic": clip.map(graphic::parts),
+        "graphic": clip.map(|clip| graphic::parts(state.project(), clip)),
     });
     if let Some(clip) = clip {
         out["from"] = show(clip.start).into();
@@ -373,6 +382,10 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("zoom_to_fit", Left(VIEW)),
         ("set_preview_scale", Left(VIEW)),
         ("rename_project", By("apply_edits rename")),
+        (
+            "set_project_kind",
+            Left("what opens first is up to the user"),
+        ),
         ("set_canvas", By("apply_edits canvas")),
         ("set_aspect", By("apply_edits canvas")),
         ("set_background", By("apply_edits background")),
@@ -567,18 +580,18 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("drag_to", Left(BY_HAND)),
         ("end_drag", Left(BY_HAND)),
         ("nudge_nodes", Left(BY_HAND)),
-        ("arrange_nodes", Left(BY_HAND)),
-        ("move_layer", Left(BY_HAND)),
-        ("set_layer", Left(BY_HAND)),
-        ("draw_node", Left(BY_HAND)),
-        ("draw_path", Left(BY_HAND)),
-        ("set_node", Left(BY_HAND)),
+        ("arrange_nodes", By("edit_graphic align")),
+        ("move_layer", By("edit_graphic order")),
+        ("set_layer", By("edit_graphic set")),
+        ("draw_node", By("edit_graphic place")),
+        ("draw_path", By("edit_graphic")),
+        ("set_node", By("edit_graphic set")),
         ("toggle_node_key", Left(BY_HAND)),
         ("style_words", Left(BY_HAND)),
         ("try_motion", Left(BY_HAND)),
-        ("add_motion", Left(BY_HAND)),
-        ("set_motion", Left(BY_HAND)),
-        ("remove_motion", Left(BY_HAND)),
+        ("add_motion", By("edit_graphic animate")),
+        ("set_motion", By("edit_graphic animate")),
+        ("remove_motion", By("edit_graphic still")),
         ("templates", By("list_catalog")),
         ("add_template", By("apply_edits add_template")),
         ("controls", By("get_clips")),

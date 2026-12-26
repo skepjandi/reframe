@@ -122,9 +122,13 @@ caption cue %1 does not exist
 caption file is %1 bytes; the limit is %2
 caption lane is out of range
 choose a folder
+choose a folder for the project first
 choose a folder to save the project in
+choose a photo
+choose a photo, not a video or a sound
 choose a picture first
 choose a place outside of the project folder
+choose a size
 choose either CRF or bitrate, not both
 choose some letters first
 clip %1 cannot be linked: linked clips play video or sound at the same time and speed, at most one of them on the main track
@@ -171,6 +175,7 @@ frame dimensions %1x%2 are not allowed (1 to 16384 per side)
 frame rate %1/%2 is not a whole number of ticks per frame
 frame rate numerator and denominator must be non-zero
 frame timestamp overflow
+give `width` and `height`
 give both start and end, or neither
 give both width and height
 give text or path
@@ -241,6 +246,7 @@ no smart tool is running
 no speech was found in that clip
 no still can have %1 × %2 pixels
 no still can have %1 × %2 pixels in %3 slices
+no still is for %1
 no style was copied
 no such background
 no track %1 in the project
@@ -483,6 +489,7 @@ there is no export preset %1
 there is no filter %1
 there is no free folder name for the clips
 there is no free name for the picture
+there is no kind of project %1
 there is no mask shape %1
 there is no network
 there is no next caption cue to merge
@@ -537,6 +544,7 @@ this model is not available with this key
 this model is not being downloaded
 this model is not installed
 this note is there already
+this photo is too small to work on
 this project has no folder yet; use save_project_as
 this project has no room for a draft
 this project is open; start or open another one before deleting it

@@ -733,15 +733,47 @@ QtObject {
         t.same(md.log, ["ok"], "the dialog accepts by touch")
         t.clear()
 
-        var sheet = t.make('NewProjectSheet { property var made: null; onCreated: (w, h) => made = [w, h]; presets: [{id: "vertical9x16", label: "9:16", ratio_w: 9, ratio_h: 16, width: 1080, height: 1920}, {id: "landscape16x9", label: "16:9", ratio_w: 16, ratio_h: 9, width: 1920, height: 1080}] }')
-        sheet.open()
+        var sheet = t.make('NewProjectSheet { property var log: []; onChosen: project => log.push(project); canAsk: true; purposes: [{id: "youtube", name: "YouTube thumbnail", sizes: [[1280, 720]]}];'
+            + ' presets: [{id: "vertical9x16", label: "9:16", ratio_w: 9, ratio_h: 16, width: 1080, height: 1920}, {id: "landscape16x9", label: "16:9", ratio_w: 16, ratio_h: 9, width: 1920, height: 1080}] }')
+        sheet.start(null)
         t.pause()
-        t.eq(sheet.current, 0, "a new project starts on 9:16")
+        t.key(Qt.Key_Return)
+        t.pause()
+        t.same(sheet.log.map(function (p) { return [p.kind, p.width, p.height, p.photo, p.words, p.purpose] }), [["video", 1080, 1920, "", "", ""]], "Enter makes a vertical video at once")
+        sheet.log = []
+        sheet.start(null)
+        t.pause()
         t.tap(t.at(findByName(sheet.contentItem, "Canvas 16:9")))
-        t.eq(sheet.current, 1, "tapping a shape selects it")
         t.tap(t.at(findByName(sheet.contentItem, "Create project")))
         t.pause()
-        t.same(sheet.made, [1920, 1080], "Create reports the chosen canvas")
+        t.same([sheet.log[0].width, sheet.log[0].height], [1920, 1080], "Create reports the chosen canvas")
+
+        sheet.log = []
+        sheet.start(null)
+        t.pause()
+        t.tap(t.at(findByName(sheet.contentItem, "Design")))
+        sheet._purpose(0)
+        t.eq(sheet.sideWidth + "x" + sheet.sideHeight, "1280x720", "what a design is for gives its size")
+        sheet.words = "A poster for our jazz night"
+        t.tap(t.at(findByName(sheet.contentItem, "Cancel")))
+        t.pause()
+        t.same(sheet.log, [], "cancelling makes nothing")
+        sheet.start(null)
+        t.pause()
+        t.eq(sheet.words, "A poster for our jazz night", "and keeps what was described")
+        t.tap(t.at(findByName(sheet.contentItem, "Design")))
+        sheet._purpose(0)
+        t.tap(t.at(findByName(sheet.contentItem, "Create project")))
+        t.pause()
+        t.same([sheet.log[0].kind, sheet.log[0].purpose, sheet.log[0].words], ["design", "youtube", "A poster for our jazz night"], "a design says what it is for")
+        sheet.done()
+        sheet.start({ photo: "/tmp/Beach.jpg" })
+        t.pause()
+        t.eq(sheet.words, "", "a description is used once")
+        t.check(findByName(sheet.contentItem, "Canvas 16:9") === null, "a photo has a size already")
+        t.tap(t.at(findByName(sheet.contentItem, "Open the photo")))
+        t.pause()
+        t.same([sheet.log[1].kind, sheet.log[1].photo], ["photo", "/tmp/Beach.jpg"], "a photo that was opened with the app is taken")
         t.clear()
 
         var importSheet = t.make('ImportSheet { property string chosen: ""; onPhotosRequested: chosen = "photos"; onFilesRequested: chosen = "files" }')
@@ -880,10 +912,10 @@ QtObject {
     // The start page lists the projects and starts a new one.
     function phoneHome() {
         t.setClass("phone")
-        var h = t.make('ProjectHome { x: 0; y: 0; width: 393; height: 800; property var log: []; recent: [{path: "/p/a", name: "Summer trip", exists: true, modified: 1760000000000, poster: ""}, {path: "/p/b", name: "Old draft", exists: false}];'
+        var h = t.make('ProjectHome { x: 0; y: 0; width: 393; height: 800; property var log: []; recent: [{path: "/p/a", name: "Summer trip", exists: true, modified: 1760000000000, poster: "", kind: "photo"}, {path: "/p/b", name: "Old draft", exists: false}];'
             + ' onNewRequested: log.push("new"); onOpenRequested: log.push("open"); onRecentOpened: p => log.push(["open", p]); onRecentForgotten: p => log.push(["forget", p]); onDeleteRequested: (p, n) => log.push(["delete", p, n]) }')
         t.settle()
-        var dateLabel = Qt.locale().toString(new Date(1760000000000), Locale.ShortFormat)
+        var dateLabel = "Photo · " + Qt.locale().toString(new Date(1760000000000), Locale.ShortFormat)
         t.check(findByText(h, dateLabel) !== null, "recent project cards show their saved date")
         t.tap(t.at(findByName(h, "New project")))
         t.tap(t.at(findByName(h, "Open a project folder")))

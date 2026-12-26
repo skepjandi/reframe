@@ -5,6 +5,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use reframe_core::ProjectKind;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, Result};
@@ -18,6 +19,8 @@ const MAX_FILE_BYTES: u64 = 1024 * 1024;
 pub struct RecentProject {
     pub path: PathBuf,
     pub name: String,
+    #[serde(default)]
+    pub kind: ProjectKind,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -59,7 +62,7 @@ fn store(dir: &Path, projects: Vec<RecentProject>) -> Result<()> {
 }
 
 /// Moves (or puts) `path` to the front, keeping at most [`MAX_RECENT`] entries.
-pub fn touch(dir: &Path, path: &Path, name: &str) -> Result<Vec<RecentProject>> {
+pub fn touch(dir: &Path, path: &Path, name: &str, kind: ProjectKind) -> Result<Vec<RecentProject>> {
     let mut list = load(dir);
     list.retain(|p| p.path != path);
     list.insert(
@@ -67,6 +70,7 @@ pub fn touch(dir: &Path, path: &Path, name: &str) -> Result<Vec<RecentProject>> 
         RecentProject {
             path: path.to_path_buf(),
             name: name.to_owned(),
+            kind,
         },
     );
     list.truncate(MAX_RECENT);
@@ -99,9 +103,9 @@ mod tests {
     #[test]
     fn touch_orders_most_recent_first_and_deduplicates() {
         let dir = tempfile::tempdir().unwrap();
-        touch(dir.path(), Path::new("/a"), "A").unwrap();
-        touch(dir.path(), Path::new("/b"), "B").unwrap();
-        let list = touch(dir.path(), Path::new("/a"), "A2").unwrap();
+        touch(dir.path(), Path::new("/a"), "A", ProjectKind::Video).unwrap();
+        touch(dir.path(), Path::new("/b"), "B", ProjectKind::Video).unwrap();
+        let list = touch(dir.path(), Path::new("/a"), "A2", ProjectKind::Video).unwrap();
         assert_eq!(
             list.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
             ["A2", "B"]
@@ -113,7 +117,13 @@ mod tests {
     fn the_list_is_capped() {
         let dir = tempfile::tempdir().unwrap();
         for n in 0..MAX_RECENT + 5 {
-            touch(dir.path(), Path::new(&format!("/p{n}")), "p").unwrap();
+            touch(
+                dir.path(),
+                Path::new(&format!("/p{n}")),
+                "p",
+                ProjectKind::Video,
+            )
+            .unwrap();
         }
         let list = load(dir.path());
         assert_eq!(list.len(), MAX_RECENT);
@@ -123,8 +133,8 @@ mod tests {
     #[test]
     fn forget_removes_and_ignores_unknown() {
         let dir = tempfile::tempdir().unwrap();
-        touch(dir.path(), Path::new("/a"), "A").unwrap();
-        touch(dir.path(), Path::new("/b"), "B").unwrap();
+        touch(dir.path(), Path::new("/a"), "A", ProjectKind::Video).unwrap();
+        touch(dir.path(), Path::new("/b"), "B", ProjectKind::Video).unwrap();
         let list = forget(dir.path(), Path::new("/a")).unwrap();
         assert_eq!(list.len(), 1);
         let list = forget(dir.path(), Path::new("/zzz")).unwrap();
@@ -145,7 +155,7 @@ mod tests {
         .unwrap();
         assert!(load(dir.path()).is_empty());
         // And a damaged file is replaced by the next touch.
-        let list = touch(dir.path(), Path::new("/a"), "A").unwrap();
+        let list = touch(dir.path(), Path::new("/a"), "A", ProjectKind::Video).unwrap();
         assert_eq!(list.len(), 1);
     }
 
@@ -154,7 +164,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let blocker = dir.path().join("file");
         fs::write(&blocker, "x").unwrap();
-        let error = touch(&blocker.join("sub"), Path::new("/a"), "A").unwrap_err();
+        let error = touch(
+            &blocker.join("sub"),
+            Path::new("/a"),
+            "A",
+            ProjectKind::Video,
+        )
+        .unwrap_err();
         assert!(matches!(error, AppError::Io { .. }));
     }
 }

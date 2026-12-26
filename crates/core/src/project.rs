@@ -30,9 +30,11 @@ use crate::speed::SpeedError;
 use crate::still::{MAX_STILLS, Still};
 use crate::teleprompter::Teleprompter;
 use crate::time::{FrameRate, Ticks, TimeError};
-use crate::visual::{FieldResult, check};
+use crate::visual::{FieldResult, check, is_default};
 
-pub const FORMAT_VERSION: u32 = 7;
+pub const FORMAT_VERSION: u32 = 8;
+/// The oldest format whose readers understand a file that uses nothing newer.
+const LEAST_VERSION: u32 = 7;
 
 /// The largest project file [`Project::from_json`] will parse.
 pub const MAX_PROJECT_JSON_BYTES: usize = 16 * 1024 * 1024;
@@ -434,6 +436,37 @@ impl Marker {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectKind {
+    #[default]
+    Video,
+    /// Begins with a photo.
+    Photo,
+    /// Begins with an empty picture of a chosen size.
+    Design,
+}
+
+impl ProjectKind {
+    pub const ALL: [ProjectKind; 3] = [ProjectKind::Video, ProjectKind::Photo, ProjectKind::Design];
+
+    /// The name in the file, in actions and on the command line.
+    pub fn name(self) -> &'static str {
+        match self {
+            ProjectKind::Video => "video",
+            ProjectKind::Photo => "photo",
+            ProjectKind::Design => "design",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<ProjectKind> {
+        ProjectKind::ALL
+            .into_iter()
+            .find(|kind| kind.name() == name)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -444,6 +477,9 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_version: Option<u32>,
     pub name: String,
+    /// What it was started as (v8). It decides what is shown first, never what is possible.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub kind: ProjectKind,
     pub canvas: Canvas,
     pub assets: Vec<Asset>,
     pub timeline: Timeline,
@@ -512,8 +548,9 @@ impl Project {
     fn empty(name: &str, canvas: Canvas) -> Project {
         Project {
             format_version: FORMAT_VERSION,
-            min_version: None,
+            min_version: Some(LEAST_VERSION),
             name: name.to_owned(),
+            kind: ProjectKind::Video,
             canvas,
             assets: Vec::new(),
             timeline: Timeline::new(Id(1)),
@@ -528,6 +565,16 @@ impl Project {
             extensions: Extensions::default(),
             next_id: 2,
         }
+    }
+
+    /// Says which older versions can still open the file. A file that a newer version wrote keeps what
+    /// that one said.
+    pub(crate) fn stamp(&mut self) {
+        if self.format_version != FORMAT_VERSION {
+            return;
+        }
+        let needs_v8 = self.kind != ProjectKind::Video;
+        self.min_version = (!needs_v8).then_some(LEAST_VERSION);
     }
 
     pub fn alloc_id(&mut self) -> Id {
@@ -551,9 +598,10 @@ impl Project {
         let mut value: serde_json::Value =
             serde_json::from_str(json).map_err(|e| ProjectError::Malformed(e.to_string()))?;
         crate::migrate::upgrade(&mut value)?;
-        let project: Project =
+        let mut project: Project =
             serde_json::from_value(value).map_err(|e| ProjectError::Malformed(e.to_string()))?;
         project.validate()?;
+        project.stamp();
         Ok(project)
     }
 
@@ -1321,6 +1369,7 @@ mod tests {
             serde_json::from_str(&project_with_two_clips().to_json().unwrap()).unwrap();
         let mut value = base.clone();
         value["format_version"] = serde_json::json!(FORMAT_VERSION + 1);
+        value["min_version"] = serde_json::Value::Null;
         assert_eq!(
             Project::from_json(&value.to_string()),
             Err(ProjectError::UnsupportedVersion {

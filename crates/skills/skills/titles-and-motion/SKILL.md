@@ -19,7 +19,7 @@ metadata:
 
 ## Drawing with `edit_graphic`
 
-9. **One picture, few parts.** A `svg` with the size of the video as viewBox. Fill the space: a title is at least a tenth of the height, and nothing important sits small in a corner. Group what belongs together, and give each part an id.
+9. **One picture, few parts.** A `svg` with the size of the video as viewBox. Fill the space: a title is at least a tenth of the height, and nothing important sits small in a corner. Group what belongs together, and give each part an id that says what it is.
 10. **Hold the edges.** Set `safe` on text, and `pin_x` and `pin_y` on what belongs to an edge, so that it fits another shape too.
 11. **Lead in.** The most important part comes first, the next one `after` it with a `delay` of -0.2 to -0.3. Two to four beats are enough. Letters, words or children come one after the other with `each`.
 12. **Slow down at the end.** Leave `ease` out, or use ease-out. Never linear for something that comes to rest.

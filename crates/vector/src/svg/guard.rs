@@ -24,7 +24,8 @@ pub struct Scan {
 /// # Errors
 /// [`VectorError::Refused`] for what would load or run something, [`VectorError::TooMuch`] for a
 /// limit, [`VectorError::NotReadable`] for text that is not XML.
-pub fn check(text: &str) -> Result<Scan, VectorError> {
+/// With `media`, pictures may name files of the project.
+pub fn check(text: &str, media: bool) -> Result<Scan, VectorError> {
     // roxmltree refuses DTDs too; saying so first tells the user the real reason.
     if text.contains("<!DOCTYPE") {
         return Err(VectorError::Refused("document type definitions"));
@@ -48,13 +49,13 @@ pub fn check(text: &str) -> Result<Scan, VectorError> {
         if node.ancestors().take(MAX_DEPTH + 2).count() > MAX_DEPTH + 1 {
             return Err(VectorError::TooMuch("nested too deeply"));
         }
-        check_element(node, &mut scan)?;
+        check_element(node, media, &mut scan)?;
     }
     check_copies(&doc)?;
     Ok(scan)
 }
 
-fn check_element(node: Node, scan: &mut Scan) -> Result<(), VectorError> {
+fn check_element(node: Node, media: bool, scan: &mut Scan) -> Result<(), VectorError> {
     let name = node.tag_name().name();
     match name {
         "script" => return Err(VectorError::Refused("scripts")),
@@ -70,7 +71,8 @@ fn check_element(node: Node, scan: &mut Scan) -> Result<(), VectorError> {
         if attribute.name().starts_with("on") {
             return Err(VectorError::Refused("scripts"));
         }
-        if attribute.name() == "href" && matches!(name, "image" | "use" | "feImage") {
+        let known = media && name == "image" && super::prepare::media(attribute.value()).is_some();
+        if attribute.name() == "href" && !known && matches!(name, "image" | "use" | "feImage") {
             check_href(attribute.value())?;
         }
         if external_url(attribute.value()) {

@@ -20,8 +20,9 @@ use usvg::{
     ImageHrefResolver, ImageKind, Node as SvgNode, Options, PaintOrder, Resolvers, Transform, Tree,
 };
 
+use super::Media;
 use super::guard::Scan;
-use super::prepare::{Anchor, MARK, Words, prepare};
+use super::prepare::{Anchor, MARK, MEDIA_MARK, Pictured, Words, prepare};
 use super::write::path_data;
 use crate::{Imported, MAX_BYTES, MAX_NOTES, VectorError};
 
@@ -39,8 +40,8 @@ const MAX_PIXELS: f64 = 16_000_000.0;
 const PNG_MAGIC: &[u8] = b"\x89PNG\r\n\x1a\n";
 const JPEG_MAGIC: &[u8] = &[0xFF, 0xD8, 0xFF];
 
-pub fn build(text: &str, scan: &Scan) -> Result<Imported, VectorError> {
-    let prepared = prepare(text);
+pub fn build(text: &str, scan: &Scan, media: Option<&Media>) -> Result<Imported, VectorError> {
+    let prepared = prepare(text, media);
     // Set when usvg meets a picture it cannot read, so the user hears about it.
     let rejected = AtomicBool::new(false);
     let tree = Tree::from_str(&prepared.text, &Options::default(), &resolvers(&rejected))
@@ -56,6 +57,7 @@ pub fn build(text: &str, scan: &Scan) -> Result<Imported, VectorError> {
 
     let mut builder = Builder {
         words: prepared.words,
+        pictured: prepared.pictured,
         // Points of a small drawing are written finer.
         decimals: if width.max(height) <= 1_000.0 { 3 } else { 2 },
         ..Builder::default()
@@ -125,6 +127,7 @@ fn resolvers(rejected: &AtomicBool) -> Resolvers<'_> {
 #[derive(Default)]
 struct Builder {
     words: Vec<Words>,
+    pictured: Vec<Pictured>,
     decimals: usize,
     /// Ids for now; they get their real ones at the end.
     made: u64,
@@ -334,6 +337,14 @@ impl Builder {
                 .and_then(|index: usize| self.words.get(index).cloned());
             return match words {
                 Some(words) => self.text(&words, path, ts),
+                None => Ok(Vec::new()),
+            };
+        }
+        if let Some(index) = path.id().strip_prefix(MEDIA_MARK) {
+            let pictured = index.parse().ok();
+            let pictured = pictured.and_then(|index: usize| self.pictured.get(index).cloned());
+            return match pictured {
+                Some(pictured) => self.of_project(&pictured, path, ts),
                 None => Ok(Vec::new()),
             };
         }
@@ -682,21 +693,11 @@ impl Builder {
             return Ok(Vec::new());
         };
         let ts = base.pre_concat(image.abs_transform());
-        // Turned and mirrored as it is; slanted it cannot be.
-        let wide = f64::from(ts.sx).hypot(f64::from(ts.ky));
-        let high = if wide > 0.0 { det(ts) / wide } else { 0.0 };
-        let (width, height) = (
-            f64::from(image.size().width()) * wide,
-            f64::from(image.size().height()) * high.abs(),
-        );
-        if !(width > 0.0 && height > 0.0) || width.max(height) > MAX_SIDE {
-            self.note("A picture of no size or too large is left out.");
+        let size = image.size();
+        let size = [f64::from(size.width()), f64::from(size.height())];
+        let Some(spot) = self.turned_box(ts, [0.0, 0.0], size) else {
             return Ok(Vec::new());
-        }
-        let slant = f64::from(ts.sx) * f64::from(ts.kx) + f64::from(ts.ky) * f64::from(ts.sy);
-        if slant.abs() > 0.01 * det(ts).abs() {
-            self.note("Slanted pictures are drawn straight.");
-        }
+        };
         // The same picture is stored once, however many places show it.
         let known = self.pictures.iter().position(|known| known == &**data);
         let place = known.unwrap_or(self.pictures.len());
@@ -712,12 +713,73 @@ impl Builder {
             fit: ImageFit::Stretch,
             corner_radius: 0.0,
         };
-        let [x, y] = apply(ts, 0.0, 0.0);
-        let mut node = self.node(kind, image.id())?.at(x, y, width, height);
-        (node.pivot_x, node.pivot_y) = (0.0, 0.0);
-        node.rotation = f64::from(ts.ky).atan2(f64::from(ts.sx)).to_degrees();
-        node.scale_y = high.signum();
-        Ok(vec![node])
+        Ok(vec![spot.put(self.node(kind, image.id())?)])
+    }
+
+    /// A picture of the project, where a rectangle stands for it.
+    fn of_project(
+        &mut self,
+        pictured: &Pictured,
+        path: &usvg::Path,
+        ts: Transform,
+    ) -> Result<Vec<Node>, VectorError> {
+        let bounds = path.data().bounds();
+        let at = [f64::from(bounds.x()), f64::from(bounds.y())];
+        let size = [f64::from(bounds.width()), f64::from(bounds.height())];
+        let Some(place) = self.turned_box(ts, at, size) else {
+            return Ok(Vec::new());
+        };
+        let kind = NodeKind::Image {
+            asset: Id(pictured.asset),
+            fit: pictured.fit,
+            corner_radius: pictured.radius * place.size[0] / size[0],
+        };
+        Ok(vec![place.put(self.node(kind, &pictured.name)?)])
+    }
+
+    /// Where a box of the file lies on the picture: turned and mirrored as it is; slanted it cannot be.
+    fn turned_box(
+        &mut self,
+        ts: Transform,
+        [x, y]: [f64; 2],
+        [w, h]: [f64; 2],
+    ) -> Option<TurnedBox> {
+        let wide = f64::from(ts.sx).hypot(f64::from(ts.ky));
+        let high = if wide > 0.0 { det(ts) / wide } else { 0.0 };
+        let size = [w * wide, h * high.abs()];
+        if !(size[0] > 0.0 && size[1] > 0.0) || size[0].max(size[1]) > MAX_SIDE {
+            self.note("A picture of no size or too large is left out.");
+            return None;
+        }
+        let slant = f64::from(ts.sx) * f64::from(ts.kx) + f64::from(ts.ky) * f64::from(ts.sy);
+        if slant.abs() > 0.01 * det(ts).abs() {
+            self.note("Slanted pictures are drawn straight.");
+        }
+        Some(TurnedBox {
+            at: apply(ts, x, y),
+            size,
+            rotation: f64::from(ts.ky).atan2(f64::from(ts.sx)).to_degrees(),
+            flip: high.signum(),
+        })
+    }
+}
+
+struct TurnedBox {
+    at: [f64; 2],
+    size: [f64; 2],
+    rotation: f64,
+    flip: f64,
+}
+
+impl TurnedBox {
+    fn put(&self, node: Node) -> Node {
+        Node {
+            pivot_x: 0.0,
+            pivot_y: 0.0,
+            rotation: self.rotation,
+            scale_y: self.flip,
+            ..node.at(self.at[0], self.at[1], self.size[0], self.size[1])
+        }
     }
 }
 
