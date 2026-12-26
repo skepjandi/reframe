@@ -4,14 +4,16 @@
 use reframe_core::clip::Clip;
 use reframe_core::graphic::combine::Combine;
 use reframe_core::graphic::device::{Device, DeviceModel};
+use reframe_core::graphic::photo::{LocalChange, MAX_LOCAL, MAX_STRAIGHTEN};
 use reframe_core::graphic::{
-    Coat, Graphic, MAX_COATS, Node, NodeKind, NodeProperty as P, Outline, Paint, Stop,
+    Coat, Graphic, ImageFit, MAX_COATS, Node, NodeKind, NodeProperty as P, Outline, Paint, Stop,
 };
 use reframe_core::keyframe::{Interpolation, KeyValue};
 use reframe_core::property::PropertyPath;
 use reframe_core::text::{Shadow, Span, TextContent};
-use reframe_core::visual::BlendMode;
+use reframe_core::visual::{AdjustmentParam, Adjustments, BlendMode, Filter, Mask};
 use reframe_core::{AssetKind, Id, Operation, Project, Rgba, Ticks};
+use reframe_fx::filters;
 use serde_json::{Map, Value, json};
 
 use crate::actions::Outcome;
@@ -346,6 +348,233 @@ const CORNERS: [(&str, &str); 4] = [
     ("corners.3", "Lower left"),
 ];
 
+const NO_TABLE: &str = "No LUT";
+
+/// The LUTs of the project, by name.
+fn tables(project: &Project) -> Vec<(Id, String)> {
+    let tables = project.assets.iter();
+    let tables = tables.filter(|asset| asset.kind == AssetKind::Lut);
+    tables
+        .map(|asset| {
+            let name = asset.path.rsplit('/').next().unwrap_or(&asset.path);
+            (asset.id, name.to_owned())
+        })
+        .collect()
+}
+
+const LIGHT: [(AdjustmentParam, &str); 12] = [
+    (AdjustmentParam::Exposure, "Exposure"),
+    (AdjustmentParam::Brightness, "Brightness"),
+    (AdjustmentParam::Contrast, "Contrast"),
+    (AdjustmentParam::Highlights, "Highlights"),
+    (AdjustmentParam::Shadows, "Shadows"),
+    (AdjustmentParam::Saturation, "Saturation"),
+    (AdjustmentParam::Temperature, "Temperature"),
+    (AdjustmentParam::Tint, "Tint"),
+    (AdjustmentParam::Hue, "Hue"),
+    (AdjustmentParam::Sharpen, "Sharpen"),
+    (AdjustmentParam::Vignette, "Vignette"),
+    (AdjustmentParam::Grain, "Grain"),
+];
+const PARTS: [&str; MAX_LOCAL] = [
+    "Part 1", "Part 2", "Part 3", "Part 4", "Part 5", "Part 6", "Part 7", "Part 8",
+];
+const PART_IDS: [&str; MAX_LOCAL] = [
+    "part1", "part2", "part3", "part4", "part5", "part6", "part7", "part8",
+];
+const MASKS: [&str; 6] = [NONE, "circle", "linear", "mirror", "rectangle", "heart"];
+
+fn light_rows(path: &str, light: &Adjustments, animated: bool) -> Vec<Row> {
+    let one = |(param, label): (AdjustmentParam, &'static str)| {
+        let (min, max) = param.range();
+        let path = format!("{path}.{}", param.name());
+        let row = num(&path, label, light.get(param), (min, max, 1.0)).or(0.0);
+        match animated {
+            true => row.by(P::Adjust(param)),
+            false => row,
+        }
+    };
+    LIGHT.into_iter().map(one).collect()
+}
+
+/// How a picture is cropped, its light and colour, and what is changed in parts of it.
+fn photo_rows(
+    project: &Project,
+    node: &Node,
+    fit: ImageFit,
+) -> Vec<(&'static str, &'static str, Vec<Row>)> {
+    let photo = node.photo.as_deref().cloned().unwrap_or_default();
+    let crop = &photo.crop;
+    let part = (0.0, 0.98, 0.01);
+    let mut frame = vec![
+        num(
+            "photo.straighten",
+            "Straighten",
+            photo.straighten,
+            (-MAX_STRAIGHTEN, MAX_STRAIGHTEN, 0.1),
+        )
+        .unit("°")
+        .or(0.0)
+        .by(P::Straighten),
+        num("photo.crop.left", "Cut left", crop.left, part)
+            .or(0.0)
+            .by(P::CropLeft),
+        num("photo.crop.top", "Cut above", crop.top, part)
+            .or(0.0)
+            .by(P::CropTop),
+        num("photo.crop.right", "Cut right", crop.right, part)
+            .or(0.0)
+            .by(P::CropRight),
+        num("photo.crop.bottom", "Cut below", crop.bottom, part)
+            .or(0.0)
+            .by(P::CropBottom),
+        row("photo.flip_h", "Mirror across", "bool", photo.flip_h).or(false),
+        row("photo.flip_v", "Mirror down", "bool", photo.flip_v).or(false),
+    ];
+    if fit == ImageFit::Cover {
+        frame.push(
+            num("photo.focus.0", "Seen part across", photo.focus[0], PART)
+                .or(0.5)
+                .by(P::FocusX),
+        );
+        frame.push(
+            num("photo.focus.1", "Seen part down", photo.focus[1], PART)
+                .or(0.5)
+                .by(P::FocusY),
+        );
+    }
+    let filters = std::iter::once(NONE).chain(filters::all().iter().map(|filter| filter.id));
+    let filter = photo.filter.as_ref();
+    let now = filter.map_or(NONE, |filter| filter.id.as_str());
+    let mut looks = vec![choice("photo.filter.id", "Filter", now, filters)];
+    if let Some(filter) = filter {
+        let strength = num("photo.filter.intensity", "Strength", filter.intensity, PART);
+        looks.push(strength.or(1.0));
+    }
+    let tables = tables(project);
+    let now = tables.iter().find(|(id, _)| Some(*id) == photo.lut);
+    let now = now.map_or(NO_TABLE, |(_, name)| name.as_str());
+    let names = std::iter::once(NO_TABLE).chain(tables.iter().map(|(_, name)| name.as_str()));
+    looks.push(choice("photo.lut", "LUT", now, names));
+    looks.push(row("photo.cutout", "Only the subject", "bool", photo.cutout).or(false));
+
+    let mut sections = vec![
+        ("crop", "Crop", frame),
+        (
+            "light",
+            "Light and colour",
+            light_rows("photo.adjustments", &photo.adjustments, true),
+        ),
+        ("look", "Look", looks),
+    ];
+    for (index, local) in photo.local.iter().enumerate() {
+        let path = format!("photo.local.{index}");
+        let at = |field: &str| format!("{path}.{field}");
+        let mask = &local.mask;
+        let shape = crate::props::mask_shape_name(&mask.shape);
+        let mut rows = vec![
+            choice(&at("mask.shape"), "Where", shape, MASKS),
+            num(&at("mask.center_x"), "Across", mask.center_x, PART).or(0.5),
+            num(&at("mask.center_y"), "Down", mask.center_y, PART).or(0.5),
+            num(&at("mask.width"), "Width", mask.width, (0.01, 3.0, 0.01)),
+            num(&at("mask.height"), "Height", mask.height, (0.01, 3.0, 0.01)),
+            num(
+                &at("mask.rotation"),
+                "Turn",
+                mask.rotation,
+                (-180.0, 180.0, 1.0),
+            )
+            .unit("°")
+            .or(0.0),
+            num(
+                &at("mask.feather"),
+                "Softness",
+                mask.feather,
+                (0.0, 100.0, 1.0),
+            ),
+            row(&at("mask.invert"), "Everything else", "bool", mask.invert).or(false),
+            row(&at("hidden"), "Hidden", "bool", local.hidden).or(false),
+        ];
+        rows.extend(light_rows(&at("adjustments"), &local.adjustments, false));
+        sections.push((PART_IDS[index % MAX_LOCAL], PARTS[index % MAX_LOCAL], rows));
+    }
+    if photo.local.len() < MAX_LOCAL
+        && let Some((_, _, rows)) = sections.last_mut()
+    {
+        rows.push(choice("photo.local.more", "Change a part", NONE, MASKS));
+    }
+    sections
+}
+
+/// What is changed in a picture by one of its rows that is not simply a value in the project file.
+fn photo_changes(
+    project: &Project,
+    node: &Node,
+    path: &str,
+    value: &Value,
+) -> Option<Map<String, Value>> {
+    let path = path.strip_prefix("photo.")?;
+    let photo = node.photo.as_deref().cloned().unwrap_or_default();
+    let said = value.as_str().unwrap_or_default();
+    Some(match path {
+        "filter.id" => {
+            let filter = (said != NONE).then(|| Filter {
+                id: said.to_owned(),
+                intensity: photo.filter.as_ref().map_or(1.0, |filter| filter.intensity),
+            });
+            nested("photo.filter", json!(filter))
+        }
+        "lut" => {
+            let tables = tables(project);
+            let found = tables.iter().find(|(_, name)| name == said);
+            nested("photo.lut", json!(found.map(|(id, _)| id.0)))
+        }
+        "focus.0" | "focus.1" => {
+            let mut focus = photo.focus;
+            focus[usize::from(path == "focus.1")] = value.as_f64()?;
+            nested("photo.focus", json!(focus))
+        }
+        _ => {
+            let path = path.strip_prefix("local.")?;
+            let mut local = photo.local;
+            let mask = |shape: &str| crate::props::mask_shape_from_name(shape).ok();
+            if path == "more" {
+                let shape = mask(said)?;
+                local.push(LocalChange {
+                    mask: Mask {
+                        width: 0.5,
+                        height: 0.5,
+                        feather: 40.0,
+                        ..Mask::new(shape)
+                    },
+                    adjustments: Adjustments::default(),
+                    hidden: false,
+                });
+                return Some(nested("photo.local", json!(local)));
+            }
+            let (index, field) = path.split_once('.')?;
+            let index: usize = index.parse().ok()?;
+            if field == "mask.shape" {
+                match mask(said) {
+                    Some(shape) => local.get_mut(index)?.mask.shape = shape,
+                    None => drop(local.remove(index)),
+                }
+                return Some(nested("photo.local", json!(local)));
+            }
+            let mut all = json!(local);
+            let mut slot = all.get_mut(index)?;
+            for part in field.split('.') {
+                slot = slot.as_object_mut()?.entry(part).or_insert(Value::Null);
+                if slot.is_null() && part == "adjustments" {
+                    *slot = json!({});
+                }
+            }
+            *slot = value.clone();
+            nested("photo.local", all)
+        }
+    })
+}
+
 /// One radius, or one for each corner.
 fn corner_rows(node: &Node, radius: f64) -> Vec<Row> {
     let long = (0.0, 2_000.0, 1.0);
@@ -637,6 +866,7 @@ fn rows_of(
             ];
             rows.extend(corner_rows(node, *corner_radius));
             sections.push(("picture", "Picture", rows));
+            sections.extend(photo_rows(project, node, *fit));
         }
         NodeKind::Group { stack, clip, .. } => {
             let how = stack.map_or(NONE.into(), |stack| named(&stack.direction));
@@ -1102,7 +1332,8 @@ fn changes(project: &Project, node: &Node, path: &str, value: &Value) -> Map<Str
             (place, paint) => nested(place, json!(paint)),
         };
     }
-    if let Some(changes) = coat_changes(node, path, value) {
+    let changes = coat_changes(node, path, value);
+    if let Some(changes) = changes.or_else(|| photo_changes(project, node, path, value)) {
         return changes;
     }
     let outline = json!({ "color": "#000000FF", "width": 4.0 });
@@ -1201,6 +1432,12 @@ impl EditorState {
 
     /// Sets a property of the selected nodes. What is animated gets a key at the playhead.
     pub fn set_node(&mut self, path: &str, value: &Value) -> Result<Outcome> {
+        if path == "photo.cutout"
+            && let Some(on) = value.as_bool()
+        {
+            // It needs a model, and says so.
+            return self.set_cutout(None, on);
+        }
         let id = self.open_clip()?;
         let clip = self.clip(id)?;
         let time = self.time_in(&clip);

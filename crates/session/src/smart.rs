@@ -1459,14 +1459,27 @@ impl EditorState {
         }
     }
 
+    /// Loads the model for cutouts, or says that it is missing.
+    pub fn ready_to_cut_out(&mut self) -> Result<()> {
+        if self.cutout.is_none() {
+            self.cutout = Some(self.installed_cutout(false)?);
+        }
+        Ok(())
+    }
+
     /// Turns the U²-Net-P cutout on (or off) for the selected clip. Turning it on needs
     /// the model installed; Reframe never downloads it, so the refusal says what to
     /// place where. One undo step.
     pub fn set_cutout(&mut self, clip: Option<Id>, on: bool) -> Result<Outcome> {
-        let c = self.target_clip(clip)?;
-        if on && self.cutout.is_none() {
-            self.cutout = Some(self.installed_cutout(false)?);
+        if on {
+            self.ready_to_cut_out()?;
         }
+        if let Some(done) = self.change_pictures(clip, "cutout", |photo| photo.cutout = on) {
+            let mut outcome = done?;
+            outcome.data = json!({ "cutout": on });
+            return Ok(outcome);
+        }
+        let c = self.target_clip(clip)?;
         let mut outcome = self.batch_ops(vec![Operation::SetSmartProcessing {
             clip: c.id,
             stabilization: c.stabilization,

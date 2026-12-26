@@ -16,13 +16,16 @@ use reframe_core::credit::{self, Credit};
 use reframe_core::effects::ParamValue;
 use reframe_core::graphic::NodeKind;
 use reframe_core::graphic::device::{Device, DeviceModel};
+use reframe_core::graphic::photo::Photo;
 use reframe_core::keyframe::Interpolation;
 use reframe_core::motion::{Animation, AnimationPreset, AnimationSlot, IN_OUT, LOOPS, ONCE};
 use reframe_core::op::{Edge, TrackSwitch};
 use reframe_core::otio::Draw;
 use reframe_core::placed::PlacedCue;
 use reframe_core::property::PropertyPath;
-use reframe_core::visual::{ChromaKey, Curves, Filter, HslQualifier, Mask, Transition};
+use reframe_core::visual::{
+    Adjustments, ChromaKey, Curves, Filter, HslQualifier, Mask, Transition,
+};
 use reframe_core::{
     AspectPreset, AssetKind, Background, Canvas, Clip, ClipKind, ColorSettings, FrameRate, Graphic,
     Id, LutColors, Operation, ProjectKind, TICKS_PER_SECOND, Ticks, Track, TrackKind,
@@ -962,6 +965,9 @@ impl EditorState {
     /// clip the value becomes a keyframe at the playhead instead. Edits of the same property in a
     /// row merge into one undo step.
     pub fn set_property(&mut self, clip: Option<Id>, path: &str, value: &Value) -> Result<Outcome> {
+        if let Some(path) = self.picture_path(clip, path) {
+            return self.set_node(&path, value);
+        }
         let id = self.primary_or(clip)?;
         let c = self.clip(id)?;
         if let Ok(parsed) = PropertyPath::from_str(path)
@@ -1055,6 +1061,9 @@ impl EditorState {
 
     /// Adds the keyframe if there is none at the playhead, else removes it.
     pub fn toggle_keyframe(&mut self, clip: Option<Id>, path: &str) -> Result<Outcome> {
+        if let Some(path) = self.picture_path(clip, path) {
+            return self.toggle_node_key(&path);
+        }
         let id = self.primary_or(clip)?;
         let c = self.clip(id)?;
         let parsed = PropertyPath::from_str(path).map_err(|e| AppError::invalid(e.to_string()))?;
@@ -1078,20 +1087,25 @@ impl EditorState {
         filter: &str,
         intensity: Option<f64>,
     ) -> Result<Outcome> {
-        let id = self.primary_or(clip)?;
         if filters::get(filter).is_none() {
             return Err(AppError::missing(format!("there is no filter {filter:?}")));
         }
-        self.batch(vec![Operation::SetFilter {
-            clip: id,
-            filter: Some(Filter {
-                id: filter.to_owned(),
-                intensity: intensity.unwrap_or(1.0),
-            }),
-        }])
+        let filter = Some(Filter {
+            id: filter.to_owned(),
+            intensity: intensity.unwrap_or(1.0),
+        });
+        let on_pictures = |photo: &mut Photo| photo.filter.clone_from(&filter);
+        if let Some(done) = self.change_pictures(clip, "filter", on_pictures) {
+            return done;
+        }
+        let clip = self.primary_or(clip)?;
+        self.batch(vec![Operation::SetFilter { clip, filter }])
     }
 
     pub fn remove_filter(&mut self, clip: Option<Id>) -> Result<Outcome> {
+        if let Some(done) = self.change_pictures(clip, "filter", |photo| photo.filter = None) {
+            return done;
+        }
         let id = self.primary_or(clip)?;
         self.batch(vec![Operation::SetFilter {
             clip: id,
@@ -1101,6 +1115,9 @@ impl EditorState {
 
     /// Applies a `.cube` look from the media pool to the clip, or takes it off (`None`).
     pub fn set_lut(&mut self, clip: Option<Id>, lut: Option<Id>) -> Result<Outcome> {
+        if let Some(done) = self.change_pictures(clip, "lut", |photo| photo.lut = lut) {
+            return done;
+        }
         let clip = self.primary_or(clip)?;
         self.batch(vec![Operation::SetLut { clip, lut }])
     }
@@ -1112,6 +1129,10 @@ impl EditorState {
 
     /// Replaces the clip's tone curves. One undo step per drag, like a property.
     pub fn set_curves(&mut self, clip: Option<Id>, curves: Curves) -> Result<Outcome> {
+        let on_pictures = |photo: &mut Photo| photo.adjustments.curves.clone_from(&curves);
+        if let Some(done) = self.change_pictures(clip, "curves", on_pictures) {
+            return done;
+        }
         let id = self.primary_or(clip)?;
         let mut adjustments = self.clip(id)?.adjustments;
         adjustments.curves = curves;
@@ -1125,12 +1146,19 @@ impl EditorState {
 
     /// Sets how one colour range is shifted; a range at rest is not stored.
     pub fn set_hsl(&mut self, clip: Option<Id>, shift: HslQualifier) -> Result<Outcome> {
+        let shifted = |adjustments: &mut Adjustments| {
+            adjustments.hsl.retain(|h| h.range != shift.range);
+            if shift.hue != 0.0 || shift.saturation != 0.0 || shift.luminance != 0.0 {
+                adjustments.hsl.push(shift);
+            }
+        };
+        let on_pictures = |photo: &mut Photo| shifted(&mut photo.adjustments);
+        if let Some(done) = self.change_pictures(clip, "hsl", on_pictures) {
+            return done;
+        }
         let id = self.primary_or(clip)?;
         let mut adjustments = self.clip(id)?.adjustments;
-        adjustments.hsl.retain(|h| h.range != shift.range);
-        if shift.hue != 0.0 || shift.saturation != 0.0 || shift.luminance != 0.0 {
-            adjustments.hsl.push(shift);
-        }
+        shifted(&mut adjustments);
         let op = Operation::SetAdjustment {
             clip: id,
             adjustments,

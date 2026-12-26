@@ -30,14 +30,14 @@ use reframe_core::{
     TrackKind,
 };
 use reframe_fx::effects::{self, ParamKind};
-use reframe_media::VideoColors;
+use reframe_media::{CameraData, VideoColors};
 use reframe_render::Window;
 use serde_json::{Map, Value, json};
 
 use crate::actions::Outcome;
 use crate::begin::NewProject;
 use crate::downloads::Consent;
-use crate::drawing::{GradientEdit, Grip, Hold, PenPoint, Tool, Way};
+use crate::drawing::{CropEdit, GradientEdit, Grip, Hold, PartEdit, PenPoint, Tool, Way};
 use crate::error::{AppError, Result};
 use crate::export_job::{ExportSettings, available_colors};
 use crate::registries::brief_aspect;
@@ -284,6 +284,14 @@ pub const ACTIONS: &[&str] = &[
     "nudge_handle",
     "edit_points",
     "edit_gradient",
+    "open_crop",
+    "close_crop",
+    "crop_photo",
+    "turn_photo",
+    "flip_photo",
+    "level_photo",
+    "show_original",
+    "place_part",
     "to_path",
     "set_node",
     "toggle_node_key",
@@ -834,7 +842,10 @@ impl EditorState {
                 };
                 let folder = a.opt_str("folder")?.map(path_from_url);
                 self.start_project(wanted, folder.as_deref(), a.flag("discard", false)?)?;
-                none
+                Ok(Outcome::data(match self.smaller_than_its_photo() {
+                    Some((photo, still)) => json!({ "photo": photo, "still": still }),
+                    None => Value::Null,
+                }))
             }
             "open_project" => {
                 let summary = self.open_project(&a.path("folder")?, a.flag("discard", false)?)?;
@@ -1449,6 +1460,12 @@ impl EditorState {
                     format: format.transpose()?,
                     anyway: a.flag("anyway", false)?,
                     replace: a.flag("replace", false)?,
+                    camera: match a.opt_str("camera")?.unwrap_or("none") {
+                        "none" => CameraData::None,
+                        "without_place" => CameraData::WithoutPlace,
+                        "all" => CameraData::All,
+                        _ => return Err(bad("camera", "none, without_place or all")),
+                    },
                 })?;
                 none
             }
@@ -1786,6 +1803,44 @@ impl EditorState {
                     color: a.color("color")?,
                 };
                 self.edit_gradient(a.str("path")?, &edit)
+            }
+            "open_crop" => self.open_crop(a.opt_id("node")?),
+            "close_crop" => self.close_crop(),
+            "crop_photo" => self.crop_photo(&CropEdit {
+                left: a.opt_f64("left")?,
+                top: a.opt_f64("top")?,
+                right: a.opt_f64("right")?,
+                bottom: a.opt_f64("bottom")?,
+                ratio: a.opt_f64("ratio")?,
+            }),
+            "turn_photo" => {
+                let left = a.flag("left", false)?;
+                self.turn_photo(if left { -1 } else { 1 })
+            }
+            "flip_photo" => self.flip_photo(a.flag("down", false)?),
+            "level_photo" => {
+                let line = match a.opt_f64("x")? {
+                    Some(_) => Some((a.point("x", "y")?, a.point("x2", "y2")?)),
+                    None => None,
+                };
+                self.level_photo(a.opt_f64("degrees")?, line)
+            }
+            "place_part" => {
+                let edit = PartEdit {
+                    middle: match a.opt_f64("x")? {
+                        Some(_) => Some(a.point("x", "y")?),
+                        None => None,
+                    },
+                    width: a.opt_f64("width")?,
+                    height: a.opt_f64("height")?,
+                    rotation: a.opt_f64("rotation")?,
+                    feather: a.opt_f64("feather")?,
+                };
+                self.place_part(a.u32("part")? as usize, &edit)
+            }
+            "show_original" => {
+                self.show_original(a.flag("on", true)?);
+                none
             }
             "to_path" => self.to_path(),
             "set_node" => self.set_node(a.str("path")?, a.get("value").unwrap_or(&Value::Null)),

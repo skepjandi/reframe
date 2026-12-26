@@ -161,6 +161,9 @@ enum Command {
         /// Replace files with the same names.
         #[arg(long)]
         replace: bool,
+        /// What the camera wrote into a photo: none, without-place or all. For a still with one photo.
+        #[arg(long, value_parser = render_cmd::parse_camera, default_value = "none")]
+        camera: reframe_media::CameraData,
     },
     /// Export the project to a video, audio or GIF file (read-only on the project).
     #[cfg(feature = "render")]
@@ -449,7 +452,8 @@ fn run(command: Command) -> Result<(), String> {
             format,
             anyway,
             replace,
-        } => render_cmd::stills(&folder, &out, format.as_deref(), anyway, replace),
+            camera,
+        } => render_cmd::stills(&folder, &out, format.as_deref(), anyway, replace, camera),
         #[cfg(feature = "render")]
         Command::Render {
             folder,

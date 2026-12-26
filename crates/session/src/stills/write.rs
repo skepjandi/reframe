@@ -10,7 +10,7 @@ use reframe_core::still::Still;
 use reframe_core::still::purpose::{Format, Made};
 use reframe_core::{Id, Project, Ticks};
 use reframe_frame::Frame;
-use reframe_media::CancelToken;
+use reframe_media::{CameraData, CancelToken, camera_data, encode_picture_with, kept_camera_data};
 use reframe_render::{RenderOptions, Renderer, node_places};
 
 use crate::check::still_flaws;
@@ -35,6 +35,8 @@ pub struct StillExport {
     pub anyway: bool,
     /// Put new files in the place of old ones with the same names.
     pub replace: bool,
+    /// What the camera wrote into a photo, for a still with just one.
+    pub camera: CameraData,
 }
 
 /// One picture of a still in one language.
@@ -260,6 +262,7 @@ impl Job {
                 problems.extend(flaws.into_iter().map(|flaw| format!("{called}: {flaw}")));
             }
             let picture = renderer.render_frame(&shown, Ticks::ZERO)?;
+            let exif = self.camera_data(still);
             for index in 0..still.slices {
                 let part = match still.slices {
                     1 => picture.clone(),
@@ -269,7 +272,7 @@ impl Job {
                 if still.slices > 1 {
                     name.push(format!("-{}", index + 1));
                 }
-                let (made, bytes) = self.encode(still, &part)?;
+                let (made, bytes) = self.encode(still, &part, exif.as_deref())?;
                 name.push(format!(".{}", made.format.extension()));
                 let file = PathBuf::from(name);
                 if let Some(purpose) = still.purpose() {
@@ -314,8 +317,26 @@ impl Job {
         )))
     }
 
+    /// What is wanted of the data of the only photo in a still.
+    fn camera_data(&self, still: &Still) -> Option<Vec<u8>> {
+        if self.wanted.camera == CameraData::None {
+            return None;
+        }
+        let assets = still.graphic()?.assets();
+        let [asset] = assets.as_slice() else {
+            return None;
+        };
+        let file = self.project.asset(*asset)?.path.as_str();
+        kept_camera_data(&camera_data(&self.root.join(file))?, self.wanted.camera)
+    }
+
     /// In the format that was asked for, or in the first one of the purpose that is small enough.
-    fn encode(&self, still: &Still, picture: &Frame) -> Result<(Made, Vec<u8>)> {
+    fn encode(
+        &self,
+        still: &Still,
+        picture: &Frame,
+        exif: Option<&[u8]>,
+    ) -> Result<(Made, Vec<u8>)> {
         let purpose = still.purpose();
         let see_through = is_see_through(picture);
         let formats: Vec<Format> = match (self.wanted.format, purpose) {
@@ -331,7 +352,8 @@ impl Job {
                 Format::Png | Format::Webp => &[100],
             };
             for quality in qualities {
-                let bytes = reframe_media::encode_picture(picture, media_format(format), *quality)?;
+                let format_there = media_format(format);
+                let bytes = encode_picture_with(picture, format_there, *quality, exif)?;
                 let made = Made {
                     name: still.name.clone(),
                     width: picture.width(),

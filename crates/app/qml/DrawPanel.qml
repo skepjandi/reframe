@@ -20,6 +20,16 @@ ScrollArea {
     property var kit: null
     readonly property var gradients: graphic ? graphic.gradients || [] : []
     readonly property var gradient: gradients.filter(function (own) { return own.path === root.gradientPath })[0] || gradients[0] || null
+    // cropping: `cropRatio` (0: any shape) and `levelling` are the host's
+    readonly property var crop: graphic ? graphic.crop || null : null
+    property real cropRatio: 0
+    property bool levelling: false
+    readonly property var parts: graphic ? graphic.parts || [] : []
+    property int photoPart: -1
+    signal photoPartPicked(int part)
+    signal photoRan(string action, var args)
+    signal cropRatioPicked(real ratio)
+    signal levellingToggled(bool on)
     signal gradientPicked(string path)
     signal gradientEdited(var args)
     function gradientName(path) {
@@ -213,6 +223,54 @@ ScrollArea {
                 elide: Text.ElideNone
                 text: qsTr("The letters can be reshaped then, but the words can no longer be typed. You can undo it.")
             }
+        }
+
+        CropTools {
+            visible: root.crop !== null || (root.graphic !== null && root.graphic.can_crop === true)
+            Layout.fillWidth: true
+            crop: root.crop
+            ratio: root.cropRatio
+            original: root.graphic && root.graphic.photo_ratio ? root.graphic.photo_ratio : 0
+            levelling: root.levelling
+            onOpened: root.photoRan("open_crop", {})
+            onDone: root.photoRan("close_crop", {})
+            onRan: (action, args) => root.photoRan(action, args)
+            onRatioPicked: ratio => root.cropRatioPicked(ratio)
+            onLevellingToggled: on => root.levellingToggled(on)
+        }
+        RowLayout {
+            visible: root.parts.length > 0 && root.crop === null
+            Layout.fillWidth: true
+            spacing: Theme.space1
+            Txt { text: qsTr("Handles of a part"); Layout.fillWidth: true; elide: Text.ElideRight }
+            Repeater {
+                model: root.parts.length
+                delegate: Chip {
+                    required property int index
+                    text: String(index + 1)
+                    name: qsTr("Handles of part %1").arg(index + 1)
+                    selected: root.photoPart === index
+                    onActivated: root.photoPartPicked(root.photoPart === index ? -1 : index)
+                }
+            }
+        }
+        Interactive { // as long as it is held
+            id: original
+            visible: root.graphic !== null && root.graphic.has_photo_look === true
+            Layout.fillWidth: true
+            implicitHeight: Theme.touch ? Theme.hitMinTouch : Theme.controlHeight
+            name: qsTr("Hold to see the original")
+            Accessible.role: Accessible.Button
+            Accessible.name: name
+            onPressedChanged: root.photoRan("show_original", { on: pressed })
+            Rectangle {
+                anchors.fill: parent
+                radius: Theme.radiusSmall
+                color: original.pressed ? Theme.selectedFill : original.stateLayer
+                border.width: Theme.borderWidth
+                border.color: Theme.border
+            }
+            Txt { anchors.centerIn: parent; text: original.name }
         }
 
         RowLayout {

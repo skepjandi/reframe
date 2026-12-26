@@ -1013,6 +1013,34 @@ QtObject {
         t.same([last[1].how, last[1].index], ["stop", 1], "and a colour of it")
         t.clear()
 
+        holder = t.make('Item { x: 20; y: 20; width: 600; height: 400 }')
+        var cut = '({ node: 2, left: 0.25, top: 0.25, right: 0.25, bottom: 0.25, straighten: 0, size: [100, 80], frame: { x: 100, y: 80, width: 200, height: 160, rotation: 0 } })'
+        stage = t.make('GraphicOverlay { width: 600; height: 400; canvasScale: 2; graphic: ({ nodes: [2], boxes: [], around: null, pivot: null, words: null, sections: [], layers: [], crop: ' + cut
+                       + ' }); property var log: []; run: (action, args) => { log.push([action, args]); return { ok: true, data: { guides: [] } } } }', holder)
+        t.settle()
+        // The picture is 400 by 320 on the stage, and its crop goes from 100, 80 to 300, 240.
+        t.drag(t.at(holder, 300, 160), t.at(holder, 340, 160))
+        last = stage.log[stage.log.length - 1]
+        t.same([last[0], Object.keys(last[1])], ["crop_photo", ["right"]], "the right side of a crop is dragged")
+        t.near(last[1].right, 0.15, 0.01, "by parts of the picture")
+        stage.cropRatio = 1
+        t.drag(t.at(holder, 100, 80), t.at(holder, 60, 80))
+        last = stage.log[stage.log.length - 1]
+        t.same([last[1].ratio, Object.keys(last[1]).sort()], [1, ["left", "ratio", "top"]], "a corner keeps the shape")
+        stage.log = []
+        t.drag(t.at(holder, 200, 160), t.at(holder, 400, 160))
+        last = stage.log[stage.log.length - 1]
+        t.near(last[1].left + last[1].right, 0.5, 1e-9, "a crop that is moved keeps its size")
+        t.near(last[1].right, 0, 1e-9, "and stops at the edge")
+        t.key(Qt.Key_Left)
+        t.key(Qt.Key_Return)
+        t.same(names().slice(-2), ["crop_photo", "close_crop"], "a crop goes by the keys")
+        stage.log = []
+        stage.levelling = true
+        t.drag(t.at(holder, 100, 100), t.at(holder, 300, 120))
+        t.same(names(), ["level_photo"], "a line that should be level is drawn")
+        t.clear()
+
         var list = t.make('GradientList { width: 280; gradient: ' + fade + '; property var log: []; onEdited: args => log.push(args) }')
         t.settle()
         t.near(list.room(), 0.3, 1e-9, "one more colour goes into the largest gap")

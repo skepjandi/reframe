@@ -276,9 +276,20 @@ pub enum PictureFormat {
 /// Encodes a picture as a file. One that nobody can see through gets no alpha channel: Apple and
 /// Google refuse it. `quality` is for JPEG only.
 pub fn encode_picture(frame: &Frame, format: PictureFormat, quality: u8) -> Result<Vec<u8>> {
+    encode_picture_with(frame, format, quality, None)
+}
+
+/// Like [`encode_picture`], with an Exif block in it.
+pub fn encode_picture_with(
+    frame: &Frame,
+    format: PictureFormat,
+    quality: u8,
+    exif: Option<&[u8]>,
+) -> Result<Vec<u8>> {
     use image::{ExtendedColorType, ImageEncoder};
+    let exif = exif.map(<[u8]>::to_vec);
     if format == PictureFormat::Jpeg {
-        return encode_jpeg(frame, quality);
+        return jpeg(frame, quality, exif);
     }
     let (pixels, _) = frame.data().as_chunks::<4>();
     let solid = pixels.iter().all(|p| p[3] == 255);
@@ -293,9 +304,17 @@ pub fn encode_picture(frame: &Frame, format: PictureFormat, quality: u8) -> Resu
     let mut out = Vec::new();
     let (width, height) = (frame.width(), frame.height());
     let written = match format {
-        PictureFormat::Webp => image::codecs::webp::WebPEncoder::new_lossless(&mut out)
-            .write_image(data, width, height, color),
-        _ => image::codecs::png::PngEncoder::new(&mut out).write_image(data, width, height, color),
+        PictureFormat::Webp => {
+            let mut encoder = image::codecs::webp::WebPEncoder::new_lossless(&mut out);
+            // All three formats take it.
+            let _ = exif.map(|exif| encoder.set_exif_metadata(exif));
+            encoder.write_image(data, width, height, color)
+        }
+        _ => {
+            let mut encoder = image::codecs::png::PngEncoder::new(&mut out);
+            let _ = exif.map(|exif| encoder.set_exif_metadata(exif));
+            encoder.write_image(data, width, height, color)
+        }
     };
     written.map_err(|e| MediaError::Image("<memory>".into(), e.to_string()))?;
     Ok(out)
@@ -303,6 +322,11 @@ pub fn encode_picture(frame: &Frame, format: PictureFormat, quality: u8) -> Resu
 
 /// Encodes `frame` as a JPEG; what is transparent becomes black. `quality` goes from 1 to 100.
 pub fn encode_jpeg(frame: &Frame, quality: u8) -> Result<Vec<u8>> {
+    jpeg(frame, quality, None)
+}
+
+fn jpeg(frame: &Frame, quality: u8, exif: Option<Vec<u8>>) -> Result<Vec<u8>> {
+    use image::ImageEncoder;
     let failed = |e: image::ImageError| MediaError::Image("<memory>".into(), e.to_string());
     let shown = |value: u8, alpha: u8| (u16::from(value) * u16::from(alpha) / 255) as u8;
     let (pixels, _) = frame.data().as_chunks::<4>();
@@ -312,6 +336,7 @@ pub fn encode_jpeg(frame: &Frame, quality: u8) -> Result<Vec<u8>> {
     let rgb: Vec<u8> = rgb.collect();
     let mut out = Vec::new();
     let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality);
+    let _ = exif.map(|exif| encoder.set_exif_metadata(exif));
     let (width, height) = (frame.width(), frame.height());
     encoder
         .encode(&rgb, width, height, image::ExtendedColorType::Rgb8)

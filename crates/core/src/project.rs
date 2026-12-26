@@ -1017,6 +1017,9 @@ fn validate_clip(
                     });
                 }
             }
+            for lut in graphic.luts() {
+                validate_lut(ctx, id, lut)?;
+            }
         }
         ClipKind::Media { .. } | ClipKind::Sticker { .. } | ClipKind::Effect => {}
     }
@@ -1123,16 +1126,20 @@ fn validate_visual_props(ctx: &Ctx<'_>, clip: &Clip) -> Result<(), ProjectError>
         field(id, transition.validate())?;
     }
     field(id, crate::motion::validate(clip))?;
-    if let Some(lut) = clip.lut {
-        let asset = ctx.asset_of(id, lut)?;
-        if asset.kind != AssetKind::Lut {
-            return Err(ProjectError::WrongAssetKind {
-                owner: id.0,
-                asset: lut.0,
-            });
-        }
+    match clip.lut {
+        Some(lut) => validate_lut(ctx, id, lut),
+        None => Ok(()),
     }
-    Ok(())
+}
+
+fn validate_lut(ctx: &Ctx<'_>, owner: Id, lut: Id) -> Result<(), ProjectError> {
+    match ctx.asset_of(owner, lut)?.kind {
+        AssetKind::Lut => Ok(()),
+        _ => Err(ProjectError::WrongAssetKind {
+            owner: owner.0,
+            asset: lut.0,
+        }),
+    }
 }
 
 fn validate_effects(ctx: &Ctx<'_>, clip: &Clip) -> Result<(), ProjectError> {

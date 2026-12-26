@@ -1,6 +1,7 @@
 //! Decode, encode, probe, proxies and waveforms on a vendored LGPL FFmpeg.
 
 mod audio;
+mod camera;
 mod cancel;
 mod colour;
 mod edges;
@@ -24,12 +25,14 @@ pub use audio::{
     AudioDecoder, MAX_WAVEFORM_BUCKETS, Peak, decode_audio, waveform_peaks,
     waveform_peaks_cancellable,
 };
+pub use camera::{CameraData, camera_data, kept as kept_camera_data};
 pub use cancel::{CancelToken, Progress};
 pub use encode::*;
 pub use error::{MediaError, Result};
 pub use gif::{GifEncoder, GifRepeat, GifSettings};
 pub use picture::{
-    ImageFrame, ImageSource, PictureFormat, encode_jpeg, encode_picture, encode_png,
+    ImageFrame, ImageSource, PictureFormat, encode_jpeg, encode_picture, encode_picture_with,
+    encode_png,
 };
 pub use probe::probe;
 pub use proxy::generate_proxy;

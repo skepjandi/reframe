@@ -3,10 +3,13 @@
 
 use reframe_core::brief::Brief;
 use reframe_core::graphic::Fit;
+use reframe_core::graphic::NodeProperty;
 use reframe_core::graphic::affine::Affine;
+use reframe_core::graphic::layout::Moment;
 use reframe_core::motion::AnimationSlot;
 use reframe_core::placed::PlacedCue;
-use reframe_core::visual::MaskShape;
+use reframe_core::property::PropertyPath;
+use reframe_core::visual::{AdjustmentParam, MaskShape};
 use reframe_core::{
     AspectPreset, Asset, AssetKind, Clip, ClipKind, Id, Project, TICKS_PER_SECOND, Ticks, TrackKind,
 };
@@ -770,6 +773,43 @@ impl EditorState {
             source_width: geometry.source.0 * across,
             source_height: geometry.source.1 * down,
         };
+        let mut sections = props::sections(project, clip, at);
+        // With pictures of the open graphic selected, the panels for colours are about the last of them.
+        let picture = self.selected_pictures(Some(clip.id)).pop();
+        let photo = picture.map(|node| {
+            let moment = Moment {
+                keyframes: &clip.keyframes,
+                time: at.unwrap_or(Ticks::ZERO),
+                motions: &reframe_core::motion::Motions::rest(),
+            };
+            let photo = node.photo.as_deref().cloned().unwrap_or_default();
+            (node.id, photo.at(|property| moment.number(&node, property)))
+        });
+        let (adjustments, filter, lut, cutout) = match photo {
+            Some((node, photo)) => {
+                let rows = sections
+                    .iter_mut()
+                    .flat_map(|section| &mut section.properties);
+                for row in rows {
+                    let param = row.path.strip_prefix("adjust.");
+                    if let Some(param) = param.and_then(AdjustmentParam::from_name) {
+                        row.value = json!(photo.adjustments.get(param));
+                        let property = NodeProperty::Adjust(param);
+                        let track = clip.keyframes.get(&PropertyPath::Node { node, property });
+                        row.keyframed = track.is_some();
+                        row.key_here =
+                            track.is_some_and(|t| t.keys().iter().any(|key| Some(key.time) == at));
+                    }
+                }
+                (photo.adjustments, photo.filter, photo.lut, photo.cutout)
+            }
+            None => (
+                clip.adjustments.clone(),
+                clip.filter.clone(),
+                clip.lut,
+                clip.cutout,
+            ),
+        };
         InspectorJson {
             clip: Some(clip.id.0),
             kind: clip_json
@@ -785,12 +825,9 @@ impl EditorState {
                 .filter(|(_, kind)| *kind != TrackKind::Audio)
                 .map(|_| crate::look::key(self.folder(), project, clip))
                 .unwrap_or_default(),
-            sections: props::sections(project, clip, at),
+            sections,
             effects: props::effect_instances(clip, at, project.still_of(clip.id).is_none()),
-            filter: clip
-                .filter
-                .as_ref()
-                .and_then(|f| applied(&f.id, f.intensity)),
+            filter: filter.as_ref().and_then(|f| applied(&f.id, f.intensity)),
             transition_in: clip
                 .transition_in
                 .as_ref()
@@ -821,11 +858,11 @@ impl EditorState {
                 }
             }),
             chroma_key: clip.chroma_key.is_some(),
-            lut: clip.lut.map(|id| id.0),
-            cutout: clip.cutout,
+            lut: lut.map(|id| id.0),
+            cutout,
             measuring: self.measuring_json(clip.id),
-            curves: json!(clip.adjustments.curves),
-            hsl: json!(clip.adjustments.hsl),
+            curves: json!(adjustments.curves),
+            hsl: json!(adjustments.hsl),
             stage: Some(stage),
             keyframes,
             graphic: self.graphic_shown(clip),
@@ -916,7 +953,9 @@ impl EditorState {
                 .tracks()
                 .flat_map(|(t, _)| t.clips.iter())
                 .filter(|c| match &c.kind {
-                    ClipKind::Graphic(graphic) => graphic.assets().contains(&id),
+                    ClipKind::Graphic(graphic) => {
+                        graphic.assets().contains(&id) || graphic.luts().contains(&id)
+                    }
                     _ => c.asset() == Some(id),
                 })
                 .count()

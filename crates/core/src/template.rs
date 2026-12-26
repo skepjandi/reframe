@@ -153,7 +153,7 @@ impl Template {
         check(length, "template.duration").map_err(invalid)?;
         let known = (1..=TEMPLATE_VERSION).contains(&self.template_version);
         check(known, "template.version").map_err(invalid)?;
-        let assets = self.graphic.assets().is_empty();
+        let assets = self.graphic.assets().is_empty() && self.graphic.luts().is_empty();
         check(assets, "template.graphic: it names a picture").map_err(invalid)?;
         let mut tidy = self.graphic.clone();
         tidy.tidy_controls();

@@ -170,7 +170,7 @@ fn apply_alpha<S: Draw>(frame: &Raster<S>, mask: &[u8]) -> Result<Raster<S>> {
 }
 
 /// `a + (b - a) * opacity * mask` per channel: replaces `a` with `b` by weight.
-fn mix_frames<S: Draw>(
+pub(crate) fn mix_frames<S: Draw>(
     a: &Raster<S>,
     b: &Raster<S>,
     opacity: f32,
@@ -332,6 +332,22 @@ impl Renderer {
         let mut renderer = Self::new(project_root, options)?;
         renderer.cutout_resolver = Some(resolver);
         Ok(renderer)
+    }
+
+    /// Only the subject of a picture in a graphic. `node` tells it from others.
+    #[cfg(feature = "neural")]
+    pub(crate) fn cut_out(&self, clip: u64, node: u64, frame: &Frame) -> Result<Frame> {
+        let resolver = self.cutout_resolver.as_deref();
+        cutout_frame(
+            resolver.ok_or(RenderError::CutoutUnavailable(clip))?,
+            node,
+            frame,
+        )
+    }
+
+    #[cfg(not(feature = "neural"))]
+    pub(crate) fn cut_out(&self, clip: u64, _: u64, _: &Frame) -> Result<Frame> {
+        Err(RenderError::CutoutUnavailable(clip))
     }
 
     pub fn root(&self) -> &Path {

@@ -27,6 +27,10 @@ FocusScope {
     property var picture: null
     property var menu: []
     property var gradient: null // the one that is changed on the picture
+    property real cropRatio: 0 // of the shape a crop keeps to, 0: any
+    property bool levelling: false
+    property int photoPart: -1 // the changed part of a photo whose handles are shown
+    signal levelled
     property bool showPivot: false // it covers the middle, so only when asked for
     property var guides: []
     property var pen: []
@@ -156,6 +160,7 @@ FocusScope {
             else if (graphic && graphic.words) edit()
             else if (points !== null) return
             else if (graphic && graphic.can_open_points) run("open_points", {})
+            else if (graphic && graphic.can_crop) run("open_crop", {})
             else if (box) run("pick_node", { x: box.x, y: box.y, reach: reach, enter: true })
         } else if (event.key === Qt.Key_Tab) run("step_node", {})
         else if (event.key === Qt.Key_Backtab) run("step_node", { back: true })
@@ -273,6 +278,8 @@ FocusScope {
                 Qt.callLater(root.edit)
             else if (root.graphic && root.graphic.can_open_points)
                 root.run("open_points", {})
+            else if (root.graphic && root.graphic.can_crop)
+                root.run("open_crop", {})
         }
         onPressAndHold: mouse => {
             if (Theme.touch && doing === "press" && root.boxes.length > 0) {
@@ -366,7 +373,7 @@ FocusScope {
     }
     Item {
         id: frame
-        visible: root.box !== null && root.selecting && !root.typing && !pathOverlay.visible
+        visible: root.box !== null && root.selecting && !root.typing && !pathOverlay.visible && !cropOverlay.visible && !partOverlay.visible
         width: root.box ? root.box.width * root.canvasScale : 0
         height: root.box ? root.box.height * root.canvasScale : 0
         x: root.box ? root.stageX(root.box.x) - width / 2 : 0
@@ -478,8 +485,42 @@ FocusScope {
     GradientOverlay {
         anchors.fill: parent
         stage: root
-        visible: gradient !== null && root.selecting && !pathOverlay.visible
+        visible: gradient !== null && root.selecting && !pathOverlay.visible && !cropOverlay.visible
         gradient: root.gradient
+    }
+
+    MaskOverlay { // where a part of a photo is changed
+        id: partOverlay
+        readonly property var own: root.graphic && root.graphic.parts ? root.graphic.parts[root.photoPart] || null : null
+        readonly property var place: own !== null ? own.place : ({ x: 0, y: 0, width: 1, height: 1, rotation: 0 })
+        visible: own !== null && root.selecting && !cropOverlay.visible
+        reference: root
+        name: qsTr("Part %1 of the photo").arg(root.photoPart + 1)
+        shape: own === null ? "circle" : own.shape === "rectangle" ? "rect" : own.shape
+        inverted: own !== null && own.invert
+        feather: own !== null ? own.feather : 0
+        width: place.width * root.canvasScale
+        height: place.height * root.canvasScale
+        x: root.stageX(place.x) - width / 2
+        y: root.stageY(place.y) - height / 2
+        rotation: place.rotation
+        function put(args) { root.run("place_part", Object.assign({ part: root.photoPart }, args)) }
+        onGestureStarted: root.run("begin_gesture", {})
+        onGestureEnded: root.run("end_gesture", {})
+        onTranslated: (dx, dy) => put({ x: place.x + dx / root.canvasScale, y: place.y + dy / root.canvasScale })
+        onResized: (dw, dh) => put({ width: Math.max(1, place.width + dw / root.canvasScale), height: Math.max(1, place.height + dh / root.canvasScale) })
+        onRotated: degrees => put({ rotation: place.rotation + degrees })
+        onFeatherAdjusted: delta => put({ feather: feather + delta * 100 / Math.max(1, Math.min(width, height)) })
+    }
+    CropOverlay {
+        id: cropOverlay
+        anchors.fill: parent
+        stage: root
+        visible: crop !== null
+        crop: root.graphic ? root.graphic.crop || null : null
+        ratio: root.cropRatio
+        levelling: root.levelling
+        onLevelled: root.levelled()
     }
 
     // ---- guides, the area being chosen or drawn, and the pen's path

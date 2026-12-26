@@ -5,6 +5,7 @@
 mod gradient;
 mod make;
 mod motion;
+mod photo;
 mod points;
 mod rows;
 mod shown;
@@ -29,6 +30,7 @@ pub use gradient::{GradientEdit, GradientJson, StopJson};
 pub use make::{PenPoint, Tool};
 pub(crate) use motion::Tried;
 pub use motion::presets;
+pub use photo::{CropEdit, CropJson, PartEdit, PartJson};
 pub use points::{ArmJson, Hold, PointsJson};
 pub use shown::{AwaitedJson, BoxJson, GraphicJson, LayerJson, MotionJson, WordsJson};
 
@@ -46,6 +48,10 @@ pub(crate) struct Drawing {
     nodes: Vec<Id>,
     /// The path whose points are worked on.
     points: Option<points::Open>,
+    /// The picture that is being cropped.
+    crop: Option<photo::Open>,
+    /// Pictures are shown without what was done to their colours.
+    original: bool,
     drag: Option<Drag>,
     /// With the number of the opened project it is from.
     copied: Option<(u64, Copied)>,
@@ -209,6 +215,7 @@ impl EditorState {
             self.drawing.group = None;
             self.drawing.nodes.clear();
             self.drawing.points = None;
+            self.drawing.crop = None;
             self.drawing.drag = None;
             return;
         };
@@ -216,6 +223,10 @@ impl EditorState {
         let gone = |open: &points::Open| graphic.node(open.node).is_none();
         if self.drawing.points.as_ref().is_some_and(gone) {
             self.drawing.points = None;
+        }
+        let gone = |open: photo::Open| graphic.node(open.node).is_none();
+        if self.drawing.crop.is_some_and(gone) {
+            self.drawing.crop = None;
         }
         let group = self.drawing.group.and_then(|id| graphic.node(id));
         let group = group.filter(|node| matches!(node.kind, NodeKind::Group { .. }));
@@ -257,6 +268,7 @@ impl EditorState {
     }
 
     pub fn close_graphic(&mut self) {
+        self.stop_cropping();
         self.end_drag();
         self.try_motion(None);
         self.drawing.clip = None;
@@ -271,6 +283,7 @@ impl EditorState {
     }
 
     fn take(&mut self, nodes: Vec<Id>, add: bool) {
+        self.stop_cropping();
         self.drawing.points = None;
         if !add {
             self.drawing.nodes = nodes;
