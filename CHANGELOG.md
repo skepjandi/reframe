@@ -13,6 +13,7 @@ All notable changes to reframe are documented here.
 **Area:** `feat(tools)`
 
 - A number out of range comes back with the name that was asked for and the range. A donut with a number below zero, a number too large for a chart, `morph` and `path` without `d`, and something that is no number or name each say what would work. Before, the answer was the name of a field, such as `6: invalid chart.values` (#269).
+
 ### fix(build): the Android build targets API 36 and runs on 16 KB memory pages
 
 **Area:** `fix(build)`
