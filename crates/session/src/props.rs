@@ -1394,7 +1394,7 @@ fn defs_for(project: &Project, clip: &Clip) -> Vec<(String, String, Vec<Def>)> {
                     None,
                 ),
                 num("chroma.shadow", "Shadow", (0.0, 100.0), 1.0, 0.0, None),
-                def("chroma.color", "Key color", "color", json!("#00FF00FF")),
+                def("chroma.color", "Key colour", "color", json!("#00FF00FF")),
             ],
         ));
     }
