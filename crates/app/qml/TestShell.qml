@@ -10,6 +10,7 @@ QtObject {
 
     function run() {
         arrangement()
+        groupedTools()
         desktopBounds()
         resizing()
         slots()
@@ -42,7 +43,7 @@ QtObject {
             + ' onImportRequested: log.push("import"); onRenameRequested: n => log.push(["rename", n]);'
             + ' onDuplicateRequested: log.push("duplicate"); onBackRequested: log.push("back");'
             + ' onShortcutRebindRequested: (a, k) => log.push(["rebind", a, k]); onShortcutsResetRequested: log.push("reset");'
-            + ' onPlayToggled: p => log.push(["play", p]); onSeekRequested: v => log.push(["seek", v]); onToolPicked: id => log.push(["tool", id]) }')
+            + ' onPlayToggled: p => log.push(["play", p]); onSeekRequested: v => log.push(["seek", v]); onToolPicked: id => log.push(["tool", id]); onWorkspacePicked: id => log.push(["workspace", id]) }')
         s.timeline.deleteRequested.connect(function (ids) { s.log.push(["delete", ids]) })
         s.tracks = [{ id: "v1", kind: "video", name: "Main", clips: [{ id: "A", start: 0, duration: 2 * tps, label: "A", kind: "video" }] },
                     { id: "a1", kind: "audio", name: "Music", clips: [{ id: "M", start: 0, duration: 4 * tps, label: "M" }] }]
@@ -114,6 +115,83 @@ QtObject {
                     "desktop " + sizes[i][0] + "x" + sizes[i][1] + " keeps the timeline tracks")
             t.clear()
         }
+        t.setClass("desktop")
+    }
+    function groupedTools() {
+        t.setClass("desktop")
+        var s = shell(1440, 900)
+        var rail = itemsWith(s, function (it) { return it.collapsed !== undefined && it.model !== undefined })[0]
+        t.same(rail.model.map(function (entry) { return entry.id }),
+               ["media", "audio", "text", "graphics", "effects-group", "colour-group", "captions", "canvas-group", "smart-group"],
+               "desktop rail shows the grouped tools")
+        t.check(rail.model.every(function (entry) { return entry.id !== "adjust" && entry.id !== "chat" }),
+                "desktop rail leaves Adjust in Details and Chat in the top bar")
+        var workspace = findByName(s, "Workspace")
+        t.check(workspace !== null && workspace.model.some(function (entry) { return entry.value === "chat" }),
+                "Chat remains in the desktop Workspace control")
+        workspace.forceActiveFocus()
+        t.key(Qt.Key_Left)
+        t.same(s.log[s.log.length - 1], ["workspace", "chat"], "the keyboard can switch to Chat")
+        var strip = itemsWith(rail, function (it) { return it.contentHeight !== undefined })[0]
+        var repeater = itemsWith(rail, function (it) { return it.itemAt !== undefined && it.count !== undefined })[0]
+        t.check(repeater.count === 9 && strip.contentHeight <= strip.height,
+                "every desktop group fits at 1440x900")
+        var graphics = findByName(s, "Graphics")
+        t.click(t.at(graphics))
+        t.eq(s.tool, "library", "a group opens its first leaf")
+        t.click(t.at(findByName(s, "Draw")))
+        t.eq(s.tool, "draw", "panel tabs keep the leaf tool id")
+        t.click(t.at(findByName(s, "Effects")))
+        t.click(t.at(findByName(s, "Graphics")))
+        t.eq(s.tool, "draw", "a group remembers its last selected tab")
+        t.clear()
+
+        s = shell(1280, 560)
+        rail = itemsWith(s, function (it) { return it.collapsed !== undefined && it.model !== undefined })[0]
+        strip = itemsWith(rail, function (it) { return it.contentHeight !== undefined })[0]
+        repeater = itemsWith(rail, function (it) { return it.itemAt !== undefined && it.count !== undefined })[0]
+        t.check(strip.contentHeight > strip.height, "the short rail scrolls when needed")
+        t.check(repeater.itemAt(0).width + Theme.space3 <= rail.width + 1,
+                "the scroll bar has its own space beside labels")
+        rail.forceActiveFocus()
+        for (var i = 0; i < 8; i++)
+            t.key(Qt.Key_Down)
+        var selected = repeater.itemAt(8)
+        var selectedPosition = selected.mapToItem(strip, 0, 0)
+        t.eq(s.tool, "smart", "arrow navigation selects the Smart tools leaf")
+        t.check(selectedPosition.y >= 0 && selectedPosition.y + selected.height <= strip.height,
+                "arrow navigation scrolls the selected group into view")
+        t.clear()
+
+        t.setClass("tablet")
+        s = shell(960, 700)
+        s.tool = "adjust"
+        t.check(s.activeToolGroup.tools.indexOf("adjust") >= 0 && findByName(s, "Adjust") !== null,
+                "Adjust remains available on tablet")
+        t.clear()
+
+        t.setClass("phone")
+        s = shell(420, 820)
+        t.tap(t.at(findByName(s, "Graphics")))
+        t.pause()
+        t.tap(t.at(findByName(s, "Draw")))
+        t.eq(s.tool, "draw", "phone group tabs select a leaf")
+        t.tap(t.at(findByName(s, "Done")))
+        t.pause()
+        t.tap(t.at(findByName(s, "Audio")))
+        t.pause()
+        t.tap(t.at(findByName(s, "Done")))
+        t.pause()
+        t.tap(t.at(findByName(s, "Graphics")))
+        t.eq(s.tool, "draw", "phone groups remember their last tab")
+        t.clear()
+
+        s = shell(420, 820)
+        t.tap(t.at(findByName(s, "Colour")))
+        t.pause()
+        t.tap(t.at(findByName(s, "Adjust")))
+        t.eq(s.tool, "adjust", "Adjust remains reachable on phone")
+        t.clear()
         t.setClass("desktop")
     }
 
