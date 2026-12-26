@@ -13,6 +13,7 @@ publish.workspace = true
 name = "reframe_session"
 
 [dependencies]
+reframe-access = { path = "../access" }
 reframe-core = { path = "../core" }
 reframe-frame = { path = "../frame" }
 reframe-media = { path = "../media" }

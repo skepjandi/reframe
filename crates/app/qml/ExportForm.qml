@@ -80,6 +80,9 @@ Column {
             .map(function (p) { return p.label }).join(", ")
     readonly property var _range: ranges.length > rangeIndex ? ranges[rangeIndex] : null
 
+    // a folder of pictures, or files beside the video
+    readonly property bool severalFiles: preset.kind === "pictures" || (hdrFile && alsoNormal) || (!!credits.text && writeCredits)
+
     function options() {
         var o = {}
         if (preset.id !== "")

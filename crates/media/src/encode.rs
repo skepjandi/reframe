@@ -3,9 +3,9 @@
 //! The encoder writes `<file>.part` and renames it over the final name only when everything was
 //! written, so a crash or a cancel never leaves a truncated file at the destination.
 
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use reframe_access::Unfinished;
 use reframe_core::time::FrameRate;
 use reframe_frame::{Audio, Frame, MAX_DIMENSION, Picture};
 
@@ -572,20 +572,6 @@ struct AudioStream {
     position: i64,
 }
 
-/// Deletes the `.part` file unless disarmed.
-struct PartFile {
-    path: PathBuf,
-    armed: bool,
-}
-
-impl Drop for PartFile {
-    fn drop(&mut self) {
-        if self.armed {
-            let _ = std::fs::remove_file(&self.path);
-        }
-    }
-}
-
 type ProgressCallback = Box<dyn FnMut(Progress) + Send>;
 
 /// Writes one video and/or audio file. Frames and samples are pushed in order; `finish` writes
@@ -594,19 +580,12 @@ pub struct Encoder {
     output: Output,
     video: Option<VideoStream>,
     audio: Option<AudioStream>,
-    part: PartFile,
-    path: PathBuf,
+    file: Unfinished,
     cancel: CancelToken,
     progress: Option<(Option<u64>, ProgressCallback)>,
     frames: u64,
     audio_samples: u64,
     aborted: bool,
-}
-
-fn part_path(path: &Path) -> PathBuf {
-    let mut name: OsString = path.as_os_str().to_owned();
-    name.push(".part");
-    PathBuf::from(name)
 }
 
 fn open_video_encoder(settings: &ExportSettings, global_header: bool) -> Result<EncoderContext> {
@@ -793,17 +772,13 @@ impl Encoder {
     }
 
     fn open_output(path: &Path, muxer: &str) -> Result<Encoder> {
-        let part = part_path(path);
-        let output = Output::create(muxer, &part)?;
+        let file = Unfinished::file(path).map_err(|e| MediaError::io(path, e))?;
+        let output = Output::create(muxer, file.part())?;
         Ok(Encoder {
             output,
             video: None,
             audio: None,
-            part: PartFile {
-                path: part,
-                armed: true,
-            },
-            path: path.to_path_buf(),
+            file,
             cancel: CancelToken::new(),
             progress: None,
             frames: 0,
@@ -1068,13 +1043,13 @@ impl Encoder {
             self.output.set_brightness(video.stream, peak, average)?;
         }
         self.output.finish()?;
-        std::fs::rename(&self.part.path, &self.path).map_err(|e| MediaError::io(&self.path, e))?;
-        self.part.armed = false;
-        let size_bytes = std::fs::metadata(&self.path)
-            .map_err(|e| MediaError::io(&self.path, e))?
+        let path = self.file.path().to_path_buf();
+        self.file.finish().map_err(|e| MediaError::io(&path, e))?;
+        let size_bytes = std::fs::metadata(&path)
+            .map_err(|e| MediaError::io(&path, e))?
             .len();
         Ok(ExportSummary {
-            path: self.path.clone(),
+            path,
             video_frames: self.frames,
             audio_samples: self.audio_samples,
             size_bytes,

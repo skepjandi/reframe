@@ -37,6 +37,7 @@ use crate::export_job::{
 };
 use crate::footage::{Footage, FootageIndex, InstalledModels, Part, Source, SpeechEngine};
 use crate::import_job::Imports;
+use crate::kept_folders;
 use crate::library;
 use crate::measure::Measuring;
 use crate::media::{AssetCache, AssetInfo, MediaWorker, probe_asset};
@@ -548,6 +549,7 @@ impl EditorState {
             .map(shortcuts::Keymap::load)
             .unwrap_or_default();
         self.use_speech_engine();
+        self.open_library_folders();
         self.changed.shortcuts = true;
         self.changed.models = true;
         // the recent list is published with the project snapshot and now has a place to be read from
@@ -791,6 +793,7 @@ impl EditorState {
             self.refresh_library();
         } else if let (Some(dir), Some(folder)) = (&self.config_dir, self.doc.folder()) {
             let name = self.doc.project().name.clone();
+            kept_folders::keep(dir, folder);
             if let Err(error) = recent::touch(dir, folder, &name) {
                 self.set_error(Some(error.to_string()));
             }
@@ -836,6 +839,9 @@ impl EditorState {
             && same_folder(current, folder)
         {
             return Err(AppError::state("that project is already open"));
+        }
+        if let Some(settings) = &self.config_dir {
+            kept_folders::open(settings, folder);
         }
         let (store, report) = ProjectStore::open(folder)?;
         self.replace_doc(Doc::Stored(Box::new(store)), discard);
@@ -2264,7 +2270,7 @@ impl EditorState {
                             let video = Path::new(&path);
                             let name = video.file_stem().unwrap_or_default().to_string_lossy();
                             let file = video.with_file_name(format!("{name}-credits.txt"));
-                            if let Err(error) = std::fs::write(&file, text) {
+                            if let Err(error) = reframe_access::write(&file, text) {
                                 self.set_error(Some(format!("{}: {error}", file.display())));
                             }
                         }

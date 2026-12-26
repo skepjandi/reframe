@@ -4,9 +4,10 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::BufWriter;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use gif::{DisposalMethod, Encoder as RawGifEncoder, Frame as GifFrame, Repeat};
+use reframe_access::Unfinished;
 use reframe_core::time::FrameRate;
 use reframe_frame::Frame;
 
@@ -282,8 +283,7 @@ struct Pending {
 pub struct GifEncoder {
     writer: Option<RawGifEncoder<BufWriter<File>>>,
     settings: GifSettings,
-    path: PathBuf,
-    part: PathBuf,
+    file: Unfinished,
     pending: Option<Pending>,
     last_index: Option<i64>,
     frames: u64,
@@ -302,31 +302,29 @@ impl GifEncoder {
                 settings.width, settings.height
             )));
         }
-        let path = path.as_ref().to_path_buf();
-        let mut name = path.as_os_str().to_owned();
-        name.push(".part");
-        let part = PathBuf::from(name);
-        let file = File::create(&part).map_err(|e| MediaError::io(&part, e))?;
+        let path = path.as_ref();
+        let file = Unfinished::file(path).map_err(|e| MediaError::io(path, e))?;
+        let part = file.part();
+        let opened = File::create(part).map_err(|e| MediaError::io(part, e))?;
         let mut writer = RawGifEncoder::new(
-            BufWriter::new(file),
+            BufWriter::new(opened),
             settings.width as u16,
             settings.height as u16,
             &[],
         )
-        .map_err(|e| gif_error(&part, e))?;
+        .map_err(|e| gif_error(part, e))?;
         let repeat = match settings.repeat {
             GifRepeat::Forever => Some(Repeat::Infinite),
             GifRepeat::Times(n) => Some(Repeat::Finite(n)),
             GifRepeat::Never => None,
         };
         if let Some(repeat) = repeat {
-            writer.set_repeat(repeat).map_err(|e| gif_error(&part, e))?;
+            writer.set_repeat(repeat).map_err(|e| gif_error(part, e))?;
         }
         Ok(GifEncoder {
             writer: Some(writer),
             settings,
-            path,
-            part,
+            file,
             pending: None,
             last_index: None,
             frames: 0,
@@ -412,7 +410,7 @@ impl GifEncoder {
         };
         writer
             .write_frame(&frame)
-            .map_err(|e| gif_error(&self.part, e))
+            .map_err(|e| gif_error(self.file.part(), e))
     }
 
     /// Writes the last picture (held for one frame), closes the file and renames it into place.
@@ -427,24 +425,17 @@ impl GifEncoder {
         self.write(last.quantized, delay)?;
         // Dropping the encoder writes the trailer and flushes the buffer.
         drop(self.writer.take());
-        std::fs::rename(&self.part, &self.path).map_err(|e| MediaError::io(&self.path, e))?;
-        let size_bytes = std::fs::metadata(&self.path)
-            .map_err(|e| MediaError::io(&self.path, e))?
+        let path = self.file.path().to_path_buf();
+        self.file.finish().map_err(|e| MediaError::io(&path, e))?;
+        let size_bytes = std::fs::metadata(&path)
+            .map_err(|e| MediaError::io(&path, e))?
             .len();
         Ok(ExportSummary {
-            path: self.path.clone(),
+            path,
             video_frames: self.frames,
             audio_samples: 0,
             size_bytes,
         })
-    }
-}
-
-impl Drop for GifEncoder {
-    fn drop(&mut self) {
-        if self.writer.take().is_some() {
-            let _ = std::fs::remove_file(&self.part);
-        }
     }
 }
 

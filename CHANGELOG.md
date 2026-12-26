@@ -48,6 +48,13 @@ All notable changes to reframe are documented here.
 - *Check the edit* judged whole shots: it missed a shot that stops late, and blamed parts that move. It now goes by the stretch that is frozen, black, dark or blurred. Footage is looked at once more for that (#270).
 - A clip that is longer than its file shows the last picture until its end. The check reports that with the time where the file is over, and an agent is told right after the edit.
 
+### fix(app): the Mac App Store build exports to any folder and opens recent projects
+
+**Area:** `fix(app)`, `fix(media)`
+
+- In the App Sandbox an export failed unless it went into the project folder, because the app may write the chosen file and nothing beside it. The unfinished file now goes where macOS has a place for it. An export with more than one file asks for a folder (#283).
+- Recent projects and library folders open again after a restart; before, macOS had forgotten that they were chosen (#282).
+
 ### fix(build): the Android build targets API 36 and runs on 16 KB memory pages
 
 **Area:** `fix(build)`
