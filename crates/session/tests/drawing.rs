@@ -544,3 +544,54 @@ fn a_step_of_a_drag_among_two_hundred_nodes_is_quick() {
     println!("a step takes {step:?}");
     assert!(step.as_millis() < most, "{step:?}");
 }
+
+#[test]
+fn a_click_on_the_picture_selects_the_topmost_clip_there() {
+    let mut state = editor();
+    let under = |state: &mut EditorState, x: f64, y: f64| {
+        let hit = must(state, "select_under", json!({ "x": x, "y": y })).data;
+        assert_eq!(
+            state.selection().primary().map(|id| id.0),
+            hit["clip"].as_u64()
+        );
+        hit["clip"].as_u64()
+    };
+    let add = json!({ "text": "Below it all", "start": 0 });
+    let below = *must(&mut state, "add_text", add).created.last().unwrap();
+    let add = json!({ "text": "Above it all", "start": 0 });
+    let above = *must(&mut state, "add_text", add).created.last().unwrap();
+    assert_eq!(under(&mut state, 500.0, 500.0), Some(above));
+    assert_eq!(under(&mut state, 5.0, 5.0), None);
+
+    // Turned by a quarter it is higher than wide.
+    must(&mut state, "select", json!({ "clips": [above] }));
+    let at = |state: &EditorState| {
+        let shown: InspectorJson = serde_json::from_str(&state.inspector_json()).unwrap();
+        shown.stage.unwrap().clip.unwrap()
+    };
+    let wide = at(&state).width;
+    let turn = json!({ "path": "transform.rotation", "value": 90.0 });
+    must(&mut state, "set_property", turn);
+    let end = wide / 4.0;
+    assert_eq!(under(&mut state, 500.0, 500.0 + end), Some(above));
+    assert_eq!(under(&mut state, 500.0 + end, 500.0), Some(below));
+
+    // A graphic covers the picture, but only what is drawn can be hit.
+    must(&mut state, "clear_selection", json!({}));
+    draw(&mut state, "rectangle", [100.0, 100.0], [200.0, 200.0]);
+    must(&mut state, "close_graphic", json!({}));
+    let shape = state.selection().primary().unwrap().0;
+    assert_eq!(under(&mut state, 150.0, 150.0), Some(shape));
+    assert_eq!(under(&mut state, 500.0, 500.0), Some(above));
+
+    let track = |state: &EditorState, clip: u64| {
+        let place = state.project().timeline.find_clip(Id(clip)).unwrap();
+        place.track.0
+    };
+    let switch = json!({ "track": track(&state, above), "switch": "locked", "on": true });
+    must(&mut state, "set_track_switch", switch);
+    assert_eq!(under(&mut state, 500.0, 500.0), Some(below));
+    let switch = json!({ "track": track(&state, below), "switch": "hidden", "on": true });
+    must(&mut state, "set_track_switch", switch);
+    assert_eq!(under(&mut state, 500.0, 500.0), None);
+}

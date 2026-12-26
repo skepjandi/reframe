@@ -24,13 +24,29 @@ FocusScope {
     function _follow() {
         if (selection !== undefined)
             current = selection
+        Qt.callLater(_reveal)
+    }
+    function _reveal() {
+        if (!Theme.phone || current < 0 || current >= model.length)
+            return
+        var tab = phoneTabs.itemAt(current)
+        if (!tab || !(phoneStrip.width > 0)) // not laid out yet
+            return
+        if (tab.x < phoneStrip.contentX)
+            phoneStrip.contentX = tab.x
+        else if (tab.x + tab.width > phoneStrip.contentX + phoneStrip.width)
+            phoneStrip.contentX = tab.x + tab.width - phoneStrip.width
     }
     onSelectionChanged: _follow()
+    onCurrentChanged: Qt.callLater(_reveal)
+    onModelChanged: Qt.callLater(_reveal)
     Component.onCompleted: _follow()
 
+    readonly property real _tabHeight: Theme.controlHeight + 2
+    implicitHeight: Theme.phone ? _tabHeight : Math.max(_tabHeight, desktopFlow.childrenRect.height + 1)
+    implicitWidth: Theme.phone ? phoneRow.implicitWidth : desktopFlow.childrenRect.width
+    height: implicitHeight
     activeFocusOnTab: true
-    implicitHeight: Theme.controlHeight + 2
-    implicitWidth: row.implicitWidth
     Accessible.role: Accessible.PageTabList
     Accessible.name: name
     Keys.onPressed: event => {
@@ -48,59 +64,90 @@ FocusScope {
         height: 1
         color: Theme.border
     }
-    Row {
-        id: row
-        height: parent.height
+    Component {
+        id: tabDelegate
+        Interactive {
+            id: tab
+            required property int index
+            required property var modelData
+            readonly property bool on: root.current === index
+            height: root._tabHeight
+            name: modelData.label
+            selected: on
+            activeFocusOnTab: false
+            keyActivates: false
+            implicitWidth: tabRow.implicitWidth + 2 * Theme.space3
+            Accessible.role: Accessible.PageTab
+            Accessible.checkable: true
+            Accessible.checked: on
+            onActivated: {
+                root.forceActiveFocus()
+                root.choose(index)
+            }
+            Rectangle {
+                anchors.fill: parent
+                anchors.bottomMargin: Theme.borderWidth
+                radius: Theme.radiusSmall
+                color: tab.on ? Theme.selectedFill : tab.stateLayer
+            }
+            Row {
+                id: tabRow
+                anchors.centerIn: parent
+                spacing: Theme.space1 + 2
+                Icon {
+                    visible: !!tab.modelData.icon
+                    name: tab.modelData.icon ? tab.modelData.icon : ""
+                    size: Theme.iconSizeSmall + 2
+                    color: tab.on ? Theme.accent : Theme.muted
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Txt {
+                    text: tab.modelData.label
+                    color: tab.on ? Theme.accent : Theme.muted
+                    font.weight: tab.on ? Font.DemiBold : Font.Normal
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Badge {
+                    visible: !!tab.modelData.badge
+                    text: tab.modelData.badge ? String(tab.modelData.badge) : ""
+                    tone: "accent"
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+            }
+        }
+    }
+    Flow {
+        id: desktopFlow
+        visible: !Theme.phone
+        width: root.width
+        spacing: Theme.space1
         Repeater {
-            model: root.model
-            delegate: Interactive {
-                id: tab
-                required property int index
-                required property var modelData
-                readonly property bool on: root.current === index
-                height: row.height
-                name: modelData.label
-                selected: on
-                activeFocusOnTab: false
-                keyActivates: false
-                implicitWidth: tabRow.implicitWidth + 2 * Theme.space3
-                Accessible.role: Accessible.PageTab
-                Accessible.checkable: true
-                Accessible.checked: on
-                onActivated: {
-                    root.forceActiveFocus()
-                    root.choose(index)
-                }
-                Rectangle {
-                    anchors.fill: parent
-                    anchors.bottomMargin: Theme.borderWidth
-                    radius: Theme.radiusSmall
-                    color: tab.on ? Theme.selectedFill : tab.stateLayer
-                }
-                Row {
-                    id: tabRow
-                    anchors.centerIn: parent
-                    spacing: Theme.space1 + 2
-                    Icon {
-                        visible: !!tab.modelData.icon
-                        name: tab.modelData.icon ? tab.modelData.icon : ""
-                        size: Theme.iconSizeSmall + 2
-                        color: tab.on ? Theme.accent : Theme.muted
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                    Txt {
-                        text: tab.modelData.label
-                        color: tab.on ? Theme.accent : Theme.muted
-                        font.weight: tab.on ? Font.DemiBold : Font.Normal
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                    Badge {
-                        visible: !!tab.modelData.badge
-                        text: tab.modelData.badge ? String(tab.modelData.badge) : ""
-                        tone: "accent"
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                }
+            model: Theme.phone ? [] : root.model
+            delegate: tabDelegate
+        }
+    }
+    Flickable {
+        id: phoneStrip
+        onWidthChanged: Qt.callLater(root._reveal)
+        visible: Theme.phone
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        height: root._tabHeight
+        clip: true
+        interactive: contentWidth > width
+        boundsBehavior: Flickable.StopAtBounds
+        contentWidth: Math.max(width, phoneRow.implicitWidth)
+        contentHeight: height
+        Row {
+            id: phoneRow
+            onImplicitWidthChanged: Qt.callLater(root._reveal)
+            height: root._tabHeight
+            spacing: Theme.space1
+            Repeater {
+                id: phoneTabs
+                model: Theme.phone ? root.model : []
+                delegate: tabDelegate
             }
         }
     }

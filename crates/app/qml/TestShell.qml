@@ -10,9 +10,14 @@ QtObject {
 
     function run() {
         arrangement()
+        groupedTools()
+        groupTabLayouts()
+        phoneGroupTabs()
+        desktopBounds()
         resizing()
         slots()
         globalKeys()
+        editingKeys()
         rebindKeys()
         phonePanel()
         phoneToolbar()
@@ -23,10 +28,14 @@ QtObject {
         panelEdges()
         scrollBars()
         phoneSheets()
+        phoneKeyboard()
+        covered()
+        phoneExportFooter()
         phoneHome()
         phoneControls()
         renameProject()
         stageStates()
+        waitingEdits()
         licences()
         gallery()
         longChat()
@@ -41,11 +50,11 @@ QtObject {
             + ' onImportRequested: log.push("import"); onRenameRequested: n => log.push(["rename", n]);'
             + ' onDuplicateRequested: log.push("duplicate"); onBackRequested: log.push("back");'
             + ' onShortcutRebindRequested: (a, k) => log.push(["rebind", a, k]); onShortcutsResetRequested: log.push("reset");'
-            + ' onPlayToggled: p => log.push(["play", p]); onSeekRequested: v => log.push(["seek", v]); onToolPicked: id => log.push(["tool", id]) }')
+            + ' onPlayToggled: p => log.push(["play", p]); onSeekRequested: v => log.push(["seek", v]); onToolPicked: id => log.push(["tool", id]); onWorkspacePicked: id => log.push(["workspace", id]) }')
         s.timeline.deleteRequested.connect(function (ids) { s.log.push(["delete", ids]) })
         s.tracks = [{ id: "v1", kind: "video", name: "Main", clips: [{ id: "A", start: 0, duration: 2 * tps, label: "A", kind: "video" }] },
                     { id: "a1", kind: "audio", name: "Music", clips: [{ id: "M", start: 0, duration: 4 * tps, label: "M" }] }]
-        t.settle()
+        s.playhead = tps
         return s
     }
     function rectOf(item) {
@@ -97,6 +106,207 @@ QtObject {
         var unnamed = JSON.parse(t.drv.a11yScan()).filter(function (e) { return e.name === "" })
         t.same(unnamed.map(function (e) { return e["class"] }), [], "phone shell: every control is named")
         t.clear()
+        t.setClass("desktop")
+    }
+    function desktopBounds() {
+        var sizes = [[1440, 900], [1440, 789], [1280, 720], [1280, 640], [1100, 600], [1100, 560]]
+        t.setClass("desktop")
+        for (var i = 0; i < sizes.length; i++) {
+            var s = shell(sizes[i][0], sizes[i][1])
+            s.tracks = [{ id: "v1", kind: "video", name: "Main", clips: [] }]
+            t.settle()
+            var pictureHeight = s.player.stageRect.height
+            var timelineHeight = s.timeline.height
+            t.check(pictureHeight >= 200, "desktop " + sizes[i][0] + "x" + sizes[i][1] + " keeps a 200 px picture: " + pictureHeight)
+            t.check(timelineHeight >= Theme.rulerHeight + s.timeline.trackPitch,
+                    "desktop " + sizes[i][0] + "x" + sizes[i][1] + " keeps the timeline tracks")
+            t.clear()
+        }
+        t.setClass("desktop")
+    }
+    function groupedTools() {
+        t.setClass("desktop")
+        var s = shell(1440, 900)
+        var rail = itemsWith(s, function (it) { return it.collapsed !== undefined && it.model !== undefined })[0]
+        t.same(rail.model.map(function (entry) { return entry.id }),
+               ["media", "audio", "text", "graphics", "effects-group", "colour-group", "captions", "canvas-group", "smart-group"],
+               "desktop rail shows the grouped tools")
+        t.check(rail.model.every(function (entry) { return entry.id !== "adjust" && entry.id !== "chat" }),
+                "desktop rail leaves Adjust in Details and Chat in the top bar")
+        var workspace = findByName(s, "Workspace")
+        t.check(workspace !== null && workspace.model.some(function (entry) { return entry.value === "chat" }),
+                "Chat remains in the desktop Workspace control")
+        workspace.forceActiveFocus()
+        t.key(Qt.Key_Left)
+        t.same(s.log[s.log.length - 1], ["workspace", "chat"], "the keyboard can switch to Chat")
+        var strip = itemsWith(rail, function (it) { return it.contentHeight !== undefined })[0]
+        var repeater = itemsWith(rail, function (it) { return it.itemAt !== undefined && it.count !== undefined })[0]
+        t.check(repeater.count === 9 && strip.contentHeight <= strip.height,
+                "every desktop group fits at 1440x900")
+        var graphics = findByName(s, "Graphics")
+        t.click(t.at(graphics))
+        t.eq(s.tool, "library", "a group opens its first leaf")
+        t.click(t.at(findByName(s, "Draw")))
+        t.eq(s.tool, "draw", "panel tabs keep the leaf tool id")
+        t.click(t.at(findByName(s, "Effects")))
+        t.click(t.at(findByName(s, "Graphics")))
+        t.eq(s.tool, "draw", "a group remembers its last selected tab")
+        t.clear()
+
+        s = shell(1280, 560)
+        rail = itemsWith(s, function (it) { return it.collapsed !== undefined && it.model !== undefined })[0]
+        strip = itemsWith(rail, function (it) { return it.contentHeight !== undefined })[0]
+        repeater = itemsWith(rail, function (it) { return it.itemAt !== undefined && it.count !== undefined })[0]
+        t.check(strip.contentHeight > strip.height, "the short rail scrolls when needed")
+        t.check(repeater.itemAt(0).width + Theme.space3 <= rail.width + 1,
+                "the scroll bar has its own space beside labels")
+        rail.forceActiveFocus()
+        for (var i = 0; i < 8; i++)
+            t.key(Qt.Key_Down)
+        var selected = repeater.itemAt(8)
+        var selectedPosition = selected.mapToItem(strip, 0, 0)
+        t.eq(s.tool, "smart", "arrow navigation selects the Smart tools leaf")
+        t.check(selectedPosition.y >= 0 && selectedPosition.y + selected.height <= strip.height,
+                "arrow navigation scrolls the selected group into view")
+        t.clear()
+
+        t.setClass("tablet")
+        s = shell(960, 700)
+        s.tool = "adjust"
+        t.check(s.activeToolGroup.tools.indexOf("adjust") >= 0 && findByName(s, "Adjust") !== null,
+                "Adjust remains available on tablet")
+        t.clear()
+
+        t.setClass("phone")
+        s = shell(420, 820)
+        t.pause()
+        t.tap(t.at(findByName(s, "Graphics")))
+        t.pause()
+        t.tap(t.at(findByName(s, "Draw")))
+        t.eq(s.tool, "draw", "phone group tabs select a leaf")
+        t.tap(t.at(findByName(s, "Done")))
+        t.pause()
+        t.tap(t.at(findByName(s, "Audio")))
+        t.pause()
+        t.tap(t.at(findByName(s, "Done")))
+        t.pause()
+        t.tap(t.at(findByName(s, "Graphics")))
+        t.eq(s.tool, "draw", "phone groups remember their last tab")
+        t.clear()
+
+        s = shell(420, 820)
+        t.pause()
+        t.tap(t.at(findByName(s, "Colour")))
+        t.pause()
+        t.tap(t.at(findByName(s, "Adjust")))
+        t.eq(s.tool, "adjust", "Adjust remains reachable on phone")
+        t.clear()
+        t.setClass("desktop")
+    }
+    function groupTabLayouts() {
+        var layouts = [
+            { kind: "desktop", sizes: [[1440, 900], [1280, 720], [1100, 600]] },
+            { kind: "tablet", sizes: [[960, 700], [800, 600]] }
+        ]
+        for (var layoutIndex = 0; layoutIndex < layouts.length; layoutIndex++) {
+            t.setClass(layouts[layoutIndex].kind)
+            for (var sizeIndex = 0; sizeIndex < layouts[layoutIndex].sizes.length; sizeIndex++) {
+                var size = layouts[layoutIndex].sizes[sizeIndex]
+                var s = shell(size[0], size[1])
+                for (var groupIndex = 0; groupIndex < s.toolGroups.length; groupIndex++) {
+                    var group = s.toolGroups[groupIndex]
+                    s.chooseToolGroup(group.id)
+                    t.settle()
+                    var active = s.activeGroupTools
+                    if (active.length < 2)
+                        continue
+                    var tabs = findByName(s, group.label + " tools")
+                    if (!tabs) {
+                        t.check(false, group.label + " tabs are visible at " + size[0] + "x" + size[1])
+                        continue
+                    }
+                    var tabItems = itemsWith(tabs, function (it) { return it.index !== undefined && it.modelData !== undefined })
+                    if (tabItems.length === 0)
+                        continue
+                    t.eq(tabItems.length, active.length, group.label + " tab count at " + size[0] + "x" + size[1])
+                    var panel = tabs.parent
+                    while (panel && panel.title === undefined)
+                        panel = panel.parent
+                    t.check(panel !== null, group.label + " tabs belong to a panel")
+                    if (!panel)
+                        continue
+                    for (var tabIndex = 0; tabIndex < tabItems.length; tabIndex++) {
+                        var position = tabItems[tabIndex].mapToItem(panel, 0, 0)
+                        t.check(position.x >= -1 && position.y >= panel.headerHeight - 1
+                                && position.x + tabItems[tabIndex].width <= panel.width + 1
+                                && position.y + tabItems[tabIndex].height <= panel.height + 1,
+                                group.label + " tab " + tabIndex + " stays inside the panel at "
+                                + size[0] + "x" + size[1])
+                    }
+                    var last = tabItems[tabItems.length - 1]
+                    var lastId = active[active.length - 1].id
+                    t.click(t.at(last))
+                    t.eq(s.tool, lastId, "clicking the last " + group.label + " tab picks it at "
+                         + size[0] + "x" + size[1])
+                    if (size[0] === 1280 && size[1] === 720 && group.id === "effects-group") {
+                        var content = itemsWith(s, function (it) { return it.slot !== undefined && it.emptyTitle !== undefined && it.parent === tabs.parent })[0]
+                        t.check(content !== undefined && content.height >= 200,
+                                "the panel keeps 200 px of content with wrapped Effects tabs: " + (content ? content.height : "none"))
+                    }
+                }
+                t.clear()
+            }
+        }
+        t.setClass("desktop")
+    }
+
+    function phoneGroupTabs() {
+        t.setClass("phone")
+        ;[360, 390].forEach(function (width) {
+            ;["graphics", "effects-group"].forEach(function (groupId) {
+                var s = shell(width, 820)
+                var group = s.toolGroups.filter(function (entry) { return entry.id === groupId })[0]
+                t.pause()
+                t.tap(t.at(findByName(s, group.label)))
+                t.pause()
+                var tabs = findByName(s, group.label + " tools")
+                var scroller = itemsWith(tabs, function (it) { return it.contentWidth !== undefined })[0]
+                var tabItems = itemsWith(tabs, function (it) { return it.index !== undefined && it.modelData !== undefined })
+                var last = tabItems[tabItems.length - 1]
+                var start = last.mapToItem(scroller, 0, 0)
+                var edgeFraction = 0
+                for (var i = 0; i < tabItems.length; i++) {
+                    var position = tabItems[i].mapToItem(scroller, 0, 0)
+                    if (position.x < scroller.width && position.x + tabItems[i].width > scroller.width) {
+                        edgeFraction = (scroller.width - position.x) / tabItems[i].width
+                        break
+                    }
+                }
+                t.check(edgeFraction > 0 && edgeFraction < 1,
+                        group.label + " shows a clipped tab at the edge at " + width + " px")
+                t.check(scroller.contentWidth > scroller.width && start.x + last.width > scroller.width,
+                        group.label + " starts with its last tab beyond the edge at " + width + " px")
+                t.touchDrag(t.at(scroller, scroller.width - Theme.space2, scroller.height / 2),
+                            t.at(scroller, Theme.space2, scroller.height / 2))
+                t.pause(800) // it comes to rest
+                var visible = last.mapToItem(scroller, 0, 0)
+                t.check(visible.x >= 0 && visible.x + last.width <= scroller.width + 1,
+                        "a swipe brings the last " + group.label + " tab into view at " + width + " px")
+                t.tap(t.at(last))
+                var lastId = group.tools[group.tools.length - 1]
+                t.eq(s.tool, lastId, "tapping the last " + group.label + " tab picks it at " + width + " px")
+                s.tool = "media"
+                t.settle()
+                s.tool = lastId
+                t.settle()
+                tabItems = itemsWith(tabs, function (it) { return it.index !== undefined && it.modelData !== undefined })
+                last = tabItems[tabItems.length - 1]
+                visible = last.mapToItem(scroller, 0, 0)
+                t.check(visible.x >= 0 && visible.x + last.width <= scroller.width + 1,
+                        "selecting " + lastId + " outside its group scrolls it into view")
+                t.clear()
+            })
+        })
         t.setClass("desktop")
     }
 
@@ -167,6 +377,52 @@ QtObject {
         s.toasts.show("Saved", "success", "")
         t.settle()
         t.eq(s.toasts.count, 1, "the shell has toasts")
+        var mark = function () { return findByName(s, "unsavedMark") }
+        t.check(mark() === null, "no mark while everything is saved")
+        s.unsaved = true
+        t.settle()
+        var name = findWhere(s, function (it) { return it.text === "Holiday cut" && it.visible && it.activate === undefined })
+        var end = name.mapToItem(null, name.width, 0).x, dot = rectOf(mark())
+        t.check(dot.x >= end && dot.x < end + Theme.space4, "unsaved changes have a mark beside the name: " + dot.x + " after " + end)
+        s.exportStatus = { state: "running", fraction: 0.4 }
+        t.settle()
+        t.check(findByText(s, "Exporting") !== null && findByText(s, "Exporting").width > 0, "the bar says what runs")
+        t.check(findByName(s, "Stop the export") !== null, "and what its button stops")
+        t.clear()
+    }
+    // The editing keys work wherever one clicked last, and Space plays.
+    function editingKeys() {
+        t.setClass("desktop")
+        var s = shell(1280, 800)
+        s.keySequences = { play: ["Space"], split: ["Ctrl+B", "S"], marker: ["M"], select_all: ["Ctrl+A"], delete: ["Delete"] }
+        s.timeline.clipsSplit.connect(function (ids, at) { s.log.push("split") })
+        s.timeline.markerRequested.connect(function () { s.log.push("marker") })
+        s.playhead = tps
+        t.settle()
+        var ruler = s.timeline.mapToItem(null, s.timeline.headerWidth + 40, Theme.rulerHeight / 2)
+        var places = [["a button over the timeline", t.at(findByName(s, "Snapping"))], ["the ruler after a button", ruler],
+                      ["a tool", t.at(findByName(s, "Text"))], ["Next frame", t.at(findByName(s, "Next frame"))],
+                      ["the seek bar", t.at(findByName(s, "Player seek"))]]
+        for (var i = 0; i < places.length; i++) {
+            t.click(places[i][1])
+            s.playhead = tps
+            s.log = []
+            t.key(Qt.Key_S, 0, "s")
+            t.key(Qt.Key_M, 0, "m")
+            t.key(Qt.Key_Space, 0, " ")
+            t.same(s.log, ["split", "marker", ["play", true]], "after a click on " + places[i][0])
+            t.key(Qt.Key_A, Qt.ControlModifier, "a")
+            t.eq(s.timeline.selection.length, 2, "Ctrl+A selects the clips after a click on " + places[i][0])
+            s.timeline.select([])
+        }
+        t.click(t.at(findByName(s, "Rename project")))
+        t.pause()
+        s.log = []
+        t.key(Qt.Key_S, 0, "s")
+        t.key(Qt.Key_Delete)
+        t.same(s.log, [], "typing in a dialog edits no clip")
+        t.key(Qt.Key_Escape)
+        t.pause()
         t.clear()
     }
     function rebindKeys() {
@@ -281,8 +537,14 @@ QtObject {
         s.timeline.select(["A"])
         t.settle()
         t.same(s.clipTools.map(function (e) { return e.id }),
-               ["back", "split", "adjust", "speed", "volume", "color", "filters", "effects", "transitions", "animations", "mask", "chroma", "duplicate", "crop", "more", "delete"],
-               "a selected video clip offers every clip action and tool")
+               ["back", "split", "delete", "duplicate", "adjust", "speed", "volume", "color", "filters", "effects", "transitions", "animations", "mask", "chroma", "crop", "more"],
+               "the back tile leads, then the cutting actions and tools")
+        var clipRail = itemsWith(s, function (it) { return it.horizontal === true && it.model !== undefined })[0]
+        var strip = itemsWith(clipRail, function (it) { return it.contentWidth !== undefined })[0]
+        t.check(strip.contentWidth > strip.width && strip.clip, "the clipped edge shows that more clip actions and tools follow")
+        var actionRects = ["Split", "Delete", "Duplicate"].map(function (name) { return rectOf(findByName(s, name)) })
+        t.check(actionRects[0].x < actionRects[1].x && actionRects[1].x < actionRects[2].x
+                && actionRects[2].x + actionRects[2].width <= 420, "the three cutting actions fit behind the leading Back tile")
         ;["Tools", "Split", "Adjust", "Speed"].forEach(function (name) {
             t.check(findByName(s, name) !== null, "the toolbar shows " + name)
         })
@@ -297,11 +559,36 @@ QtObject {
         t.check(s.toolPanel.opened && s.tool === "adjust", "a clip tool opens its panel")
         t.tap(t.at(findByName(s, "Done")))
         t.pause()
-        var strip = findByName(s, "Tools")
-        t.tap(t.at(strip, Theme.toolRailWidth / 2, strip.height / 2))
+        var back = itemsWith(s, function (it) { return it.name === "Tools" && it.selected !== undefined })[0]
+        t.tap(t.at(back))
         t.same(s.timeline.selection, [], "the back tile clears the selection")
         t.check(names(s).indexOf("Split") < 0, "the tools are back")
         t.clear()
+        ;[320, 360, 390, 412, 430].forEach(function (width) {
+            var narrow = shell(width, 820)
+            narrow.timeline.select(["A"])
+            t.settle()
+            var narrowRail = itemsWith(narrow, function (it) { return it.horizontal === true && it.model !== undefined })[0]
+            var narrowStrip = itemsWith(narrowRail, function (it) { return it.contentWidth !== undefined })[0]
+            var cells = itemsWith(narrowRail, function (it) { return it.itemAt !== undefined && it.count !== undefined })[0]
+            var edgeFraction = 0
+            var edgeCell = null
+            for (var i = 0; i < cells.count; i++) {
+                var cell = cells.itemAt(i)
+                var position = cell.mapToItem(narrowStrip, 0, 0)
+                if (position.x < narrowStrip.width && position.x + cell.width > narrowStrip.width) {
+                    edgeCell = cell
+                    edgeFraction = (narrowStrip.width - position.x) / cell.width
+                    break
+                }
+            }
+            t.check(edgeCell !== null && edgeFraction >= 0.25 && edgeFraction <= 0.75,
+                    "the phone toolbar exposes half a cell at " + width + " px (" + edgeFraction + ")")
+            t.check(edgeCell !== null && edgeCell.width >= Theme.hitMinTouch
+                    && Math.abs(edgeCell.width - Theme.toolRailWidth) <= Theme.space4,
+                    "toolbar cells stay touch-sized and near nominal at " + width + " px")
+            t.clear()
+        })
         t.setClass("desktop")
     }
 
@@ -319,6 +606,68 @@ QtObject {
         t.key(Qt.Key_Back)
         t.same(s.log, ["back"], "Back leaves for the projects")
         t.clear()
+        t.setClass("desktop")
+    }
+
+    // The keyboard takes the bottom of the window: the field in use and the picture stay in view.
+    function phoneKeyboard() {
+        t.setClass("phone")
+        var sizes = [[390, 844, 336], [360, 640, 260], [844, 390, 210]]
+        for (var i = 0; i < sizes.length; i++) {
+            var label = "typing at " + sizes[i][0] + "x" + sizes[i][1]
+            var s = shell(sizes[i][0], sizes[i][1])
+            s.toolSlots = { text: t.component('Component { ScrollArea { Rectangle { width: 10; height: 500; color: "gray" } Field { y: 400; width: 200; name: "Words" } } }', s) }
+            s.pickPhoneTool("text")
+            t.pause()
+            var field = findByName(s, "Words")
+            field.forceActiveFocus()
+            LayoutClass.keyboardHeight = sizes[i][2]
+            t.pause()
+            var line = sizes[i][1] - sizes[i][2]
+            var at = rectOf(field)
+            t.check(at.y >= 0 && at.y + at.height <= line + 1, label + ": the field is above the keyboard: " + at.y + " to " + (at.y + at.height) + " of " + line)
+            t.check(rectOf(s.player).height >= 60, label + ": the picture stays: " + rectOf(s.player).height)
+            var whole = " at 0,0 " + sizes[i][0] + "x" + sizes[i][1] // the shell and its background
+            var bad = overflow(s, sizes[i][0], line).filter(function (b) { return b.indexOf(whole) < 0 })
+            t.same(bad, [], label + ": nothing is under the keyboard: " + bad.join("; "))
+            LayoutClass.keyboardHeight = 0
+            t.pause()
+            t.check(s.timeline.visible && s.timeline.height > Theme.trackHeight, label + ": the timeline comes back")
+            t.clear()
+        }
+        var md = t.make('Modal { title: "Rename"; acceptText: "Save"; Field { width: 200; name: "Words" } }')
+        md.open()
+        LayoutClass.keyboardHeight = 300
+        t.pause()
+        t.near(md.y + md.height, t.height - 300, 1, "a dialog stands on the keyboard")
+        md.close()
+        LayoutClass.keyboardHeight = 0
+        t.clear()
+        t.setClass("desktop")
+    }
+
+    // What is behind a dialog, a sheet or a menu is not there for a screen reader.
+    function covered() {
+        var kinds = ['Modal { title: "Ask"; Btn { text: "Inside" } }', 'BottomSheet { title: "Ask"; Btn { text: "Inside" } }',
+                     'PopupMenu { name: "Ask"; model: [{ label: "Inside" }] }']
+        var classes = ["desktop", "phone"]
+        for (var c = 0; c < classes.length; c++) {
+            for (var i = 0; i < kinds.length; i++) {
+                t.setClass(classes[c])
+                var behind = t.make('Btn { text: "Behind" }')
+                var popup = t.make(kinds[i])
+                t.check(!behind.Accessible.ignored, "a control is there at first")
+                popup.popupAt ? popup.popupAt(100, 100) : popup.open()
+                t.pause()
+                t.check(behind.Accessible.ignored, classes[c] + ": it is not behind " + kinds[i].split(" ")[0])
+                var inside = findByName(popup.contentItem, "Inside")
+                t.check(inside === null || !inside.Accessible.ignored, classes[c] + ": what is in it is there")
+                popup.close()
+                t.pause()
+                t.check(!behind.Accessible.ignored, classes[c] + ": and the rest again when it is closed")
+                t.clear()
+            }
+        }
         t.setClass("desktop")
     }
 
@@ -443,17 +792,25 @@ QtObject {
         t.clear()
 
         var ex = t.make('ExportSheet { property var started: null; property int cancels: 0; onStartRequested: (o, ext) => started = o; onCancelRequested: cancels++;'
-            + ' canvasWidth: 1080; canvasHeight: 1920; canvasFps: 30; resolutions: [720, 1080, 2160];'
+            + ' canvasWidth: 1080; canvasHeight: 1920; canvasFps: 30; resolutions: [720, 1080, 2160]; ranges: [{label: "Whole timeline"}, {label: "Selected clip", clip: "A"}];'
             + ' presets: [{id: "mp4_h264", label: "MP4", extension: "mp4", kind: "video", lossy: true}, {id: "mp3", label: "MP3", extension: "mp3", kind: "audio"}] }')
         ex.open()
         t.pause()
-        // the button is reachable whatever the height: the sheet scrolls to it
-        var scroll = findByName(ex.contentItem, "Export").parent
-        while (scroll && scroll.contentY === undefined)
-            scroll = scroll.parent
-        scroll.contentY = scroll.contentHeight - scroll.height
+        var moreOptions = findByName(ex.contentItem, "More options")
+        t.check(moreOptions !== null, "the phone export form groups rarely changed fields")
+        var formScroll = moreOptions
+        while (formScroll && formScroll.contentY === undefined)
+            formScroll = formScroll.parent
+        formScroll.contentY = formScroll.contentHeight - formScroll.height
         t.settle()
-        t.tap(t.at(findByName(ex.contentItem, "Export")))
+        t.tap(t.at(moreOptions))
+        t.pause()
+        t.check(findByName(ex.contentItem, "Part to export") !== null, "the selected clip is in More options")
+        var exportButton = findByName(ex.contentItem, "Export")
+        var footerPosition = exportButton.mapToItem(ex.contentItem, 0, 0)
+        t.check(footerPosition.y + exportButton.height <= ex.contentItem.height - ex.safeBottom,
+                "the Export button stays visible above the safe area")
+        t.tap(t.at(exportButton))
         t.pause()
         t.same([ex.started.preset, ex.started.crf, ex.started.short_side], ["mp4_h264", 23, undefined], "Export reports the choices")
         ex.status = { state: "running", fraction: 0.4, output: "", error: "" }
@@ -468,6 +825,30 @@ QtObject {
         t.pause()
         t.check(!ex.opened, "Done closes the export sheet")
         t.clear()
+        t.setClass("desktop")
+    }
+    function phoneExportFooter() {
+        t.setClass("phone")
+        var sizes = [[390, 844], [360, 640], [844, 390]]
+        for (var i = 0; i < sizes.length; i++) {
+            t.width = sizes[i][0]
+            t.height = sizes[i][1]
+            LayoutClass.windowWidth = sizes[i][0]
+            var ex = t.make('ExportSheet { ranges: [{label: "Whole timeline"}, {label: "Selected clip", clip: "A"}];'
+                + ' presets: [{id: "mp4_h264", label: "MP4", extension: "mp4", kind: "video", lossy: true}] }')
+            ex.open()
+            t.pause()
+            var button = findByName(ex.contentItem, "Export")
+            t.check(button !== null && button.visible, "Export is present at " + sizes[i][0] + "x" + sizes[i][1])
+            var p = button.mapToItem(ex.contentItem, 0, 0)
+            t.check(p.y + button.height <= ex.contentItem.height - ex.safeBottom,
+                    "Export stays above the safe area at " + sizes[i][0] + "x" + sizes[i][1])
+            ex.close()
+            t.pause()
+            t.clear()
+        }
+        t.width = 420
+        t.height = 820
         t.setClass("desktop")
     }
 
@@ -809,6 +1190,12 @@ QtObject {
         t.click(t.at(findByAccessibleName(s.Overlay.overlay, "Rename")))
         t.settle()
         t.eq(s.log.length, 2, "the button renames as well as Enter does")
+        t.click(t.at(affordance))
+        t.pause()
+        t.key(Qt.Key_Escape)
+        t.pause()
+        t.check(names(s).indexOf("Project name") < 0, "one Esc closes the rename dialog")
+        t.eq(s.log.length, 2, "and renames nothing")
         t.clear()
     }
 
@@ -830,6 +1217,31 @@ QtObject {
         t.click(t.at(importBtn))
         t.same(s.log, ["import"], "the stage Import button triggers the import action")
         t.clear()
+    }
+
+    // Edits of a crashed session wait until they are recovered or discarded: the bar says so on every layout.
+    function waitingEdits() {
+        var classes = [["desktop", 1280, 800], ["tablet", 960, 700], ["phone", 390, 844]]
+        for (var i = 0; i < classes.length; i++) {
+            t.setClass(classes[i][0])
+            var s = shell(classes[i][1], classes[i][2])
+            t.check(findByName(s, "Recover the edits") === null, classes[i][0] + ": no bar without waiting edits")
+            s.recoverRequested.connect(function () { s.log.push("recover") })
+            s.recoveryDiscardRequested.connect(function () { s.log.push("discard") })
+            s.waitingEdits = 3
+            t.pause()
+            var recover = findByName(s, "Recover the edits"), discard = findByName(s, "Discard the edits")
+            t.check(recover !== null && discard !== null, classes[i][0] + ": the bar offers both")
+            t.click(t.at(recover))
+            t.click(t.at(discard))
+            t.same(s.log, ["recover", "discard"], classes[i][0] + ": and both reach the host")
+            t.check(s.timeline.height >= Theme.rulerHeight + Theme.trackHeight, classes[i][0] + ": the timeline stays in view")
+            s.waitingEdits = 0
+            t.settle()
+            t.check(findByName(s, "Recover the edits") === null, classes[i][0] + ": the bar goes when they are dealt with")
+            t.clear()
+        }
+        t.setClass("desktop")
     }
 
     function findWhere(root, pred) {

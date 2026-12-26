@@ -85,7 +85,7 @@ ColumnLayout {
         clip: true
         model: root.items
         readonly property int columns: Math.max(2, Math.floor(width / (Theme.rowTall * 2)))
-        cellWidth: Math.floor((width - bar.gutter) / columns)
+        cellWidth: Math.floor((width - (Theme.touch ? 0 : bar.gridGutter(root.items.length, columns, cellHeight, height))) / columns)
         cellHeight: Theme.rowTall * 2 + Theme.space4
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ThemedScrollBar { id: bar }

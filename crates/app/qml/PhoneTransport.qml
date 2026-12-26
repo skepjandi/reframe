@@ -47,6 +47,7 @@ Item {
         round: true
         filled: true
         size: Theme.controlHeight
+        enabled: root.duration > 0
         onActivated: root.playToggled(!root.playing)
     }
     Row {

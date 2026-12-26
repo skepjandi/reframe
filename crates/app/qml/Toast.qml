@@ -1,15 +1,15 @@
 import QtQuick
 
-// One toast: icon by kind ("info" | "success" | "error"), message and an optional action.
-// Properties: text, kind, actionText. Signals: action(), dismissed(). Shown by ToastHost.
+// One toast: icon by kind ("info" | "success" | "error"), message and up to two actions.
+// Properties: text, kind, actions (their words). Signals: action(index), dismissed(). Shown by ToastHost.
 Rectangle {
     id: root
     property string text: ""
     property string kind: "info"
-    property string actionText: ""
+    property var actions: []
     // the widest this toast may be: a phone's width minus margins
     property real maxWidth: 480
-    signal action
+    signal action(int index)
     signal dismissed
 
     implicitWidth: Math.min(maxWidth, row.implicitWidth + 2 * Theme.space3)
@@ -35,15 +35,22 @@ Rectangle {
             wrapMode: Text.WordWrap
             maximumLineCount: 3
             width: Math.min(implicitWidth, root.maxWidth - 2 * Theme.space3 - 2 * Theme.space2 - Theme.iconSize
-                            - Theme.controlHeight - (root.actionText !== "" ? Theme.hitMinTouch * 2 : 0))
+                            - Theme.controlHeight - buttons.width)
             anchors.verticalCenter: parent.verticalCenter
         }
-        Btn {
-            visible: root.actionText !== ""
-            text: root.actionText
-            variant: "ghost"
+        Row {
+            id: buttons
             anchors.verticalCenter: parent.verticalCenter
-            onActivated: root.action()
+            Repeater {
+                model: root.actions
+                Btn {
+                    required property int index
+                    required property string modelData
+                    text: modelData
+                    variant: "ghost"
+                    onActivated: root.action(index)
+                }
+            }
         }
         IconBtn {
             icon: "x"
