@@ -24,13 +24,15 @@ Popup {
             : (autoHeight ? Math.min(Math.round(Overlay.overlay.height * 0.9),
                                      header.height + _bodyHeight + safeBottom + Theme.space3)
                           : Math.round(Overlay.overlay.height * heightFraction))
-    y: Overlay.overlay ? Overlay.overlay.height - height : 0
+    y: Overlay.overlay ? Math.max(0, Overlay.overlay.height - LayoutClass.keyboardHeight - height) : 0
     modal: true
     focus: true
     padding: 0
     margins: 0
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     onClosed: dismissed()
+    onOpenedChanged: Covered.change(root, opened)
+    Component.onDestruction: Covered.change(root, false)
 
     enter: Transition {
         NumberAnimation { property: "y"; from: root.parent ? root.parent.height : 0

@@ -18,6 +18,7 @@ QtObject {
         format()
         timelineMath()
         geometry()
+        windowPlace()
         motion()
     }
 
@@ -280,6 +281,21 @@ QtObject {
         t.eq(G.ratio(0, 5), 1, "ratio from zero is neutral")
         t.eq(G.ratio(2, 3), 1.5, "ratio")
         t.eq(G.clamp(9, 0, 3), 3, "clamp")
+    }
+
+    function windowPlace() {
+        var W = WindowPlace, desk = { x: 0, y: 0, width: 2560, height: 1400 }, deck = { x: 0, y: 0, width: 1280, height: 760 }
+        t.same(W.first(desk), { width: 1440, height: 900, maximized: false }, "a first start on a large screen")
+        t.same(W.first(deck), { width: 1280, height: 720, maximized: true }, "on a small one the window fills it")
+        t.same(W.first({ x: 0, y: 0, width: 1440, height: 900 }), { width: 1440, height: 860, maximized: true }, "the title bar needs room too")
+        t.eq(W.restored("", [desk], 360, 480), null, "nothing is known at the first start")
+        t.eq(W.restored("{broken", [desk], 360, 480), null, "a broken entry is no place")
+        var place = JSON.stringify({ x: 2700, y: 100, width: 1200, height: 800, maximized: false })
+        var second = { x: 2560, y: 0, width: 1920, height: 1080 }
+        t.same(W.restored(place, [desk, second], 360, 480), { width: 1200, height: 800, maximized: false, x: 2700, y: 100 }, "a later start has the last place")
+        t.eq(W.restored(place, [desk], 360, 480), null, "unless its screen is gone")
+        var large = JSON.stringify({ x: 0, y: 0, width: 2000, height: 1300, maximized: true })
+        t.same(W.restored(large, [deck], 360, 480), { width: 1280, height: 720, maximized: true, x: 0, y: 0 }, "a smaller screen makes the window smaller")
     }
 
     function motion() {

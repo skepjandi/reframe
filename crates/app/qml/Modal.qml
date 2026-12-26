@@ -22,7 +22,7 @@ Popup {
     parent: Overlay.overlay
     anchors.centerIn: docked ? undefined : Overlay.overlay
     x: docked ? 0 : Math.round(((Overlay.overlay ? Overlay.overlay.width : 0) - width) / 2)
-    y: docked ? (Overlay.overlay ? Overlay.overlay.height - height : 0) : Math.round(((Overlay.overlay ? Overlay.overlay.height : 0) - height) / 2)
+    y: docked ? (Overlay.overlay ? Math.max(0, Overlay.overlay.height - LayoutClass.keyboardHeight - height) : 0) : Math.round(((Overlay.overlay ? Overlay.overlay.height : 0) - height) / 2)
     modal: true
     focus: true
     padding: 0
@@ -38,6 +38,8 @@ Popup {
         accepted()
     }
     onAboutToShow: _decided = false
+    onOpenedChanged: Covered.change(root, opened)
+    Component.onDestruction: Covered.change(root, false)
 
     readonly property Transition _fade: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.durationMed } }
     readonly property Transition _rise: Transition {

@@ -8,6 +8,37 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(ui): see what is saved, and where an export went
+
+**Area:** `feat(ui)`
+
+- A dot beside the project's name shows unsaved changes, the title of the window says so too, and saving answers with "Saved".
+- After an export a message with the file's name stays until it is closed, with *Show in folder* and *Open*. While it runs, the top bar says "Exporting" (#279).
+
+### fix(ui): typing on a phone, and what a screen reader finds
+
+**Area:** `fix(ui)`, `fix(mobile)`
+
+- With the keyboard open the panel moves above it and the picture stays in view; the window as a whole no longer moves up, which on iPhone put the buttons under the clock and lost taps on *Add* (#293).
+- On Android in landscape one types in the app and sees it, in place of an empty full-screen box (#295).
+- The editor behind the start page, and the controls behind an open dialog, sheet or menu, are no longer there for a screen reader (#294). Messages show on the start page too.
+
+### fix(ui): a click on the picture selects, and other faults of the player
+
+**Area:** `fix(ui)`, `fix(session)`
+
+- A click on the picture selects the topmost clip there and no longer starts playback; a double click opens a text, a sticker or a graphic, as it was meant to (#275). While the video plays a click pauses it.
+- Handles stay inside the player: the one for turning can be reached on a clip that fills the picture, and none lies over the buttons of a phone (#257).
+- The play button stays in the middle, whatever is selected (#265). The preview keeps the last picture until the next one is there, in place of a black flash (#276).
+- The colour and canvas panels open without errors in the log, and an HDR window on an HDR screen is recognised (#264). The hint in the script box of the prompter can be read (#266).
+
+### fix(ui): the window fits the screen, and waiting edits can be recovered later
+
+**Area:** `fix(ui)`, `fix(session)`
+
+- The first start on a small screen fills it, and later starts have the last size and place (#286).
+- After *Decide later* a bar over the timeline offers to recover or discard the edits of a crashed session. An edit that is refused because of them asks again (#287).
+
 ### fix(build): the iOS package builds with CMake 4.5
 
 **Area:** `fix(build)`

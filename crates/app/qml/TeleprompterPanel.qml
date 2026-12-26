@@ -23,6 +23,7 @@ ColumnLayout {
         wrapMode: TextEdit.Wrap
         selectByMouse: true
         color: Theme.text
+        placeholderTextColor: Theme.muted
         selectionColor: Theme.accent
         selectedTextColor: Theme.textOnAccent
         font.family: Theme.fontFamily

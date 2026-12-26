@@ -3,6 +3,8 @@
 // (android/package/src/surf/reframe/). Their `native` methods are registered explicitly, like the
 // picker's (media_picker_android.cpp).
 #include <QCoreApplication>
+#include <QGuiApplication>
+#include <QInputMethod>
 #include <QJniEnvironment>
 #include <QJniObject>
 #include <QString>
@@ -18,6 +20,7 @@ namespace {
 
 constexpr char Service[] = "surf/reframe/WorkService";
 constexpr char Device[] = "surf/reframe/Device";
+constexpr char Activity[] = "surf/reframe/ReframeActivity";
 
 void nativeStopped(JNIEnv *, jclass, jboolean bySystem)
 {
@@ -44,6 +47,12 @@ bool registerNatives()
         return env.registerNativeMethods(Service, methods, 1);
     }();
     return registered;
+}
+
+// Another text field may ask the keyboard anew, so this is said again each time.
+void typeInPlace()
+{
+    QJniObject::callStaticMethod<void>(Activity, "typeInPlace", "()V");
 }
 
 } // namespace
@@ -88,4 +97,6 @@ extern "C" void reframe_device_watch()
     QJniEnvironment env;
     if (env.registerNativeMethods(Device, methods, 2))
         QJniObject::callStaticMethod<void>(Device, "watch", "(Landroid/content/Context;)V", context.object());
+    QObject::connect(qGuiApp, &QGuiApplication::focusObjectChanged, qGuiApp, typeInPlace);
+    QObject::connect(QGuiApplication::inputMethod(), &QInputMethod::visibleChanged, qGuiApp, typeInPlace);
 }

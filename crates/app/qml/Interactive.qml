@@ -29,6 +29,7 @@ FocusScope {
     opacity: enabled ? 1 : Theme.disabledOpacity
     implicitHeight: Theme.controlHeight
     Accessible.role: Accessible.Button
+    Accessible.ignored: Covered.hides(root)
     Accessible.name: name
     Accessible.description: tip
     Accessible.focusable: true

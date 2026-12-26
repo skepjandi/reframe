@@ -7,13 +7,14 @@ import org.reframe.app
 
 ApplicationWindow {
     id: win
-    visible: true
-    width: 1440
-    height: 900
+    visible: false // shown in its place once that is known (`showInPlace`)
+    width: WindowPlace.preferred.width
+    height: WindowPlace.preferred.height
     minimumWidth: 360
-    minimumHeight: 480
+    minimumHeight: Theme.phone || scripted ? 480 : 560 // the picture and one track need that much
     color: Theme.ground
-    title: qsTr("%1 - reframe").arg(project.name)
+    // unsaved changes, as other programs of the system mark them
+    title: (!project.dirty ? qsTr("%1 - reframe") : Qt.platform.os === "osx" ? qsTr("%1 - reframe — Edited") : qsTr("*%1 - reframe")).arg(project.name)
 
     Editor {
         id: backend
@@ -127,6 +128,8 @@ ApplicationWindow {
         property string workspaces: "{}"
         // "" follows the system
         property string language: ""
+        // where the window was: {x, y, width, height, maximized}
+        property string place: ""
         Component.onCompleted: Language.choose(win.e2eArg("language") || language)
     }
     // From right to left where the language is read that way. Time, pictures and curves are not.
@@ -201,13 +204,21 @@ ApplicationWindow {
             return
         lastExportState = exportData.state
         if (exportData.state === "finished" && !exportSheet.opened)
-            shell.toasts.show(qsTr("Export finished"), "success")
+            tellExported(exportData.output || "")
         else if (exportData.state === "failed" && stillExport !== null)
             stillProblems.open()
         else if (exportData.state === "failed" && !exportSheet.opened)
             shell.toasts.show(qsTr("Export failed: %1").arg(Format.told(exportData.error) || qsTr("unknown error")), "error")
         else if (exportData.state === "cancelled" && !exportSheet.opened)
             shell.toasts.show(qsTr("Export cancelled"), "info")
+    }
+    // Where each finished export went, by the message that says so.
+    property var exportedFiles: ({})
+    function tellExported(path) {
+        var name = path.replace(/^.*[\\/]/, "")
+        var id = shell.toasts.show(name === "" ? qsTr("Export finished") : qsTr("Exported “%1”").arg(name), "success",
+                                   name === "" || Theme.touch ? [] : [qsTr("Show in folder"), qsTr("Open")], true)
+        exportedFiles[id] = path
     }
     // Pictures of the project that are not in the video. The player shows the open one in its place.
     readonly property var openStill: project.open_still || null
@@ -242,7 +253,7 @@ ApplicationWindow {
             return
         lastUpdatePhase = updateData.phase
         if (updateData.phase === "available" && !updateDialog.opened)
-            updateToast = shell.toasts.show(qsTr("reframe %1 is available").arg(updateData.latest), "info", qsTr("View"))
+            updateToast = shell.toasts.show(qsTr("reframe %1 is available").arg(updateData.latest), "info", [qsTr("View")])
     }
     // smart tools: the outcome of the one that just ended
     property string lastSmartState: "idle"
@@ -372,7 +383,17 @@ ApplicationWindow {
     readonly property string libraryFolder: e2eArg("library") !== "" ? e2eArg("library")
             : Qt.platform.os === "ios" ? StandardPaths.writableLocation(StandardPaths.DocumentsLocation) + "/Projects"
             : Qt.platform.os === "android" ? StandardPaths.writableLocation(StandardPaths.AppDataLocation) + "/Projects" : ""
-    function save() { project.folder ? act("save_project", {}) : saveAs() }
+    property int savedToast: 0
+    function tellSaved() {
+        shell.toasts.dismiss(savedToast)
+        savedToast = shell.toasts.show(qsTr("Saved"), "success")
+    }
+    function save() {
+        if (!project.folder)
+            saveAs()
+        else if (act("save_project", {}).ok)
+            tellSaved()
+    }
     function saveAs() {
         if (libraryFolder === "")
             saveProjectDialog.open()
@@ -437,7 +458,7 @@ ApplicationWindow {
     readonly property var hdrView: ({ window: hdrWindowWanted && hdrProject, marks: markingHighlights && hdrProject })
     onHdrViewChanged: act("set_hdr_view", hdrView)
     Loader {
-        id: hdrWindow
+        id: hdrLoader
         // it is made anew on another screen
         function renew() { active = false; active = Qt.binding(() => win.hdrView.window) }
         active: win.hdrView.window
@@ -445,7 +466,7 @@ ApplicationWindow {
             visible: true
             generation: win.previewGeneration
             aspect: win.project.width / win.project.height
-            onScreenMoved: Qt.callLater(hdrWindow.renew)
+            onScreenMoved: Qt.callLater(hdrLoader.renew)
             onDismissed: win.hdrWindowWanted = false
         }
     }
@@ -465,8 +486,20 @@ ApplicationWindow {
     }
     property string mediaSelection: ""
 
+    function recoverEdits() {
+        var result = act("recover_project", {})
+        if (result.ok)
+            shell.toasts.show(result.data.applied === 1 ? qsTr("Recovered 1 edit") : qsTr("Recovered %n edits", "", result.data.applied), "success")
+    }
+    function discardRecovery() {
+        if (act("discard_recovery", {}).ok)
+            shell.toasts.show(qsTr("Discarded the unsaved edits"), "info")
+    }
+
     function act(action, args) {
         var result = JSON.parse(backend.invoke(action, JSON.stringify(args || ({}))))
+        if (!result.ok && result.data && result.data.recovery)
+            recoveryDialog.open()
         if (!result.ok && result.data && result.data.offer) {
             modelOffer.wanted = { action: action, args: args || ({}), folder: project.folder || "", models: result.data.offer.models }
             modelOffer.offer = result.data.offer
@@ -693,6 +726,12 @@ ApplicationWindow {
         }
     }
     function openProject(path) {
+        if (path === project.folder) {
+            page = "editor"
+            if (project.recovery_pending > 0)
+                recoveryDialog.open()
+            return
+        }
         guardedReplace(function (discard) {
             win.openEditorWith(act("open_project", { folder: path, discard: discard }))
         })
@@ -704,8 +743,36 @@ ApplicationWindow {
     }
     // Closing the window asks about unsaved work and a running export.
     property bool closeConfirmed: false
+    readonly property bool scripted: Qt.application.arguments.some(function (a) { return a.startsWith("--selftest") })
+    // The window as it was, on a screen that is there, or as large as fits.
+    function showInPlace() {
+        if (scripted || Theme.touch) {
+            show()
+            return
+        }
+        var screens = Qt.application.screens.map(function (s) {
+            return { x: s.virtualX, y: s.virtualY, width: Math.min(s.width, s.desktopAvailableWidth), height: Math.min(s.height, s.desktopAvailableHeight) }
+        })
+        var place = WindowPlace.restored(layoutSettings.place, screens, minimumWidth, minimumHeight) || WindowPlace.first(screens[0])
+        width = place.width
+        height = place.height
+        if (place.x !== undefined) {
+            x = place.x
+            y = place.y
+        }
+        place.maximized ? showMaximized() : show()
+    }
+    function rememberPlace() {
+        if (scripted || Theme.touch || visibility === Window.FullScreen || visibility === Window.Minimized)
+            return
+        var last = WindowPlace.parse(layoutSettings.place) || WindowPlace.preferred
+        layoutSettings.place = JSON.stringify(visibility === Window.Maximized
+                ? { x: last.x, y: last.y, width: last.width, height: last.height, maximized: true }
+                : { x: x, y: y, width: width, height: height, maximized: false })
+    }
     onClosing: close => {
-        if (closeConfirmed || Qt.application.arguments.some(function (a) { return a.startsWith("--selftest") }))
+        rememberPlace()
+        if (closeConfirmed || scripted)
             return
         if (exportData.state === "running" && !leaveExportDialog.confirmed) {
             close.accepted = false
@@ -720,14 +787,12 @@ ApplicationWindow {
             })
         }
     }
-    property int recoverableOps: 0
     // A crashed session leaves its edits in the journal; editing waits until they are recovered or discarded.
     function openEditorWith(result) {
         if (!result || !result.ok)
             return
         page = "editor"
-        recoverableOps = result.data && result.data.recoverable_ops ? result.data.recoverable_ops : 0
-        if (recoverableOps > 0)
+        if (project.recovery_pending > 0)
             recoveryDialog.open()
         var unavailable = result.data && result.data.unavailable ? result.data.unavailable : []
         var fonts = unavailable.filter(function (part) { return part.what === "font" })
@@ -879,6 +944,53 @@ ApplicationWindow {
     }
     // Draws two shapes on the picture, groups, lines up and animates them by hand, and undoes it.
     // Anything but true when something went wrong.
+    function e2ePicture() {
+        // every tool opens without a word in the log
+        var tool = shell.tool, workspaceTools = Object.keys(shell.toolSlots)
+        for (var i = 0; i < workspaceTools.length; i++) {
+            shell.tool = workspaceTools[i]
+            e2eDriver.wait(100)
+        }
+        shell.tool = tool
+        e2eDriver.settle()
+
+        // the last picture stays until the next one is there
+        var stage = shell.player.stageRect, near = shell.player.mapToItem(null, stage.x + stage.width * 0.1, stage.y + stage.height * 0.1)
+        e2eAction("clear_selection", {})
+        e2eDriver.wait(300)
+        if (e2eDriver.pixel(near.x, near.y) % 0x1000000 === 0)
+            return e2eFail("the picture is not shown")
+        for (var step = 0; step < 40; step++) {
+            var shown = backend.previewUrl
+            e2eAction("step_frames", { frames: step < 20 ? 1 : -1 })
+            for (var wait = 0; wait < 100 && backend.previewUrl === shown; wait++)
+                e2eDriver.wait(1)
+            if (e2eDriver.pixel(near.x, near.y) % 0x1000000 === 0)
+                return e2eFail("the player is black between two pictures")
+        }
+
+        // one click on the picture selects what is there, a double click opens it
+        var text = allClips().filter(function (clip) { return clip.kind === "text" })[0]
+        e2eAction("seek", { time: String(text.start + 2 * TimelineMath.frame(project.fps_num, project.fps_den)) })
+        e2eDriver.wait(300)
+        var middle = shell.player.mapToItem(null, stage.x + stage.width / 2, stage.y + stage.height / 2)
+        var click = function () {
+            e2eDriver.mouse(2, middle.x, middle.y, 0, 0)
+            e2eDriver.mouse(0, middle.x, middle.y, 1, 0)
+            e2eDriver.mouse(1, middle.x, middle.y, 1, 0)
+            e2eDriver.settle()
+        }
+        click()
+        if (backend.playing || String(inspectorData.clip) !== String(text.id))
+            return e2eFail("a click on the text did not select it")
+        e2eDriver.mouse(3, middle.x, middle.y, 1, 0)
+        e2eDriver.settle()
+        if (graphic === null)
+            return e2eFail("a double click did not open the text")
+        e2eAction("close_graphic", {})
+        e2eAction("undo", {})
+        return true
+    }
     function e2eGraphics() {
         var stage = graphicStage
         if (!stage)
@@ -1185,6 +1297,8 @@ ApplicationWindow {
                 return e2eFail("redo did not restore the second caption lane")
             e2eKey(Qt.Key_Z, Qt.ControlModifier, "z")
             e2eKey(Qt.Key_Z, Qt.ControlModifier | Qt.ShiftModifier, "z")
+            if (e2ePicture() !== true)
+                return
             if (e2eGraphics() !== true)
                 return
             if (e2eStills() !== true)
@@ -1200,6 +1314,14 @@ ApplicationWindow {
             if (!(teleprompterLive.position_lines > 0))
                 return e2eFail("the teleprompter did not scroll by itself")
             e2eReplaceGuard()
+            page = "home"
+            e2eDriver.wait(300)
+            if (shell.visible)
+                return e2eFail("the editor is still there behind the start page")
+            page = "editor"
+            e2eDriver.wait(300)
+            if (!shell.visible || home.visible)
+                return e2eFail("the editor did not come back from the start page")
             e2eAction("save_project", {})
             e2eTimer.stop()
             var log = e2eDriver.log()
@@ -1220,6 +1342,7 @@ ApplicationWindow {
         onTriggered: win.advanceE2e()
     }
     Component.onCompleted: {
+        showInPlace()
         // the scripted session gets its own config directory, so rebinding keys in the test
         // never touches the real user settings
         LayoutStore.fromJson(layoutSettings.panes)
@@ -1253,9 +1376,11 @@ ApplicationWindow {
     }
     Connections {
         target: shell.toasts
-        function onActionTriggered(id) {
+        function onActionTriggered(id, index) {
             if (id === win.updateToast)
                 updateDialog.open()
+            else if (win.exportedFiles[id])
+                Qt.openUrlExternally(win.fileUrl(index === 0 ? win.exportedFiles[id].replace(/[\\/][^\\/]*$/, "") : win.exportedFiles[id]))
         }
     }
     Connections {
@@ -1280,7 +1405,11 @@ ApplicationWindow {
     EditorShell {
         id: shell
         anchors.fill: parent
+        // behind the start page it would still be there for a screen reader
+        visible: !(home.visible && home.opacity === 1)
+        toastParent: home.visible ? home : shell
         projectName: project.name
+        unsaved: project.dirty
         canvasSummary: qsTr("%1 × %2 · %3 fps").arg(project.width).arg(project.height).arg(Math.round(project.fps))
         aspect: win.shownCanvas.width / win.shownCanvas.height
         fpsNum: project.fps_num
@@ -1298,8 +1427,11 @@ ApplicationWindow {
         exportStatus: exportData
         onExportCancelRequested: act("cancel_export", {})
         updatesSupported: updateData.supported
+        waitingEdits: project.recovery_pending
+        onRecoverRequested: win.recoverEdits()
+        onRecoveryDiscardRequested: discardRecoveryDialog.open()
         stageEmpty: project.clip_count === 0 && win.openStill === null
-        hasMedia: assetData.assets.length > 0
+        hasMedia: assetData.assets.some(function (a) { return ["video", "image", "audio"].indexOf(a.kind) >= 0 })
         keySequences: shortcutData.bindings
         shortcutGroups: shortcutData.groups
         shortcutConflictWarning: win.shortcutConflictWarning
@@ -1327,7 +1459,7 @@ ApplicationWindow {
         }
         onLanguageRequested: languageDialog.open()
         detailsSlot: inspectorPanel
-        stageTaken: win.graphic !== null
+        stageTaken: win.graphic !== null || win.cropping
         barsSlot: win.graphic !== null && win.openStill === null ? motionBars : null // a still does not move
         stageSlot: Component {
             Item {
@@ -1344,12 +1476,29 @@ ApplicationWindow {
                 // a new mask is as large as the picture, so only one of the two has handles at a time
                 readonly property bool masking: handles && shell.tool === "mask" && (!Theme.phone || shell.toolPanel.opened)
                                                 && !!geometry && !!geometry.mask && !!inspectorData.mask && !win.cropping
+                Connections {
+                    target: shell.player
+                    // a handle is not the picture under it
+                    function taken(x, y) {
+                        return stageContent.masking || (transformOverlay.visible && transformOverlay.onHandle(x * stageContent.width, y * stageContent.height))
+                    }
+                    function onPictureTapped(x, y) {
+                        if (!taken(x, y))
+                            act("select_under", { x: x * stageContent.canvas.width, y: y * stageContent.canvas.height })
+                    }
+                    function onPictureOpened(x, y) {
+                        if (!taken(x, y) && win.canOpenGraphic)
+                            win.openGraphic()
+                    }
+                }
                 Image {
+                    objectName: "preview"
                     anchors.fill: parent
                     source: backend.previewUrl
                     fillMode: Image.PreserveAspectFit
                     cache: false
                     asynchronous: true
+                    retainWhileLoading: true // without it there is no picture until the next one is there
                 }
                 Repeater { // what an app covers of a still
                     model: stillBar.covered && win.openStill ? win.openStill.covered : []
@@ -1384,79 +1533,94 @@ ApplicationWindow {
                     x: Theme.space2
                     y: Theme.space2
                 }
-                GraphicOverlay {
-                    id: graphicOverlay
-                    visible: (win.graphic !== null || win.drawTool !== "select") && !win.pinning && !shell.fullscreen && !backend.playing && !win.pickingColor
-                    anchors.fill: parent
-                    graphic: win.graphic
-                    run: (action, args) => act(action, args)
-                    canvasScale: stageContent.canvasScale
-                    originX: stageContent.canvasOriginX
-                    originY: stageContent.canvasOriginY
-                    tool: win.drawTool
-                    picture: win.drawPicture
-                    menu: win.arrangeMenu
-                    showPivot: win.showPivot
-                    onToolDone: win.drawTool = "select"
-                    onMenuPicked: entry => act("arrange_nodes", { how: entry.how })
-                    Component.onCompleted: win.graphicStage = graphicOverlay
-                }
-                TransformOverlay {
-                    visible: stageContent.handles && !stageContent.masking && !!geometry && !!geometry.clip && !graphicOverlay.visible
-                             && inspectorData.kind !== "audio"
-                    mode: win.cropping ? "crop" : "transform"
-                    reference: stageContent
-                    x: geometry && geometry.clip ? canvasOriginX + geometry.clip.x * canvasScale - width / 2 : 0
-                    y: geometry && geometry.clip ? canvasOriginY + geometry.clip.y * canvasScale - height / 2 : 0
-                    width: geometry && geometry.clip ? geometry.clip.width * canvasScale : 0
-                    height: geometry && geometry.clip ? geometry.clip.height * canvasScale : 0
-                    rotation: geometry && geometry.clip ? geometry.clip.rotation : 0
-                    onOpened: if (win.canOpenGraphic) win.openGraphic()
-                    onGestureStarted: act("begin_gesture", {})
-                    onGestureEnded: act("end_gesture", {})
-                    onTranslated: (dx, dy) => {
-                        act("set_property", {path: "transform.position_x", value: Number(inspectorValue("transform.position_x", 0)) + dx / canvasScale})
-                        act("set_property", {path: "transform.position_y", value: Number(inspectorValue("transform.position_y", 0)) + dy / canvasScale})
+                // What lies on the picture may reach into the black around it, and no further.
+                Item {
+                    x: shell.player.stageBounds.x - shell.player.stageRect.x
+                    y: shell.player.stageBounds.y - shell.player.stageRect.y
+                    width: shell.player.stageBounds.width
+                    height: shell.player.stageBounds.height
+                    clip: true
+                    Item {
+                        x: -parent.x
+                        y: -parent.y
+                        width: stageContent.width
+                        height: stageContent.height
+                        GraphicOverlay {
+                            id: graphicOverlay
+                            visible: (win.graphic !== null || win.drawTool !== "select") && !win.pinning && !shell.fullscreen && !backend.playing && !win.pickingColor
+                            anchors.fill: parent
+                            graphic: win.graphic
+                            run: (action, args) => act(action, args)
+                            canvasScale: stageContent.canvasScale
+                            originX: stageContent.canvasOriginX
+                            originY: stageContent.canvasOriginY
+                            tool: win.drawTool
+                            picture: win.drawPicture
+                            menu: win.arrangeMenu
+                            showPivot: win.showPivot
+                            onToolDone: win.drawTool = "select"
+                            onMenuPicked: entry => act("arrange_nodes", { how: entry.how })
+                            Component.onCompleted: win.graphicStage = graphicOverlay
+                        }
+                        TransformOverlay {
+                            visible: stageContent.handles && !stageContent.masking && !!geometry && !!geometry.clip && !graphicOverlay.visible
+                                     && inspectorData.kind !== "audio"
+                            id: transformOverlay
+                            mode: win.cropping ? "crop" : "transform"
+                            bounds: Qt.rect(parent.parent.x, parent.parent.y, parent.parent.width, parent.parent.height)
+                            reference: stageContent
+                            x: geometry && geometry.clip ? canvasOriginX + geometry.clip.x * canvasScale - width / 2 : 0
+                            y: geometry && geometry.clip ? canvasOriginY + geometry.clip.y * canvasScale - height / 2 : 0
+                            width: geometry && geometry.clip ? geometry.clip.width * canvasScale : 0
+                            height: geometry && geometry.clip ? geometry.clip.height * canvasScale : 0
+                            rotation: geometry && geometry.clip ? geometry.clip.rotation : 0
+                            onGestureStarted: act("begin_gesture", {})
+                            onGestureEnded: act("end_gesture", {})
+                            onTranslated: (dx, dy) => {
+                                act("set_property", {path: "transform.position_x", value: Number(inspectorValue("transform.position_x", 0)) + dx / canvasScale})
+                                act("set_property", {path: "transform.position_y", value: Number(inspectorValue("transform.position_y", 0)) + dy / canvasScale})
+                            }
+                            onScaled: (sx, sy) => {
+                                act("set_property", {path: "transform.scale_x", value: Number(inspectorValue("transform.scale_x", 1)) * sx})
+                                act("set_property", {path: "transform.scale_y", value: Number(inspectorValue("transform.scale_y", 1)) * sy})
+                            }
+                            onRotated: degrees => act("set_property", {path: "transform.rotation", value: Number(inspectorValue("transform.rotation", 0)) + degrees})
+                            onCropped: (side, amount) => {
+                                var path = "crop." + side
+                                var sourceSize = side === "left" || side === "right" ? geometry.source_width : geometry.source_height
+                                act("set_property", {path: path, value: Number(inspectorValue(path, 0)) + amount / (sourceSize * canvasScale)})
+                            }
+                        }
+                        MaskOverlay {
+                            visible: stageContent.masking
+                            reference: stageContent
+                            shape: inspectorData.mask && inspectorData.mask.shape === "rectangle" ? "rect" :
+                                   (inspectorData.mask ? inspectorData.mask.shape : "rect")
+                            inverted: inspectorData.mask ? inspectorData.mask.invert : false
+                            feather: Number(inspectorValue("mask.feather", 0))
+                            roundness: inspectorData.mask ? inspectorData.mask.roundness : 0
+                            starPoints: inspectorData.mask ? inspectorData.mask.points : 5
+                            starInner: inspectorData.mask ? inspectorData.mask.inner_ratio : 0.5
+                            x: geometry && geometry.mask ? canvasOriginX + geometry.mask.x * canvasScale - width / 2 : 0
+                            y: geometry && geometry.mask ? canvasOriginY + geometry.mask.y * canvasScale - height / 2 : 0
+                            width: geometry && geometry.mask ? geometry.mask.width * canvasScale : 0
+                            height: geometry && geometry.mask ? geometry.mask.height * canvasScale : 0
+                            rotation: geometry && geometry.mask ? geometry.mask.rotation : 0
+                            onGestureStarted: act("begin_gesture", {})
+                            onGestureEnded: act("end_gesture", {})
+                            onTranslated: (dx, dy) => {
+                                act("set_property", {path: "mask.center_x", value: Number(inspectorValue("mask.center_x", 0.5)) + dx / (geometry.source_width * canvasScale)})
+                                act("set_property", {path: "mask.center_y", value: Number(inspectorValue("mask.center_y", 0.5)) + dy / (geometry.source_height * canvasScale)})
+                            }
+                            onResized: (dw, dh) => {
+                                act("set_property", {path: "mask.width", value: Number(inspectorValue("mask.width", 1)) + dw / (geometry.source_width * canvasScale)})
+                                act("set_property", {path: "mask.height", value: Number(inspectorValue("mask.height", 1)) + dh / (geometry.source_height * canvasScale)})
+                            }
+                            onRotated: degrees => act("set_property", {path: "mask.rotation", value: Number(inspectorValue("mask.rotation", 0)) + degrees})
+                            onFeatherAdjusted: delta => act("set_property", {path: "mask.feather", value: Number(inspectorValue("mask.feather", 0)) + delta * 100 / (Math.min(geometry.source_width, geometry.source_height) * canvasScale)})
+                            onRoundnessAdjusted: delta => act("set_property", {path: "mask.roundness", value: Number(inspectorValue("mask.roundness", 0)) + delta})
+                        }
                     }
-                    onScaled: (sx, sy) => {
-                        act("set_property", {path: "transform.scale_x", value: Number(inspectorValue("transform.scale_x", 1)) * sx})
-                        act("set_property", {path: "transform.scale_y", value: Number(inspectorValue("transform.scale_y", 1)) * sy})
-                    }
-                    onRotated: degrees => act("set_property", {path: "transform.rotation", value: Number(inspectorValue("transform.rotation", 0)) + degrees})
-                    onCropped: (side, amount) => {
-                        var path = "crop." + side
-                        var sourceSize = side === "left" || side === "right" ? geometry.source_width : geometry.source_height
-                        act("set_property", {path: path, value: Number(inspectorValue(path, 0)) + amount / (sourceSize * canvasScale)})
-                    }
-                }
-                MaskOverlay {
-                    visible: stageContent.masking
-                    reference: stageContent
-                    shape: inspectorData.mask && inspectorData.mask.shape === "rectangle" ? "rect" :
-                           (inspectorData.mask ? inspectorData.mask.shape : "rect")
-                    inverted: inspectorData.mask ? inspectorData.mask.invert : false
-                    feather: Number(inspectorValue("mask.feather", 0))
-                    roundness: inspectorData.mask ? inspectorData.mask.roundness : 0
-                    starPoints: inspectorData.mask ? inspectorData.mask.points : 5
-                    starInner: inspectorData.mask ? inspectorData.mask.inner_ratio : 0.5
-                    x: geometry && geometry.mask ? canvasOriginX + geometry.mask.x * canvasScale - width / 2 : 0
-                    y: geometry && geometry.mask ? canvasOriginY + geometry.mask.y * canvasScale - height / 2 : 0
-                    width: geometry && geometry.mask ? geometry.mask.width * canvasScale : 0
-                    height: geometry && geometry.mask ? geometry.mask.height * canvasScale : 0
-                    rotation: geometry && geometry.mask ? geometry.mask.rotation : 0
-                    onGestureStarted: act("begin_gesture", {})
-                    onGestureEnded: act("end_gesture", {})
-                    onTranslated: (dx, dy) => {
-                        act("set_property", {path: "mask.center_x", value: Number(inspectorValue("mask.center_x", 0.5)) + dx / (geometry.source_width * canvasScale)})
-                        act("set_property", {path: "mask.center_y", value: Number(inspectorValue("mask.center_y", 0.5)) + dy / (geometry.source_height * canvasScale)})
-                    }
-                    onResized: (dw, dh) => {
-                        act("set_property", {path: "mask.width", value: Number(inspectorValue("mask.width", 1)) + dw / (geometry.source_width * canvasScale)})
-                        act("set_property", {path: "mask.height", value: Number(inspectorValue("mask.height", 1)) + dh / (geometry.source_height * canvasScale)})
-                    }
-                    onRotated: degrees => act("set_property", {path: "mask.rotation", value: Number(inspectorValue("mask.rotation", 0)) + degrees})
-                    onFeatherAdjusted: delta => act("set_property", {path: "mask.feather", value: Number(inspectorValue("mask.feather", 0)) + delta * 100 / (Math.min(geometry.source_width, geometry.source_height) * canvasScale)})
-                    onRoundnessAdjusted: delta => act("set_property", {path: "mask.roundness", value: Number(inspectorValue("mask.roundness", 0)) + delta})
                 }
             }
         }
@@ -1485,7 +1649,10 @@ ApplicationWindow {
             volume: inspectorPanel,
             smart: smartPanel
         })
-        onPlayToggled: playing => act(playing ? "play" : "pause", {})
+        onPlayToggled: playing => {
+            if (!playing || timelineData.duration > 0)
+                act(playing ? "play" : "pause", {})
+        }
         onStepFramesRequested: frames => act("step_frames", { frames: frames })
         onSeekRequested: ticks => act("seek", { time: String(ticks) })
         onUndoRequested: act("undo", {})
@@ -1561,6 +1728,14 @@ ApplicationWindow {
             else act(action, {})
         }
         onImportRequested: win.requestImport()
+        onAddMediaRequested: {
+            var media = assetData.assets.filter(function (a) { return ["video", "image", "audio"].indexOf(a.kind) >= 0 })
+            var chosen = media.filter(function (a) { return String(a.id) === win.mediaSelection })
+            if (media.length > 0)
+                act("add_to_timeline", { asset: String((chosen[0] || media[0]).id) })
+            else
+                win.requestImport()
+        }
         onRenameRequested: name => act("rename_project", { name: name })
         onNewRequested: Theme.phone ? newProjectSheet.open()
                 : win.newProject(1080, 1920)
@@ -2116,7 +2291,7 @@ ApplicationWindow {
             onColorPicked: color => act("set_color", { color: color })
             canShowHdr: ["osx", "ios", "windows"].indexOf(Qt.platform.os) >= 0
             hdrWindow: win.hdrWindowWanted
-            hdrOnScreen: hdrWindow.item !== null && hdrWindow.item.showsHdr
+            hdrOnScreen: hdrLoader.item !== null && hdrLoader.item.showsHdr
             onHdrWindowToggled: on => win.hdrWindowWanted = on
             marking: win.markingHighlights
             onMarkingToggled: on => win.markingHighlights = on
@@ -2543,6 +2718,8 @@ ApplicationWindow {
             var saved = act("save_project_as", { folder: selectedFolder.toString() })
             var next = win.afterSave
             win.afterSave = null
+            if (saved.ok)
+                win.tellSaved()
             if (saved.ok && next)
                 next()
             else if (!saved.ok)
@@ -2833,15 +3010,25 @@ ApplicationWindow {
         }
     }
     Modal {
+        id: discardRecoveryDialog
+        title: qsTr("Discard the edits?")
+        acceptText: qsTr("Discard")
+        destructive: true
+        onAccepted: win.discardRecovery()
+        Txt {
+            x: Theme.space4
+            width: parent.width - 2 * Theme.space4
+            text: qsTr("The project stays as it was last saved. This cannot be undone.")
+            wrapMode: Text.WordWrap
+            elide: Text.ElideNone
+        }
+    }
+    Modal {
         id: recoveryDialog
         title: qsTr("Recover unsaved edits?")
         acceptText: qsTr("Recover")
         rejectText: qsTr("Decide later")
-        onAccepted: {
-            var result = win.act("recover_project", {})
-            if (result.ok)
-                shell.toasts.show(result.data.applied === 1 ? qsTr("Recovered 1 edit") : qsTr("Recovered %n edits", "", result.data.applied), "success")
-        }
+        onAccepted: win.recoverEdits()
         Column {
             anchors.left: parent.left
             anchors.right: parent.right
@@ -2849,23 +3036,19 @@ ApplicationWindow {
             spacing: Theme.space3
             Txt {
                 width: parent.width
-                text: (win.recoverableOps === 1
+                text: (project.recovery_pending === 1
                        ? qsTr("\u201C%1\u201D has 1 edit from a session that closed unexpectedly. Recover it, or discard it to continue from the last save.")
-                       : qsTr("\u201C%1\u201D has %n edits from a session that closed unexpectedly. Recover them, or discard them to continue from the last save.", "", win.recoverableOps))
+                       : qsTr("\u201C%1\u201D has %n edits from a session that closed unexpectedly. Recover them, or discard them to continue from the last save.", "", project.recovery_pending))
                       .arg(project.name)
                 wrapMode: Text.WordWrap
                 elide: Text.ElideNone
             }
             Btn {
-                width: parent.width
                 text: qsTr("Discard the edits")
-                icon: "trash"
-                variant: "destructive"
+                variant: "ghost"
                 onActivated: {
                     recoveryDialog.close()
-                    var result = win.act("discard_recovery", {})
-                    if (result.ok)
-                        shell.toasts.show(qsTr("Discarded the unsaved edits"), "info")
+                    win.discardRecovery()
                 }
             }
         }
