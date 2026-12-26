@@ -38,8 +38,18 @@ ApplicationWindow {
         check(Math.abs(actual - expected) <= tolerance,
               message + ": got " + actual + ", want " + expected + " +/- " + tolerance)
     }
+    // The order of keys differs between versions of Qt.
+    function sorted(value) {
+        if (Array.isArray(value))
+            return value.map(sorted)
+        if (value === null || typeof value !== "object")
+            return value
+        var out = {}
+        Object.keys(value).sort().forEach(function (key) { out[key] = sorted(value[key]) })
+        return out
+    }
     function same(actual, expected, message) {
-        eq(JSON.stringify(actual), JSON.stringify(expected), message)
+        eq(JSON.stringify(sorted(actual)), JSON.stringify(sorted(expected)), message)
     }
 
     // ---- helpers ----------------------------------------------------------------------------------

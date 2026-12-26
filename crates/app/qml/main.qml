@@ -1309,7 +1309,9 @@ ApplicationWindow {
             return e2eFail("a design has a timeline nobody asked for")
         var look = shell.player.look, before = JSON.stringify([project.revision, project.stills])
         look.zoomTo(64)
-        e2eDriver.wait(500)
+        // A slow computer takes longer to draw the part.
+        for (var waited = 0; waited < 25 && backend.previewUrl.indexOf("?part=") < 0; waited++)
+            e2eDriver.wait(200)
         if (backend.previewUrl.indexOf("?part=") < 0 || JSON.stringify([project.revision, project.stills]) !== before)
             return e2eFail("looking closer did not show a part, or changed the project")
         // a rectangle of 2 by 2 pixels, drawn at 6400%
