@@ -14,6 +14,12 @@ All notable changes to reframe are documented here.
 
 - *Check the edit* judged whole shots: it missed a shot that stops late, and blamed parts that move. It now goes by the stretch that is frozen, black, dark or blurred. Footage is looked at once more for that (#270).
 - A clip that is longer than its file shows the last picture until its end. The check reports that with the time where the file is over, and an agent is told right after the edit.
+### fix(build): the Android build targets API 36 and runs on 16 KB memory pages
+
+**Area:** `fix(build)`
+
+- Google Play takes new apps and updates only when they target API 36, and asks for libraries that load on devices with 16 KB memory pages. Eight of ours did not: the app itself and FFmpeg. They are linked for 16 KB now, and the build script fails when a library is not (#292).
+- The Back gesture keeps working as before: the app asks Android to go on sending the Back key.
 
 ### fix(build): captions from speech no longer crash on processors without AVX-512
 
