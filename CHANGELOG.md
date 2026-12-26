@@ -14,6 +14,13 @@ All notable changes to reframe are documented here.
 
 - *Check the edit* judged whole shots: it missed a shot that stops late, and blamed parts that move. It now goes by the stretch that is frozen, black, dark or blurred. Footage is looked at once more for that (#270).
 - A clip that is longer than its file shows the last picture until its end. The check reports that with the time where the file is over, and an agent is told right after the edit.
+### fix(build): captions from speech no longer crash on processors without AVX-512
+
+**Area:** `fix(build)`, `fix(neural)`
+
+- whisper.cpp was compiled for the processor of the build machine, so 1.1.3 for Windows and Linux ended as soon as speech was turned into captions on most ordinary computers. It is now compiled for a fixed baseline: AVX2 on x86_64, the M1 on a Mac (#290).
+- An x86_64 processor without AVX2 (before 2013 from Intel, 2015 from AMD) gets a message in place of a crash.
+- The packaging scripts look through the compiled code and stop at an instruction outside the baseline.
 
 ### fix(build): the iOS package builds with CMake 4.5
 
