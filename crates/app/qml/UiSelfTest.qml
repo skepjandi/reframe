@@ -49,7 +49,9 @@ ApplicationWindow {
         return out
     }
     function same(actual, expected, message) {
-        eq(JSON.stringify(sorted(actual)), JSON.stringify(sorted(expected)), message)
+        // Lists that come from C++ are plain ones only after this.
+        var plain = function (value) { return value === undefined ? value : JSON.stringify(sorted(JSON.parse(JSON.stringify(value)))) }
+        eq(plain(actual), plain(expected), message)
     }
 
     // ---- helpers ----------------------------------------------------------------------------------
