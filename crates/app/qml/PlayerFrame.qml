@@ -41,6 +41,29 @@ FocusScope {
     property var keySequences: ({ play: ["Space"], prev_frame: ["Left"], next_frame: ["Right"],
                                  start: ["Home"], end: ["End"] })
     readonly property rect stageRect: Qt.rect(stageArea.x + canvas.x, stageArea.y + canvas.y, canvas.width, canvas.height)
+    // A still picture is a canvas to move around in, not something to play: `look` says how. Wheel or two
+    // fingers move it, with Ctrl or a pinch it is zoomed, and Space or the middle button drag it. In
+    // place of the transport is what the host gives as `canvasBar`.
+    property bool still: false
+    property size pictureSize: Qt.size(0, 0)
+    property Component canvasBar: null
+    readonly property alias look: canvasLook
+    property bool grabbing: false
+    signal canvasKey(string id)
+    onStillChanged: grabbing = false
+    onActiveFocusChanged: if (!activeFocus) grabbing = false
+    Keys.onReleased: event => {
+        if (event.key === Qt.Key_Space && !event.isAutoRepeat && grabbing) {
+            grabbing = false
+            event.accepted = true
+        }
+    }
+    CanvasLook {
+        id: canvasLook
+        stage: Qt.size(stageArea.width, stageArea.height)
+        picture: root.pictureSize
+        density: root.Screen.devicePixelRatio
+    }
     readonly property rect stageBounds: Qt.rect(stageArea.x, stageArea.y, stageArea.width, stageArea.height)
     signal playToggled(bool playing)
     signal seekRequested(real ticks)
@@ -89,6 +112,19 @@ FocusScope {
     Accessible.name: name
     Keys.onPressed: event => {
         var id = KeyMatch.action(root.keySequences, event.key, event.modifiers)
+        if (root.still) {
+            if (event.key === Qt.Key_Space) {
+                grabbing = true
+                event.accepted = true
+            } else if (id === "zoom_in" || id === "zoom_out") {
+                look.zoomBy(id === "zoom_in" ? 1.5 : 1 / 1.5)
+                event.accepted = true
+            } else if (id.startsWith("canvas_")) {
+                canvasKey(id)
+                event.accepted = true
+            }
+            return
+        }
         if (id === "play") playToggled(!playing)
         else if (id === "prev_frame") stepRequested(-1)
         else if (id === "next_frame") stepRequested(1)
@@ -112,9 +148,10 @@ FocusScope {
             Item {
                 id: canvas
                 readonly property size fitted: root.fit(stageArea.width, stageArea.height, root.aspect)
-                width: fitted.width
-                height: fitted.height
-                anchors.centerIn: parent
+                width: root.still ? canvasLook.place.width : fitted.width
+                height: root.still ? canvasLook.place.height : fitted.height
+                x: root.still ? canvasLook.place.x : (parent.width - width) / 2
+                y: root.still ? canvasLook.place.y : (parent.height - height) / 2
                 clip: true
 
                 Item {  // safe-area guides, on top of the frame
@@ -134,6 +171,39 @@ FocusScope {
                             border.color: Theme.safeArea
                         }
                     }
+                }
+            }
+            WheelHandler {
+                enabled: root.still
+                target: null
+                onWheel: event => {
+                    if (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier)) {
+                        canvasLook.zoomBy(Math.exp(event.angleDelta.y / 480), event.x, event.y)
+                        return
+                    }
+                    var far = event.pixelDelta.x !== 0 || event.pixelDelta.y !== 0 ? event.pixelDelta
+                                                                                   : Qt.point(event.angleDelta.x / 2, event.angleDelta.y / 2)
+                    var turned = (event.modifiers & Qt.ShiftModifier) && far.x === 0
+                    canvasLook.pan(turned ? far.y : far.x, turned ? 0 : far.y)
+                }
+            }
+            PinchHandler {
+                enabled: root.still
+                target: null
+                onScaleChanged: delta => canvasLook.zoomBy(delta, centroid.position.x, centroid.position.y)
+                onTranslationChanged: delta => canvasLook.pan(delta.x, delta.y)
+            }
+            MouseArea {  // Space and drag, or the middle button
+                enabled: root.still
+                anchors.fill: parent
+                z: 40
+                acceptedButtons: root.grabbing ? Qt.LeftButton | Qt.MiddleButton : Qt.MiddleButton
+                cursorShape: pressed ? Qt.ClosedHandCursor : root.grabbing ? Qt.OpenHandCursor : undefined
+                property point last
+                onPressed: mouse => last = Qt.point(mouse.x, mouse.y)
+                onPositionChanged: mouse => {
+                    canvasLook.pan(mouse.x - last.x, mouse.y - last.y)
+                    last = Qt.point(mouse.x, mouse.y)
                 }
             }
             Item {  // eyedropper: over the frame and its handles
@@ -299,8 +369,15 @@ FocusScope {
             }
         }
 
+        Loader {
+            visible: root.still && !root.fullscreen
+            active: visible
+            Layout.fillWidth: true
+            sourceComponent: root.canvasBar
+        }
+
         Scrubber {
-            visible: !root.compact
+            visible: !root.compact && !root.still
             Layout.fillWidth: true
             value: root.position
             duration: root.duration
@@ -316,7 +393,7 @@ FocusScope {
         // the view go below.
         Item {
             id: transport
-            visible: !root.compact
+            visible: !root.compact && !root.still
             Layout.fillWidth: true
             implicitHeight: stacked ? playButtons.implicitHeight + Theme.space1 + viewButtons.implicitHeight
                                     : Math.max(playButtons.implicitHeight, viewButtons.implicitHeight)

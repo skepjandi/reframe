@@ -128,6 +128,7 @@ mod tests {
                 hdr: false,
                 marks: false,
                 cutout: None,
+                window: None,
             })
             .unwrap();
         provider

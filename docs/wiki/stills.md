@@ -36,3 +36,12 @@ All files are made in a folder beside the target. Only when nothing is wrong do 
 - `reframe stills <project> --out <folder>` does the same without the app.
 
 **App previews** are videos: the export preset *App Store preview* gives them Apple's size, bit rate and frame rate, and refuses a video of another shape or one that is not 15 to 30 seconds long.
+
+## The canvas
+
+While a still is open the player is a canvas. `CanvasLook` (QML) holds how it is looked at: the zoom in pixels of the screen for one of the picture (5% to 6400%, or as large as fits) and the point in the middle. That is never part of the project, and an export knows nothing of it.
+
+- The interface sends the part that can be seen with `look_at`. `Renderer::render_window` draws only that part, at the size it has on the screen: outlines and letters straight as shapes (`text_letters` gives the outlines of large ones), a photo with separate pixels from 400% on. The address of the picture carries the part (`image://frames/<n>?part=x,y,width,height`), so the last one stays where it belongs, and moves with the hand, until the next is there.
+- A still whose clip has effects, a mask or the like as a whole is drawn in full and the part is taken from that, which is less sharp when enlarged. So is text with a shadow of its own or a box.
+- A design of 200 parts (a quarter of them text) in 1600 × 1200 pixels takes 17 ms at 400%, 14 ms at 800% and 1.3 ms at 6400% on an M-series laptop, in one thread beside the interface (`cargo test --release -p reframe-render --test window -- --ignored --nocapture`).
+- `guides` of a still are lines to put things along, in its pixels. A drag catches on them first with everything else in the design, then on the grid.

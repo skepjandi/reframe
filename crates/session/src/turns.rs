@@ -270,7 +270,9 @@ impl EditorState {
         }
         self.keep_version(&turn)?;
         let origin = Origin::agent(&turn.id, &turn.agent, edits.label.as_deref());
+        let before = self.project_arc();
         self.apply_from(self.project().change_into(&edited), origin)?;
+        self.note_touched(&before);
         receipt.revision = self.revision;
         Ok((done, receipt))
     }

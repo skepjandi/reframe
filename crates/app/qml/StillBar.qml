@@ -2,13 +2,14 @@ import QtQuick
 
 // Over the player while it shows a still: its name, its language, how small people see it, and what
 // others cover. Properties: still (the published `open_still`), revision, small and covered (what is
-// shown). Signals: languagePicked(string), wordsRequested(), closed().
+// shown), closable. Signals: languagePicked(string), wordsRequested(), closed().
 Item {
     id: root
     property var still: null
     property real revision: 0
     property bool small: false
     property bool covered: false
+    property bool closable: true // there is a video to go back to
     readonly property var languages: [""].concat((still ? still.languages : []).map(function (own) { return own.language }))
     signal languagePicked(string language)
     signal wordsRequested
@@ -55,7 +56,7 @@ Item {
                 checked: root.covered
                 onActivated: root.covered = !root.covered
             }
-            Btn { text: qsTr("Done"); onActivated: root.closed() }
+            Btn { visible: root.closable; text: qsTr("Done"); onActivated: root.closed() }
         }
     }
     Rectangle {

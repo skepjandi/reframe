@@ -59,6 +59,11 @@ FocusScope {
     property int waitingEdits: 0
     signal recoverRequested
     signal recoveryDiscardRequested
+    // a still picture is open: the player is a canvas of this size, with `canvasBar` under it
+    property bool still: false
+    property size pictureSize: Qt.size(0, 0)
+    property Component canvasBar: null
+    property bool timelineHidden: false
     property bool stageTaken: false // taps on the picture are for what is on it
     property var tools: [
         { id: "media", icon: "folder", label: qsTr("Media") },
@@ -462,6 +467,9 @@ FocusScope {
         hasMedia: root.hasMedia
         keySequences: root.keySequences
         compact: Theme.phone && !fullscreen
+        still: root.still
+        pictureSize: root.pictureSize
+        canvasBar: root.canvasBar
         tappable: !root.stageTaken
         onPlayToggled: p => root.playToggled(p)
         onSeekRequested: t => root.seekRequested(t)
@@ -733,7 +741,7 @@ FocusScope {
                 Panel {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    title: qsTr("Player")
+                    title: root.still ? qsTr("Canvas") : qsTr("Player")
                     Item {
                         id: chatPlayerHost
                         anchors.fill: parent
@@ -742,6 +750,7 @@ FocusScope {
                 }
                 Item {
                     id: chatTimelineHost
+                    visible: !root.timelineHidden
                     Layout.fillWidth: true
                     Layout.preferredHeight: Theme.trackHeight * 2 + Theme.rulerHeight + Theme.controlHeight + Theme.space5
                 }
@@ -829,7 +838,7 @@ FocusScope {
                     SplitView.minimumWidth: 320 // the time and the buttons to play, with room around
                     Panel {
                         anchors.fill: parent
-                        title: root.height <= 640 ? "" : qsTr("Player")
+                        title: root.height <= 640 ? "" : root.still ? qsTr("Canvas") : qsTr("Player")
                         Item {
                             id: deskPlayerHost
                             anchors.fill: parent
@@ -855,6 +864,7 @@ FocusScope {
             }
             Item {
                 id: deskTimelineHost
+                visible: !root.timelineHidden
                 SplitView.preferredHeight: vertical.stored(1, timelineBox.implicitHeight)
                 SplitView.minimumHeight: Math.min(timelineBox.implicitHeight * 0.6,
                         timelineTools.height + Theme.rulerHeight
@@ -909,7 +919,7 @@ FocusScope {
                 Layout.minimumHeight: Theme.rowTall
             }
             PhoneTransport {
-                visible: !phoneLayout.typing
+                visible: !phoneLayout.typing && !root.still
                 Layout.fillWidth: true
                 position: root.playhead
                 duration: root.duration
@@ -944,7 +954,7 @@ FocusScope {
             }
             Item {
                 id: phoneTimelineHost
-                visible: !root.chatting && !phoneLayout.typing
+                visible: !root.chatting && !phoneLayout.typing && !root.timelineHidden
                 // rows of tracks shown: a panel below leaves two, the toolbar up to four
                 readonly property int rows: dockedPanel.opened ? (root.height >= 760 ? 2 : 1) : Math.max(2, Math.min(4, root.tracks.length))
                 readonly property real wanted: Theme.rulerHeight + rows * timelineView.trackPitch + Theme.trackGap
@@ -976,8 +986,10 @@ FocusScope {
                     visible: !dockedPanel.opened
                     horizontal: true
                     sticky: false
-                    model: root.hasSelection ? root.clipTools : root.railTools
-                    current: root.hasSelection ? "" : root.activeToolGroup.id
+                    // a picture is no clip that is split or made faster
+                    readonly property bool forClip: root.hasSelection && !root.still
+                    model: forClip ? root.clipTools : root.railTools
+                    current: forClip ? "" : root.activeToolGroup.id
                     name: qsTr("Tools")
                     anchors.left: parent.left
                     anchors.right: parent.right
@@ -985,7 +997,7 @@ FocusScope {
                     anchors.topMargin: Theme.borderWidth
                     height: implicitHeight
                     onPicked: id => {
-                        if (root.hasSelection)
+                        if (forClip)
                             root.pickPhoneTool(id)
                         else {
                             root.chooseToolGroup(id)

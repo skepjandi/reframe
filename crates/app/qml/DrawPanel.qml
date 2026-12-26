@@ -191,7 +191,7 @@ ScrollArea {
                     property bool naming: false
                     width: list.width
                     height: list.rowHeight
-                    name: own.name + ", " + own.kind + (own.hidden ? qsTr(", hidden") : "") + (own.locked ? qsTr(", locked") : "")
+                    name: own.name + ", " + own.kind + (own.hidden ? qsTr(", hidden") : "") + (own.locked ? qsTr(", locked") : "") + (own.touched ? qsTr(", changed by the agent") : "")
                     selected: own.selected
                     keyActivates: !naming
                     onActivated: root.layerPicked(own.id, false)
@@ -243,6 +243,12 @@ ScrollArea {
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                             TapHandler { onDoubleTapped: row.naming = true }
+                        }
+                        Icon { // an agent changed it last
+                            visible: row.own.touched === true && !row.naming
+                            name: "bot"
+                            size: Theme.iconSizeSmall
+                            color: Theme.accent
                         }
                         Field {
                             visible: row.naming

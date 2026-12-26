@@ -1733,6 +1733,8 @@ impl EditorState {
             return None;
         }
         let still = self.still_in_player().map(Arc::new);
+        // A version that is looked at, or a motion that is tried, is shown whole.
+        let window = self.window().filter(|_| still.is_some());
         let mut time = if still.is_some() {
             Ticks::ZERO
         } else {
@@ -1760,6 +1762,7 @@ impl EditorState {
             hdr: self.hdr_view.window,
             marks: self.hdr_view.marks,
             cutout: self.cutout.clone(),
+            window,
         });
         match result {
             Ok(generation) => {

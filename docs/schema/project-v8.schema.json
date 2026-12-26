@@ -2400,6 +2400,29 @@
       ],
       "type": "object"
     },
+    "Guides": {
+      "additionalProperties": false,
+      "description": "Where the lines lie, in pixels of the still from its left top corner.",
+      "properties": {
+        "x": {
+          "description": "Upright ones.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "y": {
+          "description": "Level ones.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "Hand": {
       "additionalProperties": false,
       "description": "Draws a node as if by hand. Shapes get lines that stray, letters and pictures a shaky edge.",
@@ -4729,6 +4752,10 @@
         "clip": {
           "$ref": "#/$defs/Clip",
           "description": "A graphic. Its times do not matter: a still shows it at rest."
+        },
+        "guides": {
+          "$ref": "#/$defs/Guides",
+          "description": "Lines to put things along. They are never drawn into the picture."
         },
         "height": {
           "format": "uint32",

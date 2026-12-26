@@ -301,7 +301,7 @@ One graphic can be open (`crates/session/src/drawing/`): a tap on the picture is
 | `select_nodes` | `nodes` or `all`, `add?` | From the list of layers |
 | `step_node` | `back?` | The next node, for the keyboard |
 | `leave_group` | none | One step out: of a group, of the selection, of the graphic |
-| `start_drag`, `drag_to`, `end_drag` | `grip` (`move`, `resize`, `rotate`, `pivot`), `side_x?`, `side_y?`, `x`, `y`; then `x`, `y`, `uniform?`, `centered?`, `snap?` | A drag is one undo step. Every step is worked out from the start of the drag, so nothing adds up. Data `guides`: lines `[x1, y1, x2, y2]` for what it caught on |
+| `start_drag`, `drag_to`, `end_drag` | `grip` (`move`, `resize`, `rotate`, `pivot`), `side_x?`, `side_y?`, `x`, `y`; then `x`, `y`, `uniform?`, `centered?`, `snap?`, `grid?` (canvas pixels between its lines) | A drag is one undo step. Every step is worked out from the start of the drag, so nothing adds up. Data `guides`: lines `[x1, y1, x2, y2]` for what it caught on |
 | `nudge_nodes` | `dx`, `dy` | In units of the graphic |
 | `arrange_nodes` | `how` | `left`, `center`, `right`, `top`, `middle`, `bottom`, `spread_across`, `spread_down`, `front`, `forward`, `backward`, `back`, `group`, `ungroup`, `duplicate`, `delete`, `cut`, `copy`, `paste`, `copy_style`, `paste_style` |
 | `move_layer` | `node`, `parent?`, `index` | Another place in the tree; it stays where it is seen |
@@ -339,10 +339,11 @@ One graphic can be open (`crates/session/src/drawing/`): a tap on the picture is
 | `still_purposes` | | data: `{id, name, sizes, formats, count, megabytes, source, checked}[]` | What a still can be for, with the rules |
 | `add_still` | `purpose?`, `width?` and `height?`, `name?`, `at?` (ticks), `template?`, `title?`, `set?` | created: the still, its graphic and its picture | Opens it in the player |
 | `copy_still` | `still`, `purpose?`, `width?` and `height?` | created: the still and its graphic | The same design in another size; opens it |
-| `set_still` | `still`, `name?`, `width?` and `height?`, `purpose?` (empty: none), `slices?`, `set?`, `background?`, `index?` | | With `slices` the size of one of them stays |
+| `set_still` | `still`, `name?`, `width?` and `height?`, `purpose?` (empty: none), `slices?`, `set?`, `background?`, `guides?` (`{x: [], y: []}`), `index?` | | With `slices` the size of one of them stays |
 | `translate_still` | `still`, `language`, `words` (`{node, text}[]`) | | All words of the language; none remove it |
 | `remove_still` | `still` | | |
 | `open_still` | `still?`, `language?` | | The player shows it and its graphic is selected; without one the video is back |
+| `look_at` | `x`, `y` (left top corner in pixels of the still), `scale` (pixels to draw for one of the still), `width`, `height` (pixels to draw); nothing for all of it | Only the player: the project stays as it is |
 | `find_moments`, `close_moments` | `eyes?` | `eyes` and the model for faces is not here (an offer) | Looks for good moments in the background; `project.still_moments` follows. Its `eyes` says whether people have their eyes open in them, which it finds out whenever the model is here |
 | `export_stills` | `folder`, `stills?` (ids), `format?`, `anyway?`, `replace?` | | Runs as an export (`exportStatus`). Nothing is written when something is wrong |
 
