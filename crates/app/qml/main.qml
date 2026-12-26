@@ -18,6 +18,7 @@ ApplicationWindow {
     Editor {
         id: backend
         onMediaPicked: (paths, failed) => win.mediaPicked(JSON.parse(paths), failed)
+        onExportKept: (place, failed) => exportSheet.kept = { place: place, failed: failed }
         onMediaShared: count => {
             shareSheet.count = count
             shareSheet.open()
@@ -181,6 +182,15 @@ ApplicationWindow {
     }
     // The file a save panel starts with, in the last folder used.
     function suggestedFile(extension) { return saveFolder + "/" + encodeURIComponent(fileStem() + "." + extension) }
+    function fileIn(folder, extension) { return String(folder) + "/" + encodeURIComponent(fileStem() + "." + extension) }
+    function exportTimeline(place) {
+        var result = act("export_timeline", Object.assign({ draw: timelineExportOptions.draw }, place))
+        if (result.ok) {
+            timelineReport.drawing = result.data.drawing
+            timelineReport.lost = result.data.lost
+            timelineReport.open()
+        }
+    }
     function rememberFolder(file) { saveFolder = String(file).replace(/\/[^\/]*$/, "") }
     // the parts of the project an export can cover: all of it, or the selected clips' span
     readonly property var exportRanges: {
@@ -196,11 +206,23 @@ ApplicationWindow {
             out.push({ label: qsTr("Selected clip, on its own"), clip: chosen[0].id })
         return out
     }
+    readonly property string shareSystem: ["ios", "android"].indexOf(Qt.platform.os) >= 0 ? Qt.platform.os : ""
+    property bool ownExport: false
     onExportDataChanged: {
         if (exportData.state === lastExportState)
             return
         lastExportState = exportData.state
-        if (exportData.state === "finished" && !exportSheet.opened)
+        // only what the user exported from here; the exports of an agent stay in the project
+        var phoneExport = shareSystem !== "" && ownExport && exportData.state === "finished"
+        if (exportData.state !== "running")
+            ownExport = false
+        if (phoneExport) {
+            exportSheet.kept = null
+            if (shareSystem === "android" && !backend.keepExport())
+                exportSheet.kept = { place: "", failed: 0 }
+            exportSheet.resultPending = true
+            exportSheet.open()
+        } else if (exportData.state === "finished" && !exportSheet.opened)
             shell.toasts.show(qsTr("Export finished"), "success")
         else if (exportData.state === "failed" && stillExport !== null)
             stillProblems.open()
@@ -231,8 +253,10 @@ ApplicationWindow {
     function startStillExport(more) {
         var wanted = Object.assign({}, stillExport, more)
         stillExport = null
-        if (act("export_stills", wanted).ok)
+        if (act("export_stills", wanted).ok) {
             stillExport = wanted
+            ownExport = true
+        }
     }
     readonly property var updateData: JSON.parse(updater.state)
     property string lastUpdatePhase: "idle"
@@ -365,7 +389,7 @@ ApplicationWindow {
                 proceed()
         } else {
             afterSave = proceed
-            saveProjectDialog.open()
+            askForFolder()
         }
     }
     // Phones and tablets have no folders to choose from: every project is kept in the app's storage.
@@ -373,9 +397,20 @@ ApplicationWindow {
             : Qt.platform.os === "ios" ? StandardPaths.writableLocation(StandardPaths.DocumentsLocation) + "/Projects"
             : Qt.platform.os === "android" ? StandardPaths.writableLocation(StandardPaths.AppDataLocation) + "/Projects" : ""
     function save() { project.folder ? act("save_project", {}) : saveAs() }
+    // a dialog that cannot make a folder stops everybody who has none yet, so a new one is suggested instead
+    function askForFolder() { backend.nativeDialogs ? saveProjectDialog.open() : projectPlaceDialog.start() }
+    function saveProjectIn(folder) {
+        var saved = act("save_project_as", { folder: folder })
+        var next = afterSave
+        afterSave = null
+        if (saved.ok && next)
+            next()
+        else if (!saved.ok)
+            pendingReplace = null
+    }
     function saveAs() {
         if (libraryFolder === "")
-            saveProjectDialog.open()
+            askForFolder()
         else if (act("save_project_as", {}).ok)
             shell.toasts.show(qsTr("Saved as “%1”").arg(project.folder.split("/").pop()), "success")
     }
@@ -653,7 +688,7 @@ ApplicationWindow {
         return StandardPaths.writableLocation(StandardPaths.MoviesLocation) + "/" + fileStem() + "-" + stamp + "." + extension
     }
     function startPhoneExport(options, extension) {
-        act("start_export", Object.assign({ output: uniqueExportPath(extension) }, options))
+        ownExport = act("start_export", Object.assign({ output: uniqueExportPath(extension) }, options)).ok
     }
     // the phone opens on its project list; the desktop and the end-to-end session go straight to the editor
     property string page: "editor"
@@ -696,6 +731,14 @@ ApplicationWindow {
         guardedReplace(function (discard) {
             win.openEditorWith(act("open_project", { folder: path, discard: discard }))
         })
+    }
+    // "Open with Reframe" of the desktop, and files on the command line
+    function openWhatWasGiven() {
+        var given = JSON.parse(backend.openedWith(Qt.application.arguments.slice(1)))
+        if (given.project)
+            openProject(given.project)
+        else if (given.files.length > 0)
+            importPaths(given.files)
     }
     function newProject(width, height) {
         guardedReplace(function (discard) {
@@ -1238,6 +1281,10 @@ ApplicationWindow {
             Qt.callLater(startAgentSession)
         } else {
             updater.setConfigDir(StandardPaths.writableLocation(StandardPaths.AppConfigLocation))
+            if (Qt.platform.os === "linux")  // elsewhere the system remembers the last folder
+                importDialog.currentFolder = saveProjectDialog.currentFolder = openProjectDialog.currentFolder = saveFolder
+            if (!Theme.touch)
+                Qt.callLater(openWhatWasGiven)
             if (LayoutClass.touchPrimary || LayoutClass.phone)
                 page = "home"
         }
@@ -2486,7 +2533,11 @@ ApplicationWindow {
         hdrProject: win.project.color.range === "hdr"
         available: win.exportColors
         credits: win.exportCredits
-        destination: qsTr("Saved to the Movies folder on this device")
+        destination: shareSystem === "ios" ? qsTr("When it is done you can save it to Photos or share it")
+                                          : qsTr("Saved to the Movies folder on this device")
+        system: win.shareSystem
+        onShareRequested: backend.shareExport()
+        onPhotosRequested: if (!backend.keepExport()) kept = { place: "", failed: 1 }
         onStartRequested: (options, extension) => win.startPhoneExport(options, extension)
         onCancelRequested: act("cancel_export", {})
     }
@@ -2496,6 +2547,10 @@ ApplicationWindow {
         acceptText: qsTr("Choose file")
         onAccepted: {
             win.pendingExport = exportForm.options()
+            if (backend.sandboxed && exportForm.severalFiles) {
+                exportFolderDialog.open()
+                return
+            }
             exportDialog.selectedFile = win.suggestedFile(exportForm.extension)
             exportDialog.open()
         }
@@ -2539,19 +2594,53 @@ ApplicationWindow {
         id: saveProjectDialog
         title: qsTr("Choose a project folder")
         acceptLabel: qsTr("Save project here")
-        onAccepted: {
-            var saved = act("save_project_as", { folder: selectedFolder.toString() })
-            var next = win.afterSave
-            win.afterSave = null
-            if (saved.ok && next)
-                next()
-            else if (!saved.ok)
-                win.pendingReplace = null
-        }
+        onAccepted: win.saveProjectIn(selectedFolder.toString())
         onRejected: {
             win.afterSave = null
             win.pendingReplace = null
         }
+    }
+    Modal {
+        id: projectPlaceDialog
+        title: qsTr("Choose a project folder")
+        acceptText: qsTr("Save project here")
+        acceptEnabled: projectPlace.text.trim().startsWith("/")
+        function start() {
+            projectPlace.text = backend.freeFolder(StandardPaths.writableLocation(StandardPaths.MoviesLocation))
+            open()
+        }
+        onAccepted: win.saveProjectIn(projectPlace.text.trim())
+        onRejected: {
+            win.afterSave = null
+            win.pendingReplace = null
+        }
+        Column {
+            x: Theme.space4
+            width: parent.width - 2 * Theme.space4
+            spacing: Theme.space2
+            Txt {
+                width: parent.width
+                text: qsTr("The project and its media are kept in this folder. It is made when it is not there yet.")
+                wrapMode: Text.WordWrap
+                elide: Text.ElideNone
+            }
+            Field {
+                id: projectPlace
+                width: parent.width
+                name: qsTr("Project folder")
+                onAccepted: if (projectPlaceDialog.acceptEnabled) projectPlaceDialog.accept()
+            }
+            Btn {
+                text: qsTr("Browse")
+                onActivated: projectParentDialog.open()
+            }
+        }
+    }
+    FolderDialog {
+        id: projectParentDialog
+        title: qsTr("Choose the folder for the project's own folder")
+        currentFolder: StandardPaths.writableLocation(StandardPaths.MoviesLocation)
+        onAccepted: projectPlace.text = backend.freeFolder(selectedFolder.toString())
     }
     ShareSheet {
         id: shareSheet
@@ -2574,7 +2663,7 @@ ApplicationWindow {
         id: importDialog
         title: qsTr("Import media")
         fileMode: FileDialog.OpenFiles
-        nameFilters: [qsTr("Media files (*)")]
+        nameFilters: [qsTr("Media files (%1)").arg(registriesData.import_endings.map(function (e) { return "*." + e }).join(" ")), qsTr("All files (*)")]
         onAccepted: win.importPaths(selectedFiles.map(function (file) { return file.toString() }))
     }
     FolderDialog {
@@ -2613,6 +2702,10 @@ ApplicationWindow {
         title: qsTr("Export the cut for another editor")
         acceptText: qsTr("Choose file")
         onAccepted: {
+            if (backend.sandboxed && draw !== "nothing") {
+                timelineFolderDialog.open()
+                return
+            }
             timelineExportDialog.selectedFile = win.suggestedFile("otio")
             timelineExportDialog.open()
         }
@@ -2645,13 +2738,13 @@ ApplicationWindow {
         nameFilters: [qsTr("OpenTimelineIO (*.otio)")]
         onAccepted: {
             win.rememberFolder(selectedFile)
-            var result = act("export_timeline", { path: selectedFile.toString(), draw: timelineExportOptions.draw })
-            if (result.ok) {
-                timelineReport.drawing = result.data.drawing
-                timelineReport.lost = result.data.lost
-                timelineReport.open()
-            }
+            win.exportTimeline({ path: selectedFile.toString() })
         }
+    }
+    FolderDialog {
+        id: timelineFolderDialog
+        title: qsTr("Choose a folder for the files")
+        onAccepted: win.exportTimeline({ path: win.fileIn(selectedFolder, "otio"), keep_existing: true })
     }
     Modal {
         id: timelineReport
@@ -2752,6 +2845,15 @@ ApplicationWindow {
         id: batchFolderDialog
         title: qsTr("Choose a folder for the videos")
         onAccepted: act("start_batch", { table: win.batchTable, output: selectedFolder.toString() })
+    }
+    // where a save dialog opens one file only, the ones beside it need a folder
+    FolderDialog {
+        id: exportFolderDialog
+        title: qsTr("Choose a folder for the files")
+        onAccepted: {
+            act("start_export", Object.assign({}, win.pendingExport, { output: win.fileIn(selectedFolder, exportForm.extension), keep_existing: true }))
+            win.pendingExport = null
+        }
     }
     FileDialog {
         id: exportDialog

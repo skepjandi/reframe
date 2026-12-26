@@ -151,11 +151,12 @@ fn main() {
     for module in QT_MODULES {
         builder = builder.qt_module(module);
     }
-    // The JNI glue of the Import pickers and of work in the background; for iOS both are Objective-C++
+    // The JNI glue of the Import pickers, of sharing exports and of work in the background; for iOS all are Objective-C++
     // files in `ios/`, linked by CMake.
     if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "android") {
         builder = builder
             .cpp_file("cpp/media_picker_android.cpp")
+            .cpp_file("cpp/share_android.cpp")
             .cpp_file("cpp/background_android.cpp");
     }
     // Without it MSVC reads our sources in the code page of the computer.

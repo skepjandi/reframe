@@ -3,7 +3,9 @@ import QtQuick
 // The phone's and tablet's export sheet: the export form, then the running job (progress, cancel) and
 // its outcome. The file goes to `destination` (shown to the user), so no file dialog is needed.
 // Properties: status ({state, fraction, output, error}), form (the ExportForm),
-//   the form's inputs under their own names, destination. Signals: startRequested(options, extension), cancelRequested().
+//   the form's inputs under their own names, destination, system ("ios", "android" or "" where the file is where
+//   the user can find it), kept (null, or {place, failed} once the system answered). Signals:
+//   startRequested(options, extension), cancelRequested(), shareRequested(), photosRequested().
 BottomSheet {
     id: root
     property var status: ({ state: "idle", fraction: 0, output: "", error: "" })
@@ -21,6 +23,25 @@ BottomSheet {
     property string destination: ""
     signal startRequested(var options, string extension)
     signal cancelRequested
+    signal shareRequested
+    signal photosRequested
+
+    property string system: ""
+    property var kept: null
+    readonly property bool lost: kept !== null && kept.failed > 0
+    readonly property bool fitsPhotos: /\.(mp4|mov|m4v|gif|png|jpe?g)$/i.test(status.output || "") || !/\.[^\/]+$/.test(status.output || "")
+    readonly property string outcome: {
+        if (system === "android")
+            return kept === null ? qsTr("Saving to this device")
+                : lost ? qsTr("It could not be saved to this device. Share it to keep it.")
+                : kept.place !== "" ? qsTr("Saved to %1 on this device").arg(kept.place)
+                : qsTr("Share it to keep it outside of the app.")
+        if (system === "ios")
+            return kept === null ? qsTr("In the Files app it is under On My iPhone or iPad, reframe, Movies.")
+                : lost ? qsTr("Photos did not take it. In the Settings app, allow reframe to add photos.")
+                : qsTr("Saved to Photos")
+        return qsTr("Saved to %1").arg(status.output || destination)
+    }
 
     readonly property string exportState: status.state
     readonly property bool running: exportState === "running"
@@ -123,19 +144,41 @@ BottomSheet {
             Txt {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
-                text: qsTr("Saved to %1").arg(root.status.output || root.destination)
-                muted: true
-                wrapMode: Text.WrapAnywhere
+                text: root.outcome
+                muted: !root.lost
+                color: root.lost ? Theme.danger : Theme.muted
+                wrapMode: Text.Wrap
                 elide: Text.ElideNone
                 leftPadding: Theme.space4
                 rightPadding: Theme.space4
+            }
+            Btn {
+                visible: root.system === "ios" && root.fitsPhotos && (root.kept === null || root.lost)
+                x: Theme.space4
+                width: parent.width - 2 * Theme.space4
+                implicitHeight: Theme.rowTall
+                text: qsTr("Save to Photos")
+                icon: "image"
+                variant: "primary"
+                onActivated: root.photosRequested()
+            }
+            Btn {
+                visible: root.system !== ""
+                // while it is being moved there is nothing to share
+                enabled: root.system !== "android" || root.kept !== null
+                x: Theme.space4
+                width: parent.width - 2 * Theme.space4
+                implicitHeight: Theme.rowTall
+                text: qsTr("Share")
+                icon: "share-2"
+                onActivated: root.shareRequested()
             }
             Btn {
                 x: Theme.space4
                 width: parent.width - 2 * Theme.space4
                 implicitHeight: Theme.rowTall
                 text: qsTr("Done")
-                variant: "primary"
+                variant: root.system === "" ? "primary" : "secondary"
                 onActivated: root.close()
             }
         }

@@ -16,6 +16,8 @@ pub mod qobject {
     unsafe extern "C++" {
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
+        include!("cxx-qt-lib/qstringlist.h");
+        type QStringList = cxx_qt_lib::QStringList;
     }
 
     extern "RustQt" {
@@ -35,6 +37,8 @@ pub mod qobject {
         #[qproperty(QString, transcribe_status, cxx_name = "transcribeStatus")]
         #[qproperty(QString, smart_status, cxx_name = "smartStatus")]
         #[qproperty(bool, recording)]
+        #[qproperty(bool, sandboxed)]
+        #[qproperty(bool, native_dialogs, cxx_name = "nativeDialogs")]
         #[qproperty(QString, recent)]
         #[qproperty(QString, export_status, cxx_name = "exportStatus")]
         #[qproperty(QString, shortcuts)]
@@ -88,6 +92,16 @@ pub mod qobject {
         #[qinvokable]
         fn seek(self: Pin<&mut Self>, time: i64);
 
+        /// What the app was started with: `{project, files}`, from its arguments without the program.
+        #[qinvokable]
+        #[cxx_name = "openedWith"]
+        fn opened_with(self: &Self, arguments: &QStringList) -> QString;
+
+        /// A folder in `parent` for the open project that nothing uses yet.
+        #[qinvokable]
+        #[cxx_name = "freeFolder"]
+        fn free_folder(self: &Self, parent: &QString) -> QString;
+
         /// Where the recent-projects list is kept (the app's config directory).
         #[qinvokable]
         #[cxx_name = "setConfigDir"]
@@ -122,6 +136,23 @@ pub mod qobject {
         #[cxx_name = "mediaPicked"]
         fn media_picked(self: Pin<&mut Editor>, paths: &QString, failed: i32);
 
+        /// Shows the system's share sheet for the last export. `false` when there is none.
+        #[qinvokable]
+        #[cxx_name = "shareExport"]
+        fn share_export(self: &Self) -> bool;
+
+        /// Puts the last export where the user finds it: Photos on iOS, the shared folders on Android. When it
+        /// returns `true`, `exportKept` fires once that is done.
+        #[qinvokable]
+        #[cxx_name = "keepExport"]
+        fn keep_export(self: Pin<&mut Self>) -> bool;
+
+        /// `place` is the folder of the device, empty when it has no name the user knows; `failed` counts
+        /// the files that could not be kept.
+        #[qsignal]
+        #[cxx_name = "exportKept"]
+        fn export_kept(self: Pin<&mut Editor>, place: &QString, failed: i32);
+
         /// Another app shared `count` files. `pickMedia("shared")` fetches them.
         #[qsignal]
         #[cxx_name = "mediaShared"]
@@ -138,7 +169,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use cxx_qt::{CxxQtType, Threading};
-use cxx_qt_lib::QString;
+use cxx_qt_lib::{QString, QStringList};
 use reframe_assistant::Assistant;
 use reframe_assistant::secrets::{SecretStore, SessionStore, System};
 use reframe_core::{FrameRate, Ticks};
@@ -147,6 +178,7 @@ use crate::background::{self, Background, Running, Stop};
 use crate::device;
 use crate::media_picker::{self, PickerKind};
 use crate::providers;
+use crate::share;
 use reframe_session::state::{Changed, EditorState};
 
 /// How often the playhead is read while playing (about 60 Hz).
@@ -173,6 +205,9 @@ pub struct EditorRust {
     transcribe_status: QString,
     smart_status: QString,
     recording: bool,
+    /// A save dialog opens one file and nothing beside it.
+    sandboxed: bool,
+    native_dialogs: bool,
     recent: QString,
     shortcuts: QString,
     preview_url: QString,
@@ -215,6 +250,8 @@ impl Default for EditorRust {
             transcribe_status: QString::from(&state.transcribe_json()),
             smart_status: QString::from(&state.smart_json()),
             recording: false,
+            sandboxed: reframe_access::is_sandboxed(),
+            native_dialogs: crate::portal::has_native_dialogs(),
             recent: QString::from(&state.recent_json()),
             shortcuts: QString::from(&state.shortcuts_json()),
             preview_url: QString::default(),
@@ -576,8 +613,40 @@ impl qobject::Editor {
         });
     }
 
+    pub fn opened_with(&self, arguments: &QStringList) -> QString {
+        let arguments: Vec<String> = arguments.iter().map(ToString::to_string).collect();
+        let folder = std::env::current_dir().unwrap_or_default();
+        let opened = reframe_session::opened::opened_with(&arguments, &folder);
+        QString::from(&serde_json::to_string(&opened).unwrap_or_default())
+    }
+
+    pub fn free_folder(&self, parent: &QString) -> QString {
+        let parent = reframe_session::dispatch::path_from_url(&parent.to_string());
+        let name = &self.rust().state.project().name;
+        let folder = reframe_session::library::free_folder(&parent, name);
+        QString::from(&*folder.to_string_lossy())
+    }
+
     pub fn has_media_picker(&self, kind: &QString) -> bool {
         PickerKind::from_name(&kind.to_string()).is_some_and(PickerKind::is_native)
+    }
+
+    fn exported_files(&self) -> Vec<std::path::PathBuf> {
+        let output = self.rust().state.export_status().output.as_deref();
+        output.map_or_else(Vec::new, |output| share::files_of(output.as_ref()))
+    }
+
+    pub fn share_export(&self) -> bool {
+        share::share(&self.exported_files())
+    }
+
+    pub fn keep_export(self: Pin<&mut Self>) -> bool {
+        let notify = self.qt_thread();
+        share::keep(&self.exported_files(), move |kept| {
+            let _ = notify.queue(move |editor| {
+                editor.export_kept(&QString::from(&kept.place), kept.failed);
+            });
+        })
     }
 
     pub fn pick_media(self: Pin<&mut Self>, kind: &QString) -> bool {

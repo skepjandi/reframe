@@ -42,6 +42,57 @@ fn a_file_is_seen_and_heard_before_it_is_placed() {
     assert_eq!(bench.fails("look", json!({})).code, Code::NotNow);
 }
 
+/// Two seconds, half of them a tone.
+fn write_sound(path: &std::path::Path) {
+    let samples = (0..96_000_u32).flat_map(|n| {
+        let phase = f64::from(n) * 440.0 * std::f64::consts::TAU / 48_000.0;
+        let loud = if n < 48_000 { 16_000.0 } else { 0.0 };
+        ((phase.sin() * loud) as i16).to_le_bytes()
+    });
+    let samples: Vec<u8> = samples.collect();
+    let size = samples.len() as u32;
+    let mut file = b"RIFF".to_vec();
+    file.extend((36 + size).to_le_bytes());
+    file.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    file.extend(48_000_u32.to_le_bytes());
+    file.extend(96_000_u32.to_le_bytes());
+    file.extend(b"\x02\0\x10\0data");
+    file.extend(size.to_le_bytes());
+    file.extend(samples);
+    std::fs::write(path, file).unwrap();
+}
+
+#[test]
+fn a_file_with_sound_only_is_heard_whole_and_in_part() {
+    let mut bench = Bench::new();
+    let file = bench.folder.path().join("tone.wav");
+    write_sound(&file);
+    let sound = bench.state.import_media(&[file]).unwrap().imported[0].0;
+    let heard = bench.ok("listen", json!({ "media": sound }));
+    assert!(heard["loudness_lufs"].as_f64().unwrap() < 0.0);
+    assert_eq!(heard["to"], "2");
+    let part = bench.ok("listen", json!({ "media": sound, "from": "0", "to": "1" }));
+    assert!(part["true_peak_dbtp"].as_f64().unwrap() > -10.0);
+    let error = bench.fails("look", json!({ "media": sound }));
+    assert!(error.message.contains("no picture"), "{error}");
+}
+
+#[test]
+fn every_export_preset_of_the_catalogue_can_be_exported() {
+    let mut bench = Bench::new();
+    let found = bench.ok("list_catalog", json!({ "of": "export_presets" }));
+    let offered = found["items"].as_array().unwrap();
+    assert!(offered.iter().any(|preset| preset["id"] == "mp4-h264"));
+    assert!(offered.iter().all(|preset| preset["id"] != "png-sequence"));
+    for preset in offered {
+        // Refused for the empty timeline, and for no other reason.
+        let error = bench.fails("export", json!({ "name": "a", "preset": preset["id"] }));
+        assert_ne!(error.field.as_deref(), Some("preset"), "{error}");
+    }
+    let error = bench.fails("export", json!({ "name": "a", "preset": "png-sequence" }));
+    assert!(error.message.contains("in the editor"), "{error}");
+}
+
 #[test]
 fn a_missing_file_is_named_without_the_folders_of_the_computer() {
     let mut bench = Bench::new();

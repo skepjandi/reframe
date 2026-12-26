@@ -32,6 +32,12 @@ pub const VAD_MODEL: &str = "silero-vad-ggml";
 /// Finds faces and how open their eyes are.
 pub const FACE_MODEL: &str = "face-landmarker";
 
+pub(crate) fn no_models_folder() -> AppError {
+    AppError::state(
+        "no folder for on-device models is known; start with --models, or name the settings folder of the app in REFRAME_CONFIG_DIR",
+    )
+}
+
 impl EditorState {
     /// Where the user's installed models live: `<config dir>/models` unless
     /// [`EditorState::set_models_dir`] named a folder. Nothing here ever reaches the network; the
@@ -40,12 +46,13 @@ impl EditorState {
         self.models_dir
             .clone()
             .or_else(|| Some(self.config_dir.as_ref()?.join("models")))
-            .ok_or_else(|| AppError::state("set the app's config directory first"))
+            .ok_or_else(no_models_folder)
     }
 
     pub fn set_models_dir(&mut self, dir: PathBuf) {
         self.models_dir = Some(dir);
         self.use_speech_engine();
+        self.changed.models = true;
     }
 
     /// The model store over the configured models directory.
@@ -165,6 +172,18 @@ pub fn cutout_resolver(store: &ModelStore, smooth: bool) -> Result<Arc<dyn Cutou
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    #[test]
+    fn a_folder_named_after_the_start_publishes_the_models() {
+        let dir = TempDir::new().expect("tempdir");
+        let mut state = EditorState::with_audio(crate::audio_engine::silent_factory());
+        state.take_changed();
+        state.set_config_dir(Some(dir.path().to_owned()));
+        assert!(state.take_changed().models);
+        assert!(state.models_json().contains(TRANSCRIBE_MODEL));
+        state.set_models_dir(dir.path().join("elsewhere"));
+        assert!(state.take_changed().models);
+    }
 
     #[test]
     fn a_missing_model_is_a_typed_readable_refusal() {

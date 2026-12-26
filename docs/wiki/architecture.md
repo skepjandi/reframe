@@ -73,6 +73,7 @@ The principle: business logic lives in a Rust core and each app is a shell that 
 | `outside` | The other direction: calls servers the user added, over the same protocol ([Servers for the Agent](./servers-for-the-agent.md)) | no |
 | `vector` | Reads SVG and Lottie files of strangers as graphics, and writes SVG ([Importing Graphics](./import-graphics.md)) | no |
 | `agent` | The built-in agent's connection to the user's own model provider ([Agent Crate](./agent-crate.md)) | no |
+| `access` | Files the user chose: written whole or not at all, also where the sandbox of the Mac App Store allows one file and nothing beside it, and folders that open again after a restart ([Store Release](./store-release.md#the-sandbox-of-the-mac-app-store)) | no |
 | `update` | Signed self-updates for Windows and Linux ([Update Crate](./update-crate.md)) | no |
 | `cli` | The `reframe` command, on `core` and, with the `render` feature, on `render` and `session` | no |
 | `app` | The window: the `Editor` QObject, image providers, the media picker and the QML ([Qt Shell](./qt-shell.md#layers)). The other crate that may use `unsafe` | **yes** |

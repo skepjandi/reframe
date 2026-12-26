@@ -443,7 +443,7 @@ Compound clips' inner clips are edited by ungrouping first.
 | `reframe projects delete <folder>` | delete a validated project folder after acquiring its lock |
 | `reframe agent run "<request>" --project <folder> --service <id> --model <id>` | let the built-in agent edit it, with your key ([Agent Crate](./agent-crate.md#the-loop-engine-agent-conversation)); needs `--features agent` |
 | `reframe agent eval --service <id> --model <id>` | grade a model on 20 editing tasks, with your key ([agent evaluation](./agent-evaluation.md)); `agent eval-check` tests the graders without a model |
-| `reframe mcp --project <folder> [--read-only]` | let an agent edit the project ([Connect an Agent](./connect-an-agent.md)); needs `--features mcp` |
+| `reframe mcp --project <folder> [--read-only] [--models <folder>]` | let an agent edit the project ([Connect an Agent](./connect-an-agent.md)); needs `--features mcp` |
 | `reframe recover <folder> [--discard]` | replay or discard a crashed session's journal |
 
 Errors exit with code 2 and a message on stderr.

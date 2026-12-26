@@ -22,6 +22,7 @@ reframe-assistant = { path = "../assistant" }
 reframe-core = { path = "../core" }
 reframe-frame = { path = "../frame" }
 reframe-media = { path = "../media" }
+reframe-access = { path = "../access" }
 reframe-session = { path = "../session" }
 reframe-update = { path = "../update" }
 cxx = "1"

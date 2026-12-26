@@ -344,8 +344,18 @@ fn ticks_of(key: &str, v: &Value) -> Result<Ticks> {
 }
 
 impl Args<'_> {
+    /// The path in `key`. With `keep_existing` nobody was asked about replacing a file, so one that is there
+    /// stays and the new one gets a number.
+    fn new_file(&self, key: &str) -> Result<PathBuf> {
+        let path = self.path(key)?;
+        if !self.flag("keep_existing", false)? {
+            return Ok(path);
+        }
+        Ok(crate::files::free_name(&path))
+    }
+
     fn export_settings(&self) -> Result<ExportSettings> {
-        let mut settings = ExportSettings::new(self.path("output")?);
+        let mut settings = ExportSettings::new(self.new_file("output")?);
         settings.preset = self.opt_str("preset")?.map(str::to_owned);
         if let Some(name) = self.opt_str("colors")? {
             settings.colors =
@@ -1409,7 +1419,7 @@ impl EditorState {
                 let draw = a.opt_str("draw")?.unwrap_or("nothing");
                 let draw =
                     Draw::parse(draw).ok_or_else(|| bad("draw", "nothing, graphics or effects"))?;
-                self.export_timeline(&path_from_url(a.str("path")?), draw)
+                self.export_timeline(&a.new_file("path")?, draw)
             }
             "add_cue" => {
                 let start = a

@@ -131,20 +131,35 @@ pub struct ProjectStore {
     _lock: File,
 }
 
+/// The file endings that can be imported, by kind.
+pub const MEDIA_ENDINGS: [(AssetKind, &[&str]); 5] = [
+    (
+        AssetKind::Video,
+        &[
+            "mp4", "mov", "m4v", "mkv", "webm", "avi", "mts", "m2ts", "3gp",
+        ],
+    ),
+    (
+        AssetKind::Audio,
+        &[
+            "mp3", "wav", "flac", "aac", "m4a", "ogg", "opus", "aiff", "aif",
+        ],
+    ),
+    (
+        AssetKind::Image,
+        &[
+            "png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff", "heic", "heif",
+        ],
+    ),
+    (AssetKind::Lut, &["cube"]),
+    (AssetKind::Font, &["ttf", "otf", "ttc"]),
+];
+
 fn media_kind(name: &str) -> Option<AssetKind> {
     let extension = Path::new(name).extension()?.to_str()?.to_ascii_lowercase();
-    Some(match extension.as_str() {
-        "mp4" | "mov" | "m4v" | "mkv" | "webm" | "avi" | "mts" | "m2ts" | "3gp" => AssetKind::Video,
-        "mp3" | "wav" | "flac" | "aac" | "m4a" | "ogg" | "opus" | "aiff" | "aif" => {
-            AssetKind::Audio
-        }
-        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "tif" | "tiff" | "heic" | "heif" => {
-            AssetKind::Image
-        }
-        "cube" => AssetKind::Lut,
-        "ttf" | "otf" | "ttc" => AssetKind::Font,
-        _ => return None,
-    })
+    let known = MEDIA_ENDINGS.iter();
+    let mut known = known.filter(|(_, endings)| endings.contains(&extension.as_str()));
+    known.next().map(|(kind, _)| *kind)
 }
 
 /// File systems cap a name at 255 bytes; the rest is for the `-N` suffix and the extension.
@@ -714,6 +729,16 @@ impl ProjectStore {
         source: &Path,
         kind: Option<AssetKind>,
     ) -> Result<ImportPlan, StoreError> {
+        self.plan_import_for(&self.project, source, kind)
+    }
+
+    /// The same for a changed copy of the project, whose media is in this folder too.
+    pub fn plan_import_for(
+        &self,
+        project: &Project,
+        source: &Path,
+        kind: Option<AssetKind>,
+    ) -> Result<ImportPlan, StoreError> {
         let meta = fs::metadata(source).map_err(io_error(source.display().to_string()))?;
         if !meta.is_file() {
             return Err(StoreError::NotAFile(source.to_path_buf()));
@@ -761,7 +786,7 @@ impl ProjectStore {
             .map(str::to_ascii_lowercase)
             .unwrap_or_default();
         let mut candidates = Vec::new();
-        for asset in &self.project.assets {
+        for asset in &project.assets {
             let Some(path) = self.resolve_media(&asset.path)? else {
                 continue;
             };

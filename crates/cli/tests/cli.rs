@@ -78,17 +78,67 @@ fn stderr(out: &Output) -> String {
     String::from_utf8_lossy(&out.stderr).into_owned()
 }
 
+/// A sound that can be read, of 0.1 seconds.
+fn write_sound(path: &std::path::Path) {
+    let mut file = b"RIFF\xa4\x0c\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+    file.extend(16_000_u32.to_le_bytes());
+    file.extend(32_000_u32.to_le_bytes());
+    file.extend(b"\x02\0\x10\0data\x80\x0c\0\0");
+    file.resize(44 + 3200, 0);
+    std::fs::write(path, file).unwrap();
+}
+
+fn write_picture(path: &std::path::Path) {
+    let file = std::fs::File::create(path).unwrap();
+    let mut picture = png::Encoder::new(file, 16, 16).write_header().unwrap();
+    picture.write_image_data(&[90; 256]).unwrap();
+}
+
+#[test]
+fn import_refuses_files_that_are_no_media() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = project_in(&tmp);
+    let import = |name: &str, bytes: &[u8]| {
+        let file = tmp.path().join(name);
+        std::fs::write(&file, bytes).unwrap();
+        reframe(&["import", folder.to_str().unwrap(), file.to_str().unwrap()])
+    };
+    let mut refused = vec![import("empty.mp4", b"")];
+    if cfg!(feature = "render") {
+        refused.push(import("broken.mp4", b"garbage"));
+        refused.push(import(
+            "truncated.mp4",
+            b"\0\0\0\x18ftypisom\0\0\x02\0isomiso2\0\0\xff\xffmdat",
+        ));
+    } else {
+        let unknown = import("broken.mp4", b"garbage");
+        assert!(
+            stderr(&unknown).contains("not checked"),
+            "{}",
+            stderr(&unknown)
+        );
+    }
+    for out in refused {
+        assert_eq!(out.status.code(), Some(2), "{}", stdout(&out));
+    }
+    assert!(!folder.join("media/empty.mp4").exists());
+    assert_eq!(
+        folder.join("media/broken.mp4").exists(),
+        !cfg!(feature = "render")
+    );
+}
+
 #[test]
 fn import_then_ops_apply_builds_a_timeline() {
     let tmp = tempfile::tempdir().unwrap();
     let folder = project_in(&tmp);
     let f = folder.to_str().unwrap();
-    let media = tmp.path().join("clip.mp4");
-    std::fs::write(&media, b"not really a video").unwrap();
+    let media = tmp.path().join("clip.png");
+    write_picture(&media);
     let imported = reframe(&["import", f, media.to_str().unwrap()]);
     assert!(imported.status.success(), "{}", stderr(&imported));
     assert!(stdout(&imported).contains("as asset 2"));
-    assert!(folder.join("media/clip.mp4").is_file());
+    assert!(folder.join("media/clip.png").is_file());
 
     let ops = tmp.path().join("ops.json");
     std::fs::write(
@@ -151,7 +201,7 @@ fn ops_apply_sets_auto_duck_and_classical_vocal_mode() {
     let folder = project_in(&tmp);
     let f = folder.to_str().unwrap();
     let media = tmp.path().join("tone.wav");
-    std::fs::write(&media, b"audio placeholder").unwrap();
+    write_sound(&media);
     let imported = reframe(&["import", f, media.to_str().unwrap()]);
     assert!(imported.status.success(), "{}", stderr(&imported));
 
@@ -326,7 +376,7 @@ fn import_rejects_unknown_media() {
     std::fs::write(&text, "x").unwrap();
     let out = reframe(&["import", f, text.to_str().unwrap()]);
     assert_eq!(out.status.code(), Some(2));
-    assert!(stderr(&out).contains("cannot tell what kind"));
+    assert!(stderr(&out).contains("notes.txt"));
 }
 
 #[test]
@@ -555,7 +605,7 @@ fn camera_command_applies_clears_and_refuses_unknown_presets() {
     let folder = project_in(&tmp);
     let folder_arg = folder.to_str().unwrap();
     let media = tmp.path().join("camera.png");
-    std::fs::write(&media, b"registered fixture media").unwrap();
+    write_picture(&media);
     let imported = reframe(&["import", folder_arg, media.to_str().unwrap()]);
     assert!(imported.status.success(), "{}", stderr(&imported));
 

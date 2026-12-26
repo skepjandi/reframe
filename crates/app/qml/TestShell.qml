@@ -442,7 +442,7 @@ QtObject {
         t.same(compare.log, [["choose_version", { draft: 4 }]], "another one can take its place later")
         t.clear()
 
-        var ex = t.make('ExportSheet { property var started: null; property int cancels: 0; onStartRequested: (o, ext) => started = o; onCancelRequested: cancels++;'
+        var ex = t.make('ExportSheet { property var started: null; property int cancels: 0; property int shares: 0; property int photos: 0; onShareRequested: shares++; onPhotosRequested: photos++; onStartRequested: (o, ext) => started = o; onCancelRequested: cancels++;'
             + ' canvasWidth: 1080; canvasHeight: 1920; canvasFps: 30; resolutions: [720, 1080, 2160];'
             + ' presets: [{id: "mp4_h264", label: "MP4", extension: "mp4", kind: "video", lossy: true}, {id: "mp3", label: "MP3", extension: "mp3", kind: "audio"}] }')
         ex.open()
@@ -467,6 +467,31 @@ QtObject {
         t.tap(t.at(findByName(ex.contentItem, "Done")))
         t.pause()
         t.check(!ex.opened, "Done closes the export sheet")
+        // a phone hides the place it writes to, so the file has to get out of the app
+        t.check(!findByName(ex.contentItem, "Share"), "a file that can be found needs no Share")
+        ex.system = "android"
+        ex.resultPending = true
+        ex.open()
+        t.pause()
+        t.check(!findByName(ex.contentItem, "Share").enabled, "Share waits until the file is in its place")
+        ex.kept = { place: "Movies/Reframe", failed: 0 }
+        t.pause()
+        t.eq(ex.outcome, "Saved to Movies/Reframe on this device", "Android says the folder")
+        t.tap(t.at(findByName(ex.contentItem, "Share")))
+        t.eq(ex.shares, 1, "Share reaches the host")
+        ex.system = "ios"
+        ex.kept = null
+        t.pause()
+        t.tap(t.at(findByName(ex.contentItem, "Save to Photos")))
+        t.eq(ex.photos, 1, "Save to Photos reaches the host")
+        ex.kept = { place: "", failed: 1 }
+        t.pause()
+        t.check(ex.lost && findByName(ex.contentItem, "Save to Photos") !== null, "a refusal can be tried again")
+        ex.status = { state: "finished", fraction: 1, output: "/m/out.mp3", error: "" }
+        t.pause()
+        t.check(!findByName(ex.contentItem, "Save to Photos"), "Photos takes no sound")
+        ex.close()
+        t.pause()
         t.clear()
         t.setClass("desktop")
     }

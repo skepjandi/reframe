@@ -17,6 +17,7 @@ pub mod qobject {
         fn languages() -> Vec<String>;
         fn right_to_left() -> bool;
         fn translated(text: &str) -> String;
+        fn settings_folder(program: &str) -> String;
     }
 
     extern "RustQt" {

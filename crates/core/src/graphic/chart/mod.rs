@@ -23,7 +23,7 @@ pub const MAX_SERIES: usize = 20;
 pub const MAX_STATES: usize = 200;
 /// All numbers of a chart together, in every state.
 pub const MAX_VALUES: usize = 20_000;
-const MAX_VALUE: f64 = 1e15;
+pub const MAX_VALUE: f64 = 1e15;
 
 /// Colours that people with any kind of colour vision can tell apart (Okabe and Ito), for series
 /// without one of their own.
