@@ -30,6 +30,7 @@ FocusScope {
     property string currentProjectFolder: ""
     // the canvas in words, under the name in the phone's top bar ("1080 × 1920 · 30 fps")
     property string canvasSummary: ""
+    property bool unsaved: false // there are changes since the last save
     property bool canExport: false
     // the export in flight ({state, fraction}); the top bar shows its progress on every tool
     property var exportStatus: ({ state: "idle", fraction: 0 })
@@ -38,6 +39,7 @@ FocusScope {
     property bool canRedo: false
     property bool updatesSupported: false
     property var tracks: []
+    property var captions: []
     property var markers: []
     property real playhead: 0
     property real pixelsPerSecond: 80
@@ -53,6 +55,10 @@ FocusScope {
     property string tool: "media"
     // over the timeline while there is something to show in it
     property Component barsSlot: null
+    // edits of a crashed session that wait to be recovered or discarded; nothing can be edited before
+    property int waitingEdits: 0
+    signal recoverRequested
+    signal recoveryDiscardRequested
     property bool stageTaken: false // taps on the picture are for what is on it
     property var tools: [
         { id: "media", icon: "folder", label: qsTr("Media") },
@@ -78,6 +84,70 @@ FocusScope {
         { id: "smart", icon: "sparkles", label: qsTr("Smart tools") },
         { id: "chat", icon: "bot", label: qsTr("Chat") }
     ]
+    readonly property var toolGroups: [
+        { id: "media", icon: "folder", label: qsTr("Media"), tools: ["media"] },
+        { id: "audio", icon: "audio-lines", label: qsTr("Audio"), tools: ["audio"] },
+        { id: "text", icon: "type", label: qsTr("Text"), tools: ["text"] },
+        { id: "graphics", icon: "package", label: qsTr("Graphics"), tools: ["library", "stickers", "draw", "templates", "charts"] },
+        { id: "effects-group", icon: "sparkles", label: qsTr("Effects"), tools: ["effects", "transitions", "animations", "filters", "mask", "chroma"] },
+        { id: "colour-group", icon: "palette", label: qsTr("Colour"), tools: ["color", "adjust"] },
+        { id: "captions", icon: "captions", label: qsTr("Captions"), tools: ["captions"] },
+        { id: "canvas-group", icon: "ratio", label: qsTr("Canvas and brand"), tools: ["canvas", "brand"] },
+        { id: "smart-group", icon: "wand-sparkles", label: qsTr("Smart tools"), tools: ["smart", "teleprompter"] }
+    ]
+    readonly property var railTools: toolGroups.map(function (group) {
+        return { id: group.id, icon: group.icon, label: group.label }
+    })
+    property var _lastToolByGroup: ({})
+    readonly property var activeToolGroup: {
+        for (var i = 0; i < toolGroups.length; i++)
+            if (toolGroups[i].tools.indexOf(tool) >= 0)
+                return toolGroups[i]
+        return toolGroups[0]
+    }
+    readonly property var activeGroupTools: {
+        var result = []
+        for (var i = 0; i < activeToolGroup.tools.length; i++) {
+            var id = activeToolGroup.tools[i]
+            if (id !== "adjust" || !LayoutClass.desktop)
+                result.push({ id: id, label: toolLabel(id) })
+        }
+        return result
+    }
+    readonly property int activeGroupIndex: {
+        for (var i = 0; i < activeGroupTools.length; i++)
+            if (activeGroupTools[i].id === tool)
+                return i
+        return 0
+    }
+    function chooseToolGroup(id) {
+        for (var i = 0; i < toolGroups.length; i++) {
+            var group = toolGroups[i]
+            if (group.id !== id)
+                continue
+            var next = _lastToolByGroup[id]
+            if (group.tools.indexOf(next) < 0 || (next === "adjust" && LayoutClass.desktop))
+                next = group.tools[0]
+            tool = next
+            toolPicked(next)
+            return
+        }
+    }
+    function chooseGroupTool(index) {
+        if (index < 0 || index >= activeGroupTools.length)
+            return
+        var id = activeGroupTools[index].id
+        _lastToolByGroup[activeToolGroup.id] = id
+        tool = id
+        toolPicked(id)
+    }
+    onToolChanged: {
+        for (var i = 0; i < toolGroups.length; i++)
+            if (toolGroups[i].tools.indexOf(tool) >= 0) {
+                _lastToolByGroup[toolGroups[i].id] = tool
+                break
+            }
+    }
     property var toolSlots: ({})
     // The keymap the global keys dispatch against (id -> sequences, the `shortcuts` snapshot's
     // `bindings`; the defaults keep the shell working on its own), and the groups the shortcut
@@ -111,6 +181,7 @@ FocusScope {
     property alias toasts: toastHost
     property alias toolPanel: dockedPanel
     readonly property bool hasSelection: timelineView.selection.length > 0
+    property var _focusAtPointerPress: null
     // the clip picked last, which the inspector shows too (the phone's toolbar adapts to its kind), or null
     readonly property var selectedClip: {
         if (!hasSelection)
@@ -145,7 +216,10 @@ FocusScope {
     signal seekRequested(real ticks)
     signal stepFramesRequested(int frames)
     signal importRequested
+    signal addMediaRequested // from the empty player, once there is media
     signal toolPicked(string id)
+    signal captionTimesEdited(string id, var clip, real start, real end)
+    signal captionRequested(string id, var clip, int lane, real start)
     signal renameRequested(string name)
     signal duplicateRequested
     signal backRequested
@@ -218,7 +292,9 @@ FocusScope {
         var picture = kind !== "audio"
         var media = kind === "video" || kind === "audio" || kind === "image"
         var list = [{ id: "back", icon: "chevron-left", label: qsTr("Tools") },
-                    { id: "split", icon: "scissors", label: qsTr("Split") }]
+                    { id: "split", icon: "scissors", label: qsTr("Split") },
+                    { id: "delete", icon: "trash", label: qsTr("Delete") },
+                    { id: "duplicate", icon: "copy", label: qsTr("Duplicate") }]
         if (!audio)
             list.push({ id: "adjust", icon: "sliders-horizontal", label: qsTr("Adjust") })
         if (media)
@@ -234,11 +310,9 @@ FocusScope {
             list.push({ id: "mask", icon: "vector-square", label: qsTr("Mask") })
             list.push({ id: "chroma", icon: "droplet", label: qsTr("Chroma key") })
         }
-        list.push({ id: "duplicate", icon: "copy", label: qsTr("Duplicate") })
         if (kind === "video" || kind === "image")
             list.push({ id: "crop", icon: "crop", label: qsTr("Crop") })
         list.push({ id: "more", icon: "ellipsis", label: qsTr("More") })
-        list.push({ id: "delete", icon: "trash", label: qsTr("Delete") })
         return list
     }
     function toolLabel(id) {
@@ -323,7 +397,13 @@ FocusScope {
         else if (event.key === Qt.Key_Back && playerFrame.fullscreen) root.fullscreenToggled(false)
         else if (event.key === Qt.Key_Back && dockedPanel.opened) dockedPanel.close()
         else if (event.key === Qt.Key_Back && Theme.phone) root.backRequested()
-        else return
+        else {
+            var focused = root.Window.activeFocusItem
+            if (focused && focused.cursorPosition !== undefined)
+                return
+            if (!timelineView.dispatchKey(event.key, event.modifiers))
+                return
+        }
         event.accepted = true
     }
 
@@ -333,14 +413,34 @@ FocusScope {
     }
 
     TapHandler {  // a click outside a text field ends the typing in it
-        onPressedChanged: {
-            var item = root.Window.activeFocusItem
-            if (!pressed || !item || item.cursorPosition === undefined)
+        onPressedChanged: if (pressed) root._focusAtPointerPress = root.Window.activeFocusItem
+        onTapped: eventPoint => {
+            var item = root._focusAtPointerPress
+            root._focusAtPointerPress = null
+            if (!item || item !== root.Window.activeFocusItem || item.cursorPosition === undefined)
                 return
-            var p = item.mapFromItem(root, point.position.x, point.position.y)
+            var p = item.mapFromItem(root, eventPoint.position.x, eventPoint.position.y)
             if (p.x < 0 || p.y < 0 || p.x > item.width || p.y > item.height)
                 root.forceActiveFocus()
         }
+    }
+
+    // Scrolls to the text field in use, when the keyboard has made its panel smaller.
+    function revealFocus() {
+        var item = phoneLayout.typing ? root.Window.activeFocusItem : null
+        var view = item ? item.parent : null
+        while (view && (view.contentY === undefined || view.contentItem === undefined))
+            view = view.parent
+        if (!view)
+            return
+        var top = item.mapToItem(view.contentItem, 0, 0).y
+        if (top < view.contentY || top + item.height > view.contentY + view.height)
+            view.contentY = Format.clamp(top - Theme.space4, 0, Math.max(0, view.contentHeight - view.height))
+    }
+
+    Connections {
+        target: root.Window.window
+        function onActiveFocusItemChanged() { Qt.callLater(root.revealFocus) }
     }
 
     readonly property Component toolPanelSlot: tool === "chat" ? (chatting ? null : chatSlot) : toolSlots[tool] !== undefined ? toolSlots[tool] : mediaSlot
@@ -361,11 +461,12 @@ FocusScope {
         hasMedia: root.hasMedia
         keySequences: root.keySequences
         compact: Theme.phone && !fullscreen
-        tapPlays: !root.stageTaken
+        tappable: !root.stageTaken
         onPlayToggled: p => root.playToggled(p)
         onSeekRequested: t => root.seekRequested(t)
         onStepRequested: n => root.stepFramesRequested(n)
         onImportRequested: root.importRequested()
+        onAddRequested: root.addMediaRequested()
         // the frame and its handles live in the fitted canvas rectangle, not over the transport below it
         Loader {
             x: playerFrame.stageRect.x
@@ -410,6 +511,16 @@ FocusScope {
             anchors.fill: parent
             anchors.margins: Theme.phone ? 0 : Theme.space1
             spacing: 0
+            NoticeBar {
+                id: recoveryBar
+                visible: root.waitingEdits > 0
+                Layout.fillWidth: true
+                Layout.margins: Theme.space1
+                text: root.waitingEdits === 1 ? qsTr("1 edit from a session that closed unexpectedly is waiting")
+                                              : qsTr("%n edits from a session that closed unexpectedly are waiting", "", root.waitingEdits)
+                Btn { text: qsTr("Recover"); name: qsTr("Recover the edits"); onActivated: root.recoverRequested() }
+                Btn { text: qsTr("Discard"); name: qsTr("Discard the edits"); variant: "ghost"; onActivated: root.recoveryDiscardRequested() }
+            }
             RowLayout {
                 id: timelineTools
                 visible: !Theme.phone
@@ -420,7 +531,7 @@ FocusScope {
                 IconBtn { size: timelineTools.toolSize; icon: "undo-2"; name: qsTr("Undo"); enabled: root.canUndo; onActivated: root.undoRequested() }
                 IconBtn { size: timelineTools.toolSize; icon: "redo-2"; name: qsTr("Redo"); enabled: root.canRedo; onActivated: root.redoRequested() }
                 Rectangle { Layout.alignment: Qt.AlignVCenter; width: Theme.borderWidth; height: Theme.iconSize; color: Theme.border }
-                IconBtn { size: timelineTools.toolSize; icon: "scissors"; name: qsTr("Split at playhead"); onActivated: timelineView.splitAt(timelineView.playhead) }
+                IconBtn { size: timelineTools.toolSize; icon: "scissors"; name: qsTr("Split at playhead"); enabled: timelineView.canSplitAt(timelineView.playhead); onActivated: timelineView.splitAt(timelineView.playhead) }
                 IconBtn {
                     size: timelineTools.toolSize
                     icon: "trash"
@@ -476,6 +587,7 @@ FocusScope {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 tracks: root.tracks
+                captions: root.captions
                 markers: root.markers
                 playhead: root.playhead
                 duration: root.duration
@@ -487,6 +599,16 @@ FocusScope {
                 marked: root.markedClips
                 keySequences: root.keySequences
                 onClipMenuRequested: (clip, x, y) => clipMenuPopup.popupAt(x, y)
+                onCaptionTimesEdited: (id, clip, start, end) => root.captionTimesEdited(id, clip, start, end)
+                onCaptionOpened: (id, clip, lane, start) => {
+                    if (Theme.phone)
+                        root.pickPhoneTool("captions")
+                    else {
+                        root.tool = "captions"
+                        root.toolPicked("captions")
+                    }
+                    root.captionRequested(id, clip, lane, start)
+                }
                 onMarkerMenuRequested: (id, x, y) => {
                     markerMenu.marker = id
                     markerMenu.popupAt(x, y)
@@ -501,29 +623,47 @@ FocusScope {
     }
 
     // ---- top bar ----------------------------------------------------------------------------------
+    // On desktop systems it is the window's title bar too, and leaves room for the window's buttons.
+    WindowDragArea {
+        visible: topBar.visible && WindowChrome.shown && WindowChrome.dialogs === 0 // WindowFrame has one over dialogs
+        width: parent.width
+        height: body.y
+        controls: topBar
+    }
     RowLayout {
         id: topBar
         visible: !Theme.phone
-        x: Theme.space2
-        y: Theme.space2
-        width: parent.width - 2 * Theme.space2
+        x: Theme.space2 + WindowChrome.leftInset
+        y: (body.y - height) / 2
+        width: parent.width - x - Theme.space2 - WindowChrome.rightInset
         height: Theme.controlHeight
         spacing: Theme.space2
         BrandMark { size: Theme.iconSize + Theme.space1 }
         Txt { text: "reframe"; font.weight: Font.DemiBold; font.pixelSize: Theme.fontSizeTitle; Accessible.ignored: true }
 
+        Item { Layout.fillWidth: true }
         // The project name is an editable, quiet ghost button.
         Btn {
             id: nameButton
             text: root.projectName
             icon: "pencil"
             name: qsTr("Rename project")
-            tip: qsTr("Rename project")
+            tip: root.unsaved ? qsTr("Rename project. It has changes that are not saved") : qsTr("Rename project")
             variant: "ghost"
+            Badge {
+                objectName: "unsavedMark"
+                visible: root.unsaved
+                tone: "accent"
+                x: Math.min((nameButton.width + nameButton.implicitWidth) / 2 - Theme.pad + Theme.space2, nameButton.width - width)
+                anchors.verticalCenter: parent.verticalCenter
+                Accessible.ignored: true // the button says it
+            }
             Layout.fillWidth: true
             Layout.minimumWidth: Theme.space6
+            Layout.maximumWidth: implicitWidth
             onActivated: root.openRename()
         }
+        Item { Layout.fillWidth: true }
         Segmented {
             name: qsTr("Workspace")
             model: [{ value: "chat", label: qsTr("Chat") }, { value: "edit", label: qsTr("Edit") }]
@@ -532,9 +672,10 @@ FocusScope {
         }
         Progress {
             visible: root.exportStatus.state === "running"
-            Layout.preferredWidth: Theme.space6 * 4
+            Layout.preferredWidth: roomForLabel
             value: root.exportStatus.fraction
             label: qsTr("Exporting")
+            cancelName: qsTr("Stop the export")
             cancellable: true
             onCanceled: root.exportCancelRequested()
         }
@@ -560,7 +701,7 @@ FocusScope {
         id: body
         visible: !Theme.phone
         x: Theme.space2
-        y: topBar.y + topBar.height + Theme.space2
+        y: Math.max(Theme.titleBarHeight, WindowChrome.height)
         width: parent.width - 2 * Theme.space2
         height: parent.height - y - Theme.space2
 
@@ -617,7 +758,7 @@ FocusScope {
             SplitPane {
                 id: top
                 SplitView.fillHeight: true
-                SplitView.minimumHeight: 160
+                SplitView.minimumHeight: 340
                 orientation: Qt.Horizontal
                 storeKey: "shell.top." + LayoutClass.name
                 name: qsTr("Panel divider")
@@ -627,11 +768,11 @@ FocusScope {
                     spacing: Theme.space2
                     ToolRail {
                         id: rail
-                        model: root.tools
-                        selection: root.tool
+                        model: root.railTools
+                        selection: root.activeToolGroup.id
                         collapsed: LayoutClass.tablet
                         Layout.fillHeight: true
-                        onPicked: id => { root.tool = id; root.toolPicked(id) }
+                        onPicked: id => root.chooseToolGroup(id)
                     }
                     Item {
                         Layout.fillWidth: true
@@ -650,7 +791,19 @@ FocusScope {
                                 anchors.fill: parent
                                 visible: !LayoutClass.tablet || tabs.current === 0
                                 title: root.toolLabel(root.tool)
+                                TabStrip {
+                                    id: groupTabs
+                                    visible: root.activeGroupTools.length > 1
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    model: root.activeGroupTools
+                                    selection: root.activeGroupIndex
+                                    name: qsTr("%1 tools").arg(root.activeToolGroup.label)
+                                    onPicked: index => root.chooseGroupTool(index)
+                                }
                                 SlotHost {
+                                    anchors.topMargin: groupTabs.visible ? groupTabs.height + Theme.space1 : 0
                                     slot: root.toolPanelSlot
                                     emptyTitle: root.toolLabel(root.tool)
                                     emptyHint: qsTr("Import media to begin")
@@ -675,7 +828,7 @@ FocusScope {
                     SplitView.minimumWidth: 320 // the time and the buttons to play, with room around
                     Panel {
                         anchors.fill: parent
-                        title: qsTr("Player")
+                        title: root.height <= 640 ? "" : qsTr("Player")
                         Item {
                             id: deskPlayerHost
                             anchors.fill: parent
@@ -702,7 +855,9 @@ FocusScope {
             Item {
                 id: deskTimelineHost
                 SplitView.preferredHeight: vertical.stored(1, timelineBox.implicitHeight)
-                SplitView.minimumHeight: timelineBox.implicitHeight * 0.6
+                SplitView.minimumHeight: Math.min(timelineBox.implicitHeight * 0.6,
+                        timelineTools.height + Theme.rulerHeight
+                        + Math.max(1, root.tracks.length) * timelineView.trackPitch + Theme.space2)
             }
         }
     }
@@ -716,14 +871,18 @@ FocusScope {
         anchors.fill: parent
         anchors.leftMargin: root.SafeArea.margins.left
         anchors.rightMargin: root.SafeArea.margins.right
-        // the keyboard pushes the chat up; the player gives way but stays
-        readonly property real keyboard: root.chatting && Qt.inputMethod.visible ? Qt.inputMethod.keyboardRectangle.height : 0
+        // The keyboard pushes the chat or the panel up; the player gives way but stays. Without that the
+        // system moves the whole window, and what a finger was on with it.
+        readonly property real keyboard: LayoutClass.keyboardHeight
+        readonly property bool typing: keyboard > 0 && dockedPanel.opened && !root.chatting
         anchors.bottomMargin: keyboard
+        onTypingChanged: Qt.callLater(root.revealFocus)
         columns: root.landscape ? 2 : 1
         rowSpacing: 0
         columnSpacing: 0
 
         PhoneTopBar {
+            visible: !(phoneLayout.typing && root.landscape)
             Layout.fillWidth: true
             Layout.columnSpan: root.landscape ? 2 : 1
             projectName: root.projectName
@@ -749,6 +908,7 @@ FocusScope {
                 Layout.minimumHeight: Theme.rowTall
             }
             PhoneTransport {
+                visible: !phoneLayout.typing
                 Layout.fillWidth: true
                 position: root.playhead
                 duration: root.duration
@@ -767,7 +927,7 @@ FocusScope {
             Layout.fillWidth: true
             Layout.fillHeight: root.landscape
             Layout.preferredWidth: root.landscape ? Math.round(phoneLayout.width * 0.54) : -1
-            Layout.preferredHeight: root.landscape ? -1 : root.chatting ? Math.round(phoneLayout.height * 0.55) : phoneTimelineHost.preferredHeight + bottomArea.Layout.preferredHeight
+            Layout.preferredHeight: root.landscape ? -1 : root.chatting ? Math.round(phoneLayout.height * 0.55) : (phoneTimelineHost.visible ? phoneTimelineHost.preferredHeight : 0) + bottomArea.Layout.preferredHeight
             spacing: 0
             Rectangle {
                 visible: root.chatting
@@ -783,10 +943,12 @@ FocusScope {
             }
             Item {
                 id: phoneTimelineHost
-                visible: !root.chatting
+                visible: !root.chatting && !phoneLayout.typing
                 // rows of tracks shown: a panel below leaves two, the toolbar up to four
                 readonly property int rows: dockedPanel.opened ? (root.height >= 760 ? 2 : 1) : Math.max(2, Math.min(4, root.tracks.length))
                 readonly property real wanted: Theme.rulerHeight + rows * timelineView.trackPitch + Theme.trackGap
+                        + (dockedPanel.opened ? 0 : timelineView.trackOffset)
+                        + (recoveryBar.visible ? recoveryBar.implicitHeight + 2 * Theme.space1 : 0)
                 property real preferredHeight: wanted
                 Behavior on preferredHeight { NumberAnimation { duration: Theme.durationMed; easing.type: Theme.easing } }
                 Layout.fillWidth: true
@@ -813,24 +975,44 @@ FocusScope {
                     visible: !dockedPanel.opened
                     horizontal: true
                     sticky: false
-                    model: root.hasSelection ? root.clipTools : root.tools
-                    current: ""
+                    model: root.hasSelection ? root.clipTools : root.railTools
+                    current: root.hasSelection ? "" : root.activeToolGroup.id
                     name: qsTr("Tools")
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
                     anchors.topMargin: Theme.borderWidth
                     height: implicitHeight
-                    onPicked: id => root.pickPhoneTool(id)
+                    onPicked: id => {
+                        if (root.hasSelection)
+                            root.pickPhoneTool(id)
+                        else {
+                            root.chooseToolGroup(id)
+                            dockedPanel.open()
+                        }
+                    }
                 }
                 DockedPanel {
                     id: dockedPanel
+                    onHeightChanged: Qt.callLater(root.revealFocus)
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
-                    panelHeight: root.landscape ? Math.round(root.height * 0.6) : Math.max(Theme.rowTall * 4, Math.min(Theme.rowTall * 6, Math.round(root.height * 0.4)))
+                    panelHeight: phoneLayout.typing ? Math.round(phoneLayout.height * (root.landscape ? 1 : 0.6)) : root.landscape ? Math.round(root.height * 0.6) : Math.max(Theme.rowTall * 4, Math.min(Theme.rowTall * 6, Math.round(root.height * 0.4)))
                     title: root.toolLabel(root.tool)
+                    TabStrip {
+                        id: phoneGroupTabs
+                        visible: root.activeGroupTools.length > 1
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        model: root.activeGroupTools
+                        selection: root.activeGroupIndex
+                        name: qsTr("%1 tools").arg(root.activeToolGroup.label)
+                        onPicked: index => root.chooseGroupTool(index)
+                    }
                     SlotHost {
+                        anchors.topMargin: phoneGroupTabs.visible ? phoneGroupTabs.height + Theme.space1 : 0
                         slot: root.toolPanelSlot
                         emptyTitle: root.toolLabel(root.tool)
                         emptyHint: qsTr("Import media to begin")
@@ -943,8 +1125,11 @@ FocusScope {
             text: root.projectName
         }
     }
+    // Messages are shown over the start page too.
+    property Item toastParent: root
     ToastHost {
         id: toastHost
+        parent: root.toastParent
         anchors.fill: parent
         bottomInset: Theme.phone ? Theme.toolbarHeight + root._safeBottom : 0
     }

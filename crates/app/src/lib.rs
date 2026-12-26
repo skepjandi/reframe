@@ -31,6 +31,12 @@ unsafe extern "C" {
     fn reframe_language_engine(engine: *mut core::ffi::c_void);
 }
 
+#[cfg(any(windows, target_os = "macos"))]
+unsafe extern "C" {
+    /// Defined in `cpp/window_chrome_macos.mm` and `cpp/window_chrome_windows.cpp`.
+    fn reframe_adopt_window_chrome();
+}
+
 #[cfg(target_os = "android")]
 unsafe extern "C" {
     /// Defined in `cpp/media_picker_android.cpp`.
@@ -160,6 +166,11 @@ where
     unsafe { reframe_set_window_icon() };
     // SAFETY: the application object exists, and this is its thread.
     unsafe { reframe_watch_hdr_windows() };
+    #[cfg(any(windows, target_os = "macos"))]
+    // SAFETY: the application object exists, and this is its thread.
+    unsafe {
+        reframe_adopt_window_chrome();
+    }
     if let Some(app) = app.as_mut() {
         let mut font = QFont::default();
         font.set_family(&QString::from(UI_FONT_FAMILY));

@@ -6,6 +6,8 @@
      (docs/wiki/security.md, Network). FOREGROUND_SERVICE and its types let an export or the agent go
      on while another app is open (surf.reframe.WorkService); POST_NOTIFICATIONS shows that, if the
      user agrees. scripts/check-android-permissions.sh keeps it at that.
+     enableOnBackInvokedCallback: for apps that target API 36 Android no longer sends the Back key, which Qt 6.9 and
+     our QML wait for, unless the app says no here.
      Media comes from the system photo picker and document picker (surf.reframe.ReframeActivity), which need no permission. Backups are off. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="surf.reframe"
@@ -29,6 +31,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="reframe"
         android:allowBackup="false"
+        android:enableOnBackInvokedCallback="false"
         android:fullBackupOnly="false">
         <activity
             android:name="surf.reframe.ReframeActivity"

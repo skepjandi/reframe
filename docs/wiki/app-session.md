@@ -117,7 +117,7 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | `open_project` | `folder` (path) | data: `missing_media` `[{asset, path}]`, `migrated_from` (number or null), `unavailable` `[{clip, what, id}]` (effects and animations this build does not have; kept, but not drawn), `recoverable_ops` (count), `journal_damaged` (bool) | The folder is not a project, or is locked by another process, or is already open ("that project is already open") |
 | `save_project` | — | — | Scratch project: "this project has no folder yet; use save_project_as" |
 | `save_project_as` | `folder` (path) | — | The project already has a folder; the store cannot be created there |
-| `recover_project` | — | data: `applied`, `journal_damaged`, `stopped_early` | Scratch project: "there is nothing to recover". The window offers it after `open_project` reports `recoverable_ops` |
+| `recover_project` | — | data: `applied`, `journal_damaged`, `stopped_early` | Scratch project: "there is nothing to recover". The window offers it after `open_project` reports `recoverable_ops`. Until then every edit and save is refused with data `{recovery: count}` and no `last_error`; the window then asks again |
 | `discard_recovery` | — | — | "there is nothing to discard" |
 | `recent_projects` | — | data: the recent list `[{path, name, folder, exists}]` (same as the `recent` property); `folder` is the project folder's own name | — |
 | `forget_recent` | `folder` (path) | — | — (a missing config directory is fine) |
@@ -143,6 +143,7 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | Action | Arguments | Notes |
 |--------|-----------|-------|
 | `select` | `clips?` (array of ids, default none), `mode?` `"replace"` \| `"add"` \| `"toggle"` (default replace) | |
+| `select_under` | `x`, `y` in canvas pixels | A click on the picture: selects the topmost clip there at the playhead, or nothing; data: `{clip: id \| null}`. Of a graphic only what is drawn counts; clips on locked and hidden tracks and adjustment layers are passed over |
 | `select_track` | `track?` (id or null) | Selects a track's clips; null clears it. "that track does not exist" |
 | `clear_selection` | — | |
 | `select_all` | — | Every clip on every track |
@@ -352,7 +353,7 @@ One graphic can be open (`crates/session/src/drawing/`): a tap on the picture is
 | `export_captions` | `format`, `path?` (writes the file), `lane?` (0..3, default all lanes) | data: `{format, text}`, or `{format, path}` when `path` was given | "the project has no captions" |
 | `export_timeline` | `path`, `draw?` (`nothing`, `graphics`, `effects`) | data: `{path, lost: [{text, count, first}], drawing}` | Writes the cut as an OpenTimelineIO file ([Timelines for Other Editors](./timeline-export.md)). The project has to have a folder. `lost` names what does not go along, `first` in ticks |
 | `add_cue` | `text?` (default "Caption"), `start?`/`end?` (seconds, default playhead and 2 seconds later), `lane?` (0..3, default 0), `language?` | created: cue id. Inside a clip with sound the caption belongs to that clip | |
-| `update_cue` | `cue` (id), `clip?`, `text?`, `start?`/`end?` (seconds on the timeline) | | `clip` says on which clip the caption was edited, when several show it |
+| `update_cue` | `cue` (id), `clip?`, `text?`, `start_ticks?`/`end_ticks?` or `start?`/`end?` (seconds), on the timeline | | `clip` says on which clip the caption was edited, when several show it |
 | `remove_cue` | `cue` (id) | | |
 | `split_cue` | `cue` (id), `clip?`, `at?` (seconds, default playhead) | created: new cue id | The split point must be strictly inside the cue |
 | `merge_cues` | `cue` (id) | | Merges this cue with the next cue |
@@ -624,5 +625,5 @@ The session is tested without a window, because it has no Qt in it:
 - Timeline: selection, move, trim, split, delete, markers, snapping and zoom; ticks are passed to Rust. Track headers expose lock, mute/hide and audio solo controls; locked structural edits are refused by the core.
 - Inspector: generic boolean, choice and text/number property editors, keyframe toggle.
 - Tools: filter/effect parameter and keyframe controls, transition-in/out, clip animation in/out/loop, chroma-key and mask shape/feather/invert/expansion editors; canvas ratio and solid/blur-main/image backgrounds; transform and mask handles on the player. Caption cues can be added, edited, split, merged, styled and removed; files can be imported/exported by lane and language. The full-screen teleprompter (with recording) and shortcut customization are also wired. A dialog or menu keeps the pointer to itself; the mask's handles show only while the Mask tool is open, the clip's otherwise. Desktop and phone export options expose CRF/bitrate, classical scale and cover frame; desktop writes through its file dialog, while phone export writes to Movies and shows progress, cancellation and the outcome.
-- Crash recovery: opening a project that reports `recoverable_ops` shows a dialog to recover or discard the journal; the desktop top bar shows export progress with a cancel button on every tool, and failed or cancelled exports raise a toast. Verified by hand in a macOS 27 VM; other OSes and phones are not.
+- Crash recovery: opening a project that reports `recoverable_ops` shows a dialog to recover or discard the journal, and after *Decide later* a bar over the timeline with both; the desktop top bar shows export progress with a cancel button on every tool, and failed or cancelled exports raise a toast. Verified by hand in a macOS 27 VM; other OSes and phones are not.
 - Waveform rendering, media drag-and-drop into a timeline position and the track lock/mute controls are wired (see Media and Timeline above). Session tests cover clip editing, bilingual caption lanes, shortcuts, export options and the other flows. Phone and other OS editing workflows remain unverified.

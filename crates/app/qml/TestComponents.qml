@@ -120,13 +120,28 @@ QtObject {
     // ---- simple controls ------------------------------------------------------------------------------
     function controls() {
         t.setClass("desktop")
-        var btn = t.make('Btn { text: "Go"; x: 20; y: 20; property var log: []; onActivated: log.push("a") }')
+        var buttons = t.make('Item { width: 220; height: 80; Btn { id: before; text: "Before"; x: 20; y: 20 } Btn { id: action; text: "Go"; x: 120; y: 20; property var log: []; onActivated: log.push("a") } }')
+        var before = buttons.children[0], btn = buttons.children[1]
         t.click(t.at(btn))
         t.same(btn.log, ["a"], "Btn click activates")
-        btn.forceActiveFocus()
+        t.key(Qt.Key_Space)
+        t.eq(btn.log.length, 1, "Space after a pointer click does not press the button again")
+        before.forceActiveFocus()
+        t.key(Qt.Key_Tab)
         t.key(Qt.Key_Space)
         t.key(Qt.Key_Return)
-        t.eq(btn.log.length, 3, "Btn Space and Enter activate")
+        t.eq(btn.log.length, 3, "Tab focuses a button so Space and Enter activate it")
+        var focus = t.make('Item { x: 400; y: 20; width: 320; height: 100; property var log: []; Field { id: f; x: 20; y: 20; width: 120; name: "Name"; follows: "old"; onCommitted: x => parent.log.push("commit:" + x) } Btn { x: 180; y: 20; text: "Apply"; onActivated: parent.log.push("activate") } }')
+        var field = focus.children[0], apply = focus.children[1]
+        field.forceActiveFocus()
+        field.text = "new"
+        var p = t.at(apply)
+        t.drv.touch(0, 1, p.x, p.y)
+        t.settle()
+        t.check(field.activeFocus, "pressing a button does not steal focus from the field")
+        t.drv.touch(2, 1, p.x, p.y)
+        t.settle()
+        t.same(focus.log, ["commit:new", "activate"], "release commits the field before activating the button")
         t.tap(t.at(btn))
         t.eq(btn.log.length, 4, "Btn touch tap activates")
         btn.enabled = false
@@ -154,10 +169,12 @@ QtObject {
         t.clear()
 
         var tg = t.make('Toggle { text: "Snap"; x: 20; y: 20; property var log: []; onToggled: c => log.push(c) }')
+
         t.click(t.at(tg))
-        tg.forceActiveFocus()
+        tg.focus = false
+        t.key(Qt.Key_Tab)
         t.key(Qt.Key_Space)
-        t.same(tg.log, [true, false], "Toggle click and Space")
+        t.same(tg.log, [true, false], "Tab-focused toggle activates on Space")
         t.clear()
 
         var ck = t.make('Check { text: "Audio"; x: 20; y: 20; property var log: []; onToggled: c => log.push(c) }')
@@ -289,6 +306,33 @@ QtObject {
         t.settle()
         t.check(wrapped.implicitHeight > Theme.rowTall, "ActionRow grows to show wrapped descriptions")
         t.clear()
+        // at the size it has in a window of 1280 x 720 one caption can be edited without scrolling the panel
+        var few = t.make('CaptionPanel { width: 300; height: 330; property var log: []; property var cueList: [];'
+            + ' onCueOpened: (key, start) => { openCue = key; log.push(["open", key, start]) } onCueRemoveRequested: id => log.push(["remove", id]);'
+            + ' onCueTimesEdited: (id, clip, start, end) => log.push(["times", id, start, end]) }')
+        var made = []
+        for (var c = 0; c < 6; c++)
+            made.push({ id: c, clip: null, lane: 0, start: c * 705600000, end: (c + 1) * 705600000, text: "Line " + c, style: { color: "#FFFFFF", size: 48, bold: false } })
+        few.cues = made
+        t.settle()
+        var rows = findWhere(few, function (it) { return it.positionViewAtIndex !== undefined })
+        t.check(rows.height >= few.height * 0.5, "the list of captions has most of the panel: " + rows.height)
+        t.click(t.at(findByName(few, "Edit cue Line 1")))
+        t.pause()
+        t.same(few.log, [["open", "1:null", 705600000]], "a click opens a caption")
+        var shown = ["Caption text", "Caption start timecode", "Caption end timecode", "Remove caption"].map(function (name) { return findByName(few, name) })
+        t.check(shown.every(function (it) {
+            var y = it === null ? -1 : it.mapToItem(rows, 0, 0).y
+            return y >= 0 && y + it.height <= rows.height + 1
+        }), "its text, its times and Remove are in view")
+        shown[2].forceActiveFocus()
+        shown[2].text = "00:00:01:15"
+        t.key(Qt.Key_Return)
+        t.same(few.log[1], ["times", "1", 705600000, 1.5 * 705600000], "a time is typed as a timecode")
+        t.click(t.at(shown[3]))
+        t.same(few.log[few.log.length - 1], ["remove", "1"], "one caption can be removed")
+        t.clear()
+
         var fld = t.make('Field { name: "Search"; x: 20; y: 20; width: 240; clearable: true; property var log: []; onEdited: s => log.push(s); onAccepted: log.push("enter") }')
         t.click(t.at(fld))
         t.key(Qt.Key_A, 0, "a")
@@ -472,9 +516,9 @@ QtObject {
         t.check(!bs.opened && bs.log.length === 1, "BottomSheet Esc dismisses")
         t.clear()
 
-        var th = t.make('ToastHost { anchors.fill: parent }')
-        th.show("Saved", "success", "")
-        th.show("Failed", "error", "Retry")
+        var th = t.make('ToastHost { anchors.fill: parent; property var log: []; onActionTriggered: (id, index) => log.push([id, index]) }')
+        th.show("Saved", "success")
+        th.show("Failed", "error", ["Retry"])
         t.settle()
         t.eq(th.count, 2, "ToastHost shows toasts")
         th.dismiss(1)
@@ -482,6 +526,15 @@ QtObject {
         t.eq(th.count, 1, "ToastHost dismisses by id")
         th.clear()
         t.eq(th.count, 0, "ToastHost clear")
+        th.show("Saved", "success")
+        var done = th.show("Exported “holiday.mp4”", "success", ["Show in folder", "Open"], true)
+        t.settle()
+        t.click(t.at(findWhere(th, function (it) { return it.text === "Open" && it.activate !== undefined })))
+        t.same(th.log, [[done, 1]], "a toast tells which of its buttons was pressed")
+        t.pause(Theme.toastDuration + 300)
+        t.eq(th.count, 1, "one that stays is there until it is closed")
+        t.click(t.at(findByName(th, "Dismiss")))
+        t.eq(th.count, 0, "and goes then")
         t.clear()
 
         var sh = t.make('ShortcutSheet { }')
@@ -641,7 +694,82 @@ QtObject {
         t.key(Qt.Key_Space)
         t.same(pf.log[4], ["play", false], "Space pauses while playing")
         t.clear()
+
+        // the buttons to play stay where they are, whatever is selected
+        var steady = t.make('PlayerFrame { x: 0; y: 0; width: 700; height: 500; aspect: 1.7778; stageEmpty: true; duration: 7056000000; property var log: [];'
+            + ' onPlayToggled: p => log.push(["play", p]); onPictureTapped: (x, y) => log.push(["tap", x, y]); onPictureOpened: (x, y) => log.push(["open", x, y]);'
+            + ' onImportRequested: log.push("import"); onAddRequested: log.push("add") }')
+        t.settle()
+        var button = function (name) { return findByName(steady, name) }
+        var middle = function () { return t.at(button("Play")).x }
+        var home = middle()
+        t.near(home, 350, 1, "Play is in the middle of the player")
+        t.check(!button("Crop the clip").enabled && !button("Add a note on the picture").enabled, "what does not apply is there and disabled")
+        t.click(t.at(button("Import media")))
+        steady.hasMedia = true
+        t.settle()
+        t.click(t.at(button("Add to timeline")))
+        t.same(steady.log, ["import", "add"], "the empty stage imports, or adds what is imported")
+        steady.stageEmpty = false
+        t.settle()
+        t.eq(middle(), home, "clips on the timeline do not move Play")
+        steady.canCrop = true
+        t.settle()
+        t.eq(middle(), home, "nor does a selected clip")
+        steady.duration = 0
+        t.check(!button("Play").enabled && !button("Next frame").enabled, "there is nothing to play in an empty project")
+        steady.duration = 7056000000
+        for (var width = 300; width <= 900; width += 60) {
+            steady.width = width
+            t.settle()
+            var first = button("Previous frame"), last = button("Next frame"), view = button("Loop playback")
+            var right = last.mapToItem(steady, last.width, 0), beside = view.mapToItem(steady, 0, 0)
+            t.check(first.mapToItem(steady, 0, 0).x > 0 && right.x <= width && (beside.x >= right.x || beside.y > right.y),
+                    "the buttons do not overlap in a player " + width + " wide")
+        }
+        steady.width = 700
+        t.settle()
+
+        // a click is for what is on the picture, not for playing
+        var stage = steady.stageRect
+        var spot = t.at(steady, stage.x + stage.width / 4, stage.y + stage.height / 2)
+        steady.log = []
+        t.click(spot)
+        t.eq(steady.log.length, 1, "one click is one tap: " + JSON.stringify(steady.log))
+        t.eq(steady.log[0][0], "tap", "a click selects")
+        t.near(steady.log[0][1], 0.25, 0.01, "at its share of the width")
+        t.near(steady.log[0][2], 0.5, 0.01, "and of the height")
+        steady.log = []
+        t.drv.mouse(3, spot.x, spot.y, 1, 0)
+        t.settle()
+        t.same(steady.log.map(function (e) { return e[0] }), ["tap", "open"], "a double click selects and opens")
+        steady.log = []
+        steady.playing = true
+        t.click(spot)
+        t.same(steady.log, [["play", false]], "a click pauses while it plays")
+        t.clear()
+
+        var prompter = t.make('TeleprompterPanel { width: 300; height: 600 }')
+        t.settle()
+        var script = findByAccessibleName(prompter, "Teleprompter script")
+        t.check(Format.contrast(script.placeholderTextColor, Theme.field) >= 4.5, "the hint of the script box can be read")
+        t.clear()
     }
+
+    function findWhere(item, test) {
+        if (!item.visible)
+            return null
+        if (test(item))
+            return item
+        for (var i = 0; i < item.children.length; i++) {
+            var found = findWhere(item.children[i], test)
+            if (found !== null)
+                return found
+        }
+        return null
+    }
+    function findByName(item, name) { return findWhere(item, function (it) { return it.name === name }) }
+    function findByAccessibleName(item, name) { return findWhere(item, function (it) { return it.Accessible.name === name }) }
 
     // ---- player overlays -----------------------------------------------------------------------------------
     function overlays() {
@@ -703,6 +831,39 @@ QtObject {
         var turned = 0
         ov.log.filter(function (e) { return typeof e !== "string" && e[0] === "r" }).forEach(function (e) { turned += e[1] })
         t.near(turned, 90, 8, "rotate handle swings about 90 degrees")
+        // a box as large as the picture, turned, or beside it: every handle is inside of the bounds
+        ov.bounds = Qt.rect(0, 0, 600, 400)
+        var boxes = [[0, 0, 600, 400, 0], [200, 0, 200, 400, 0], [-100, -80, 800, 560, 0], [150, 100, 300, 300, 45], [500, 300, 300, 300, 0]]
+        for (var b = 0; b < boxes.length; b++) {
+            ov.x = boxes[b][0]
+            ov.y = boxes[b][1]
+            ov.width = boxes[b][2]
+            ov.height = boxes[b][3]
+            ov.rotation = boxes[b][4]
+            t.settle()
+            var outside = [], spots = []
+            for (var h = 0; h < ov.children.length; h++) {
+                var grips = ov.children[h]
+                if (grips.knob === undefined)
+                    continue
+                var spot = grips.mapToItem(holder, grips.width / 2, grips.height / 2)
+                if (spot.x < grips.width / 2 - 1 || spot.y < grips.height / 2 - 1 || spot.x > 600 - grips.width / 2 + 1 || spot.y > 400 - grips.height / 2 + 1)
+                    outside.push(grips.name)
+                spots.push([grips.name, spot])
+                t.check(ov.onHandle(spot.x, spot.y), "a point on " + grips.name + " is on a handle")
+            }
+            t.same(outside, [], "every handle is inside of the player for box " + b)
+            var rotate = spots.filter(function (s) { return s[0] === "Rotate" })[0][1]
+            var top = spots.filter(function (s) { return s[0] === "Scale top" })[0][1]
+            t.check(Math.hypot(rotate.x - top.x, rotate.y - top.y) >= Theme.space5 - 1, "the rotate handle is not on the top one for box " + b)
+        }
+        ov.rotation = 0
+        ov.bounds = Qt.rect(0, 0, 0, 0)
+        ov.x = 200
+        ov.y = 150
+        ov.width = 200
+        ov.height = 100
+        t.settle()
         ov.log = []
         // keyboard
         ov.forceActiveFocus()

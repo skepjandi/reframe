@@ -2827,6 +2827,11 @@ mod tests {
             error,
             AppError::Store(StoreError::RecoveryPending)
         ));
+        // the window is told to ask again, not that something failed
+        let refused = state.invoke("rename_project", &serde_json::json!({ "name": "Nope" }));
+        assert!(!refused.ok);
+        assert_eq!(refused.data["recovery"], 1);
+        assert_eq!(state.last_error(), None);
         let report = state.recover_project().unwrap();
         assert_eq!(report.applied, 1);
         assert!(!report.stopped_early);
