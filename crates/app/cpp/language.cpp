@@ -5,6 +5,7 @@
 #include <QLocale>
 #include <QPointer>
 #include <QQmlEngine>
+#include <QStandardPaths>
 #include <QTranslator>
 
 namespace {
@@ -114,6 +115,15 @@ rust::String translated(rust::Str text)
 {
     const QByteArray source(text.data(), static_cast<qsizetype>(text.size()));
     return rust::String(QCoreApplication::translate(kFromRust, source.constData()).toUtf8().constData());
+}
+
+rust::String settings_folder(rust::Str program)
+{
+    QByteArray name(program.data(), static_cast<qsizetype>(program.size()));
+    int count = 1;
+    char *arguments[] = {name.data(), nullptr};
+    const QCoreApplication app(count, arguments);
+    return rust::String(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation).toUtf8().constData());
 }
 
 } // namespace reframe_ui

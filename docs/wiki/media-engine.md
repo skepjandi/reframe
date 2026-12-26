@@ -74,14 +74,16 @@ One shaping engine for preview and export: `cosmic-text` (0.19.0, MIT/Apache-2.0
 
 The export thread walks frame indices `0..N` (`N = ceil(duration / ticks_per_frame)`), evaluates the graph, converts to the encoder's pixel format, and feeds a hardware encoder where one exists. Audio is mixed offline in blocks and muxed. Output is written to `<name>.part` and renamed on success; cancel removes the `.part`. **Implemented** in `media::Encoder` (`push_video(frame, index)`, `push_audio`, `finish`), `export_audio` and `GifEncoder`; the export loop that walks the graph is the engine's.
 
-| Platform | Preferred H.264/HEVC encode | Fallback |
-|----------|-----------------------------|----------|
-| macOS, iOS | VideoToolbox | openh264 (H.264 only), AV1/VP9 software |
-| Windows | Media Foundation; NVENC, QSV, AMF where present | same |
-| Linux | VAAPI; NVENC | same |
-| Android | MediaCodec | same |
+What `candidates` in `encode.rs` lists, and so what the app uses:
 
-(Verified on macOS: VideoToolbox H.264 and HEVC, OpenH264, libaom AV1, libvpx VP9, all behind `HwPolicy`. HEVC has **no** software fallback in our build: x265 is GPL. Kvazaar is BSD-3-Clause and would be one, but FFmpeg passes it only 8-bit pictures, so it does not help HDR ([#144](https://github.com/skepjandi/reframe/issues/144)). Other rows are `[INFERENCE]` from FFmpeg's and each OS's codec APIs, to be verified per platform.)
+| Platform | H.264 | HEVC | AV1, VP9, FFV1, ProRes |
+|----------|-------|------|------------------------|
+| macOS, iOS | VideoToolbox, else openh264 | VideoToolbox | software |
+| Windows, Linux, Android | openh264 | none | software |
+
+A video format that no encoder of the device can write is not offered (`can_export` in `export_job.rs`, which opens every encoder once): not in the export window, not to agents. The system's encoders on the other platforms (Media Foundation, VAAPI, MediaCodec) are in the FFmpeg builds and not used yet.
+
+(Verified on macOS: VideoToolbox H.264 and HEVC, OpenH264, libaom AV1, libvpx VP9, all behind `HwPolicy`. HEVC has **no** software fallback in our build: x265 is GPL. Kvazaar is BSD-3-Clause and would be one, but FFmpeg passes it only 8-bit pictures, so it does not help HDR ([#144](https://github.com/skepjandi/reframe/issues/144)).)
 
 10-bit files on Windows, Linux and Android use VP9, AV1 or FFV1. FFmpeg 9.1 passes only 8 bits to the hardware encoders there: `mfenc.c` takes `NV12`, `YUV420P` and `D3D11`, `mediacodecenc.c` has no 10-bit colour format. The app asks each encoder (`export_colors`), so it offers HEVC in HDR as soon as an update of FFmpeg can write it and `candidates` in `encode.rs` lists that encoder.
 

@@ -227,6 +227,7 @@ no control at all
 no conversion from %1 to %2 channels (supported layouts: 1, 2 and 6)
 no cues found
 no export is running
+no folder for on-device models is known; start with --models, or name the settings folder of the app in REFRAME_CONFIG_DIR
 no model %1
 no picture was made
 no preview picture yet
@@ -305,7 +306,6 @@ select a text or sticker placed over the thing it should follow
 select something in the graphic first
 select three or more to spread them
 sequence too long for the time base
-set the app's config directory first
 sign-in failed: %1
 size mismatch: expected %1 bytes, found %2
 size mismatch: expected %1x%2, got %3x%4
@@ -371,6 +371,7 @@ the graphic has no node %1
 the graphic is gone
 the graphic is not there
 the graphic is too small to draw on
+the import created no asset
 the import needs %1 bytes of free space and %2 are free
 the import was cancelled
 the layers could not be added

@@ -8,6 +8,33 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### fix(session): the list of on-device models is there after a normal start
+
+**Area:** `fix(session)`
+
+- *On-device models* was empty until something about the models changed, because the list was published before the settings folder was known (#288).
+
+### fix(tools): five things an agent was told it can do, and could not
+
+**Area:** `fix(tools)`, `fix(session)`, `fix(mcp)`
+
+- Sounds, music and stickers of the library, and stills from a moment of the video, can be added. The file goes into `media/` in the same undo step, and away again when the edits fail or are only tried (#254).
+- `listen` works for files with sound only (#250).
+- `reframe-app mcp` uses the settings folder of the app, so speech, cutouts, brand kits and templates of your own work there. `reframe mcp` takes `--models <folder>`, and both read `REFRAME_CONFIG_DIR` (#251).
+- `list_catalog` leaves out the export preset `png-sequence`, and `export` says that the user exports it in the editor (#255).
+
+### fix(cli): `reframe import` refuses broken and empty files
+
+**Area:** `fix(cli)`
+
+- With the feature `render` it looks into the file first, like the app. Without it, it refuses an empty file and says that it did not check the rest (#252).
+
+### fix(ui): only formats this device can write are offered for export
+
+**Area:** `fix(ui)`, `fix(tools)`
+
+- MP4 (HEVC) was offered on Windows, Linux and Android, where the app has no encoder for it, and failed after the file name was chosen. A video format without an encoder is left out of the export window and of what agents are told (#289).
+
 ### fix(build): the iOS package builds with CMake 4.5
 
 **Area:** `fix(build)`

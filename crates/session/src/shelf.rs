@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use reframe_core::credit::Credit;
 use reframe_core::import::Imported;
 use reframe_core::motion::AnimationSlot;
-use reframe_core::store::{ProjectStore, StoreError};
+use reframe_core::store::ProjectStore;
 use reframe_core::{
     Asset, AssetKind, Canvas, Clip, ClipKind, FrameRate, Id, Operation, Project, Rgba,
     TICKS_PER_SECOND, Ticks, TrackKind, apply,
@@ -19,7 +19,7 @@ use serde_json::json;
 
 use crate::actions::Outcome;
 use crate::error::{AppError, Result};
-use crate::state::{Doc, EditorState};
+use crate::state::EditorState;
 use crate::stock;
 
 const FILE: &str = "library.json";
@@ -340,30 +340,25 @@ impl EditorState {
 
     /// Puts a file into the project as a part of `plan`.
     fn import_into(
-        &self,
+        &mut self,
         plan: &mut Plan,
         path: &Path,
         kind: AssetKind,
         credit: Option<Credit>,
     ) -> Result<Id> {
-        let Doc::Stored(store) = &self.doc else {
+        self.refuse_in_draft()?;
+        if self.store().is_none() {
             return Err(AppError::state(
                 "save the project to a folder before adding this",
             ));
-        };
-        let import = store.plan_import(path, Some(kind))?;
-        let imported = import
-            .run(&mut |_, _| reframe_core::import::Step::Continue)
-            .map_err(StoreError::from)?;
+        }
+        let imported = self.bring_file(&plan.project, path, kind)?;
         if let Imported::Existing(id) = imported {
             return Ok(id);
         }
         let op = ProjectStore::registration(&imported).ok_or_else(nothing_made)?;
-        // The same file may have been put there by an earlier part of the plan, or before an undo.
-        if let Operation::ImportAsset { path, .. } = &op
-            && let Some(asset) = plan.project.assets.iter().find(|asset| asset.path == *path)
-        {
-            return Ok(asset.id);
+        if self.original.is_some() {
+            self.brought_in.push(imported);
         }
         let asset = *plan.add(op)?.first().ok_or_else(nothing_made)?;
         if credit.is_some() {

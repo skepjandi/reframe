@@ -71,13 +71,29 @@ fn serve_project<S: AsRef<str>>(args: &[S]) -> Option<i32> {
         }
         _ => return None,
     };
-    match reframe_mcp::serve_folder(std::path::Path::new(folder), mode) {
+    let own = reframe_mcp::Folders {
+        settings: settings_folder(),
+        models: None,
+    };
+    match reframe_mcp::serve_folder(std::path::Path::new(folder), mode, own) {
         Ok(()) => Some(0),
         Err(error) => {
             eprintln!("{error}");
             Some(1)
         }
     }
+}
+
+/// Where the window keeps its settings: `StandardPaths.AppConfigLocation` in `main.qml`, or the folder
+/// that `REFRAME_CONFIG_DIR` names.
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+fn settings_folder() -> Option<std::path::PathBuf> {
+    let named = std::env::var_os("REFRAME_CONFIG_DIR").map(std::path::PathBuf::from);
+    named.or_else(|| {
+        let program = std::env::args().next().unwrap_or_default();
+        let folder = language::qobject::settings_folder(&program);
+        (!folder.is_empty()).then(|| folder.into())
+    })
 }
 
 /// Which window the process opens, chosen from the command line.

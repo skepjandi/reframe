@@ -714,6 +714,16 @@ impl ProjectStore {
         source: &Path,
         kind: Option<AssetKind>,
     ) -> Result<ImportPlan, StoreError> {
+        self.plan_import_for(&self.project, source, kind)
+    }
+
+    /// The same for a changed copy of the project, whose media is in this folder too.
+    pub fn plan_import_for(
+        &self,
+        project: &Project,
+        source: &Path,
+        kind: Option<AssetKind>,
+    ) -> Result<ImportPlan, StoreError> {
         let meta = fs::metadata(source).map_err(io_error(source.display().to_string()))?;
         if !meta.is_file() {
             return Err(StoreError::NotAFile(source.to_path_buf()));
@@ -761,7 +771,7 @@ impl ProjectStore {
             .map(str::to_ascii_lowercase)
             .unwrap_or_default();
         let mut candidates = Vec::new();
-        for asset in &self.project.assets {
+        for asset in &project.assets {
             let Some(path) = self.resolve_media(&asset.path)? else {
                 continue;
             };

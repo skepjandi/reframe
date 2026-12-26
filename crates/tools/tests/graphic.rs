@@ -294,3 +294,45 @@ fn an_icon_comes_from_the_library_and_a_file_of_the_user_does_not() {
     ]));
     assert_eq!(error.field.as_deref(), Some("key"));
 }
+
+fn media_files(bench: &Bench) -> Vec<String> {
+    let folder = bench.state.folder().unwrap().join("media");
+    let mut files: Vec<String> = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    files.sort();
+    files
+}
+
+#[test]
+fn a_sound_and_a_sticker_of_the_library_become_media_of_the_project() {
+    let mut bench = Bench::new();
+    let before = bench.state.project().clone();
+    assert_eq!(media_files(&bench), ["beach.mp4"]);
+    let sound = json!({ "do": "add_from_library", "key": "sfx/whoosh", "at": "1" });
+    let sticker = json!({ "do": "add_from_library", "key": "stickers/star", "at": "0" });
+
+    // Neither a batch that fails nor one that is only tried leaves a file behind.
+    bench.edit_fails(json!([sound, { "do": "delete", "clips": [9999] }]));
+    let mut tried = json!({ "label": "Try", "edits": [sound] });
+    tried["base_revision"] = bench.state.revision().into();
+    tried["dry_run"] = true.into();
+    bench.ok("apply_edits", tried);
+    assert_eq!(media_files(&bench), ["beach.mp4"]);
+    assert_eq!(bench.state.project(), &before);
+
+    bench.edit(json!([sound, sound, sticker]));
+    let project = bench.state.project().clone();
+    assert_eq!(project.clip_count(), 3);
+    assert_eq!(project.assets.len(), 3, "the same sound is one file");
+    assert_eq!(media_files(&bench).len(), 3);
+    let folder = bench.state.folder().unwrap().to_owned();
+    for asset in &project.assets {
+        assert!(folder.join(&asset.path).is_file(), "{}", asset.path);
+    }
+    bench.state.undo().unwrap();
+    assert_eq!(bench.state.project().assets, before.assets, "one step");
+    bench.state.redo().unwrap();
+    assert_eq!(bench.state.project().timeline, project.timeline);
+}
