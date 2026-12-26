@@ -18,6 +18,7 @@ echo "package-linux: Reframe $VERSION, Qt $("$QMAKE" -query QT_VERSION) from $QT
 
 export FFMPEG_PKG_CONFIG_PATH="$FFMPEG_PREFIX/lib/pkgconfig"
 cargo build --release --locked -p reframe-app
+scripts/check-cpu-baseline.sh
 BIN="${CARGO_TARGET_DIR:-target}/release/reframe-app"
 if ldd "$BIN" | grep -E 'libav|libsw' | grep -v -- '-reframe'; then
   echo "package-linux: linked FFmpeg library is missing the -reframe suffix" >&2
