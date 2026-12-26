@@ -924,7 +924,10 @@ impl EditorState {
         if let Some(bytes) = poster.and_then(|p| reframe_media::encode_jpeg(&p, 80).ok())
             && let Some(cache) = file.parent()
             && std::fs::create_dir_all(cache).is_ok()
+            // nothing is written through a link out of the project
+            && std::fs::symlink_metadata(cache).is_ok_and(|m| m.is_dir())
         {
+            let _ = std::fs::remove_file(&file);
             let _ = std::fs::write(file, bytes);
         }
     }
