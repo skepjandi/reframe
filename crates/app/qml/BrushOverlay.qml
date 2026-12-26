@@ -32,6 +32,19 @@ FocusScope {
             forceActiveFocus()
     }
 
+    // Moved by keys, the ring stays there until the pointer moves; Qt also tells where one is that rests.
+    property bool keyed: false
+    property var rest: null
+    function hover(x, y) {
+        if (keyed) {
+            if (rest === null)
+                rest = Qt.point(x, y)
+            if (rest.x === x && rest.y === y)
+                return
+            keyed = false
+        }
+        at = Qt.point(x, y)
+    }
     function resize(by) { lookPicked(Object.assign({}, look, { size: Format.clamp(look.size * by, 1, 2000) })) }
     function place(x, y, pressure) {
         var p = stage.toCanvas(x, y)
@@ -93,9 +106,12 @@ FocusScope {
             resize(1.25)
         else if (event.key === Qt.Key_X)
             lookPicked(Object.assign({}, look, { erase: !look.erase }))
-        else if (dx !== 0 || dy !== 0)
+        else if (dx !== 0 || dy !== 0) {
+            if (!keyed)
+                rest = null
+            keyed = true
             at = Qt.point(Format.clamp(at.x + dx, 0, width), Format.clamp(at.y + dy, 0, height))
-        else
+        } else
             return
         event.accepted = true
     }
@@ -113,7 +129,7 @@ FocusScope {
         }
         HoverHandler {
             cursorShape: Qt.BlankCursor
-            onPointChanged: if (!pointer.active) root.at = Qt.point(point.position.x, point.position.y)
+            onPointChanged: if (!pointer.active) root.hover(point.position.x, point.position.y)
         }
     }
 
