@@ -28,7 +28,7 @@ Column {
             interactive: contentHeight > height
             TextEdit {
                 id: body
-                width: parent.width
+                width: parent.width - (Theme.phone ? 0 : Theme.space3)
                 readOnly: true
                 selectByMouse: !Theme.touch
                 activeFocusOnTab: false
