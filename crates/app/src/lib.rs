@@ -9,6 +9,7 @@ pub mod language;
 pub mod media_picker;
 pub mod messages;
 pub mod providers;
+pub mod share;
 pub mod ui_driver;
 pub mod updater;
 
