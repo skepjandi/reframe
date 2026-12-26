@@ -122,6 +122,23 @@ pub mod qobject {
         #[cxx_name = "mediaPicked"]
         fn media_picked(self: Pin<&mut Editor>, paths: &QString, failed: i32);
 
+        /// Shows the system's share sheet for the last export. `false` when there is none.
+        #[qinvokable]
+        #[cxx_name = "shareExport"]
+        fn share_export(self: &Self) -> bool;
+
+        /// Puts the last export where the user finds it: Photos on iOS, the shared folders on Android. When it
+        /// returns `true`, `exportKept` fires once that is done.
+        #[qinvokable]
+        #[cxx_name = "keepExport"]
+        fn keep_export(self: Pin<&mut Self>) -> bool;
+
+        /// `place` is the folder of the device, empty when it has no name the user knows; `failed` counts
+        /// the files that could not be kept.
+        #[qsignal]
+        #[cxx_name = "exportKept"]
+        fn export_kept(self: Pin<&mut Editor>, place: &QString, failed: i32);
+
         /// Another app shared `count` files. `pickMedia("shared")` fetches them.
         #[qsignal]
         #[cxx_name = "mediaShared"]
@@ -147,6 +164,7 @@ use crate::background::{self, Background, Running, Stop};
 use crate::device;
 use crate::media_picker::{self, PickerKind};
 use crate::providers;
+use crate::share;
 use reframe_session::state::{Changed, EditorState};
 
 /// How often the playhead is read while playing (about 60 Hz).
@@ -578,6 +596,24 @@ impl qobject::Editor {
 
     pub fn has_media_picker(&self, kind: &QString) -> bool {
         PickerKind::from_name(&kind.to_string()).is_some_and(PickerKind::is_native)
+    }
+
+    fn exported_files(&self) -> Vec<std::path::PathBuf> {
+        let output = self.rust().state.export_status().output.as_deref();
+        output.map_or_else(Vec::new, |output| share::files_of(output.as_ref()))
+    }
+
+    pub fn share_export(&self) -> bool {
+        share::share(&self.exported_files())
+    }
+
+    pub fn keep_export(self: Pin<&mut Self>) -> bool {
+        let notify = self.qt_thread();
+        share::keep(&self.exported_files(), move |kept| {
+            let _ = notify.queue(move |editor| {
+                editor.export_kept(&QString::from(&kept.place), kept.failed);
+            });
+        })
     }
 
     pub fn pick_media(self: Pin<&mut Self>, kind: &QString) -> bool {

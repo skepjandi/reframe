@@ -8,6 +8,14 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### fix(app): an exported video can leave the app on iPhone and Android
+
+**Area:** `fix(app)`, `fix(mobile)`
+
+- The finished sheet has **Share**, and on iPhone **Save to Photos**. On Android 10 and later the export is moved to the shared Movies, Music or Pictures folder by itself, where the gallery shows it. Before, it stayed in a folder of the app that nothing else can see (#291).
+- The sheet says where the file is in words and no longer shows a path inside of the app. On iPhone the app's folder, with projects and exports, is in the Files app under *On My iPhone*.
+- The iPhone app says why it uses the microphone. Without that text iOS ends the app when a voice-over starts.
+
 ### fix(build): the Android build targets API 36 and runs on 16 KB memory pages
 
 **Area:** `fix(build)`
