@@ -8,6 +8,15 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(graphics): paint, hide and repair with a brush
+
+**Area:** `feat(graphics)`, `feat(app)`
+
+- **A brush for masks:** hide parts of any layer, paint where a change to a photo applies, and correct a cutout around hair. Size, softness and strength; a pen that presses harder paints broader (#312).
+- **A painting** is a layer with brush and eraser. Colours come from the picker, the project or the picture.
+- **Repair a spot** in a photo: reframe finds a fitting place nearby and matches its light and colour. *Copy from another place* takes exactly what you choose. No model is needed.
+- Everything is kept as strokes: undo goes stroke by stroke, and the photo's file never changes.
+
 ### feat(graphics): edit photos
 
 **Area:** `feat(graphics)`, `feat(app)`, `feat(cli)`

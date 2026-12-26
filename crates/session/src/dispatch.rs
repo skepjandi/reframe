@@ -37,7 +37,9 @@ use serde_json::{Map, Value, json};
 use crate::actions::Outcome;
 use crate::begin::NewProject;
 use crate::downloads::Consent;
-use crate::drawing::{CropEdit, GradientEdit, Grip, Hold, PartEdit, PenPoint, Tool, Way};
+use crate::drawing::{
+    BrushFor, BrushLook, CropEdit, GradientEdit, Grip, Hold, PartEdit, PenPoint, Tool, Way,
+};
 use crate::error::{AppError, Result};
 use crate::export_job::{ExportSettings, available_colors};
 use crate::registries::brief_aspect;
@@ -292,6 +294,12 @@ pub const ACTIONS: &[&str] = &[
     "level_photo",
     "show_original",
     "place_part",
+    "open_brush",
+    "close_brush",
+    "brush_stroke",
+    "take_from",
+    "clear_brush",
+    "turn_brush_over",
     "to_path",
     "set_node",
     "toggle_node_key",
@@ -1842,6 +1850,36 @@ impl EditorState {
                 self.show_original(a.flag("on", true)?);
                 none
             }
+            "open_brush" => match (a.str("for")?, a.opt_u32("part")?) {
+                ("part", None) => self.paint_new_part(),
+                ("part", Some(part)) => self.open_brush(BrushFor::Part(part as usize)),
+                ("layer", _) => self.open_brush(BrushFor::Layer),
+                ("cutout", _) => self.open_brush(BrushFor::Cutout),
+                ("painting", _) => self.open_brush(BrushFor::Painting),
+                ("clone", _) => self.open_brush(BrushFor::Clone),
+                ("heal", _) => self.open_brush(BrushFor::Heal),
+                _ => Err(bad("for", "layer, part, cutout, painting, clone or heal")),
+            },
+            "close_brush" => {
+                self.close_brush();
+                none
+            }
+            "brush_stroke" => {
+                let way = a.get("points").cloned().unwrap_or_default();
+                let way: Vec<[f64; 3]> = serde_json::from_value(way)
+                    .map_err(|_| bad("points", "a list of [x, y, pressure]"))?;
+                let look = BrushLook {
+                    size: a.opt_f64("size")?.unwrap_or(40.0),
+                    softness: a.opt_f64("softness")?.unwrap_or(0.5),
+                    strength: a.opt_f64("strength")?.unwrap_or(1.0),
+                    erase: a.flag("erase", false)?,
+                    color: a.color("color")?,
+                };
+                self.brush_stroke(&way, look, a.flag("on", false)?)
+            }
+            "take_from" => self.take_from(a.point("x", "y")?),
+            "clear_brush" => self.clear_brush(a.flag("full", false)?),
+            "turn_brush_over" => self.turn_brush_over(),
             "to_path" => self.to_path(),
             "set_node" => self.set_node(a.str("path")?, a.get("value").unwrap_or(&Value::Null)),
             "toggle_node_key" => self.toggle_node_key(a.str("path")?),

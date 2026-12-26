@@ -388,9 +388,10 @@ impl Kinds {
                 let thing = match node.kind {
                     NodeKind::Group { .. } => Thing::Group,
                     NodeKind::Text { .. } => Thing::Text,
-                    NodeKind::Image { .. } | NodeKind::Chart { .. } | NodeKind::Particles(_) => {
-                        Thing::Other
-                    }
+                    NodeKind::Image { .. }
+                    | NodeKind::Chart { .. }
+                    | NodeKind::Particles(_)
+                    | NodeKind::Painting { .. } => Thing::Other,
                     NodeKind::Device(_) => Thing::Device,
                     _ => Thing::Shape,
                 };

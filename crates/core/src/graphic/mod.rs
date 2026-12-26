@@ -7,6 +7,7 @@
 
 pub mod affine;
 pub mod arrange;
+pub mod brush;
 pub mod chart;
 pub mod combine;
 pub mod control;
@@ -254,6 +255,9 @@ pub struct Node {
     /// In a row or column only: takes the room that is left there, in place of its own size.
     #[serde(default, skip_serializing_if = "is_default")]
     pub grow: Grow,
+    /// Which parts are seen, painted. Places are fractions of its box.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brush: Option<Box<brush::Brush>>,
     /// Drawn as if by hand. Not for groups: each thing is drawn by itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hand: Option<Hand>,
@@ -313,6 +317,11 @@ pub enum NodeKind {
     /// Has no place of its own: it lies on what it marks. Drawn with the stroke.
     Mark(Mark),
     Particles(Particles),
+    /// Painted by hand in its box, over which it may reach.
+    Painting {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        strokes: Vec<brush::Stroke>,
+    },
     Image {
         asset: Id,
         #[serde(default, skip_serializing_if = "is_default")]
@@ -1082,6 +1091,7 @@ impl Node {
             corners: None,
             photo: None,
             grow: Grow::default(),
+            brush: None,
             hand: None,
             scroll: None,
         }
@@ -1243,12 +1253,14 @@ impl Node {
                 stack: Some(stack), ..
             } => stack.wrap || stack.padding != [0.0; 4],
             NodeKind::Text { content, .. } => content.needs_v8(),
+            NodeKind::Painting { .. } => true,
             _ => false,
         };
         inside
             || self.combined().is_some()
             || self.corners.is_some()
             || self.photo.is_some()
+            || self.brush.is_some()
             || self.grow != Grow::default()
             || !(self.fills.is_empty() && self.strokes.is_empty())
             || self.fill.as_ref().is_some_and(Paint::needs_v8)
@@ -1350,6 +1362,9 @@ impl Node {
             check(matches!(self.kind, NodeKind::Image { .. }), "node.photo")?;
             photo.validate()?;
         }
+        if let Some(brush) = &self.brush {
+            brush::validate_strokes(&brush.strokes)?;
+        }
         let sized = self.width.is_some() && self.height.is_some();
         let group = matches!(self.kind, NodeKind::Group { .. });
         if let Some(hand) = &self.hand {
@@ -1416,6 +1431,11 @@ impl Node {
             }
             NodeKind::Particles(particles) => {
                 particles.validate()?;
+                check(sized, "node.size")?;
+                false
+            }
+            NodeKind::Painting { strokes } => {
+                brush::validate_strokes(strokes)?;
                 check(sized, "node.size")?;
                 false
             }

@@ -809,6 +809,12 @@ pub fn properties() -> Vec<Value> {
         "parts" => {
             "of a picture, changes to parts of it with `;` between: circle, linear, mirror, rectangle or heart, middle x and y, width and height as parts of the picture, softness, then what changes, such as circle 0.3 0.4 0.5 0.5 40 exposure 20 contrast 10; invert after the shape means everything else; none"
         }
+        "hide" => {
+            "hides parts under strokes with `;` between: breadth and softness, both 0 to 1, a colon, then points across and down as parts of its box, such as 0.1 0.5: 0.2 0.3, 0.4 0.5; none shows everything"
+        }
+        "repairs" => {
+            "of a picture, covers places with others, with `;` between: heal (matched to its surroundings) or clone, breadth, how far right and down it takes from, a colon, then points across and down, all as parts of the picture, such as heal 0.05 0.1 0: 0.4 0.5, 0.45 0.5; none"
+        }
         "stroke_align" => "center, inside or outside of the edge of a closed shape",
         "padding" => {
             "of a stack: room inside of its edges, one number or top, right, bottom and left"
@@ -954,6 +960,20 @@ fn changed(
             let field = if line { "strokes" } else { "fills" };
             (vec![], json!({ field: coats? }))
         }
+        "hide" => {
+            let strokes = listed(&plain, |text| {
+                let (look, way) = stroke_of(text)?;
+                let [size, softness] = look[..] else {
+                    return Err(ToolError::invalid(NO_STROKE));
+                };
+                Ok(json!({ "points": way, "size": size, "softness": softness, "erase": true }))
+            })?;
+            let brush = match strokes.is_empty() {
+                true => Value::Null,
+                false => json!({ "full": true, "strokes": strokes }),
+            };
+            (vec![], json!({ "brush": brush }))
+        }
         _ if PHOTO.contains(&property) => {
             if !matches!(node.kind, NodeKind::Image { .. }) {
                 let reason = format!("`{property}` is for pictures");
@@ -1097,7 +1117,7 @@ fn changed(
     }
 }
 
-pub(crate) const PROPERTIES: [&str; 74] = [
+pub(crate) const PROPERTIES: [&str; 76] = [
     "depth",
     "x",
     "y",
@@ -1172,9 +1192,11 @@ pub(crate) const PROPERTIES: [&str; 74] = [
     "lut",
     "cutout",
     "parts",
+    "repairs",
+    "hide",
 ];
 /// Those of a picture.
-const PHOTO: [&str; 21] = [
+const PHOTO: [&str; 22] = [
     "exposure",
     "brightness",
     "contrast",
@@ -1196,6 +1218,7 @@ const PHOTO: [&str; 21] = [
     "lut",
     "cutout",
     "parts",
+    "repairs",
 ];
 
 const NO_PAINT: &str = "a colour is written as #rrggbb, a gradient as linear-gradient(90deg, #rrggbb, #rrggbb 80%), radial-gradient(#rrggbb, #rrggbb) or conic-gradient(from 90deg, #rrggbb, #rrggbb)";
@@ -1336,12 +1359,51 @@ fn photo_change(
             let parts: Result<Vec<Value>> = parts.map(part_of_picture).collect();
             (vec![], json!({ "local": parts? }))
         }
+        "repairs" => {
+            let repairs = listed(plain, |text| {
+                let (heal, rest) = match text.split_once(' ') {
+                    Some(("heal", rest)) => (true, rest),
+                    Some(("clone", rest)) => (false, rest),
+                    _ => return Err(ToolError::invalid(NO_REPAIR)),
+                };
+                let (look, way) = stroke_of(rest)?;
+                let [size, right, down] = look[..] else {
+                    return Err(ToolError::invalid(NO_REPAIR));
+                };
+                let stroke = json!({ "points": way, "size": size, "softness": 0.3 });
+                Ok(json!({ "stroke": stroke, "from": [right, down], "heal": heal }))
+            })?;
+            (vec![], json!({ "repairs": repairs }))
+        }
         _ => {
             debug_assert_eq!(property, "cutout");
             let on = plain.as_bool().unwrap_or(photo.cutout);
             (vec![], json!({ "cutout": on }))
         }
     })
+}
+
+const NO_STROKE: &str =
+    "breadth and softness, a colon and points, such as \"0.1 0.5: 0.2 0.3, 0.4 0.5\"";
+const NO_REPAIR: &str = "heal or clone, breadth, how far right and down it takes from, a colon and points, such as \"heal 0.05 0.1 0: 0.4 0.5, 0.45 0.5\"";
+
+/// What stands between semicolons; nothing for `none`.
+fn listed(plain: &Value, read: impl Fn(&str) -> Result<Value>) -> Result<Vec<Value>> {
+    let text = plain.as_str().unwrap_or_default();
+    let parts = text.split(';').map(str::trim);
+    let parts = parts.filter(|part| !part.is_empty() && *part != "none");
+    parts.map(read).collect()
+}
+
+/// The numbers before the colon, and the points after it.
+fn stroke_of(text: &str) -> Result<(Vec<f64>, String)> {
+    let wrong = || ToolError::invalid(NO_STROKE);
+    let (look, way) = text.split_once(':').ok_or_else(wrong)?;
+    let look: Option<Vec<f64>> = look
+        .split_whitespace()
+        .map(|word| word.parse().ok())
+        .collect();
+    Ok((look.ok_or_else(wrong)?, way.trim().to_owned()))
 }
 
 /// `across`, `down`, `both` or `none`.
@@ -1631,7 +1693,21 @@ impl Tree<'_> {
             if let Some(light) = told["adjustments"].as_object_mut() {
                 light.retain(|_, value| *value != 0.0);
             }
+            // Of strokes only how many: they say nothing in numbers and are many.
+            for field in ["repairs", "cutout_strokes"] {
+                if let Some(strokes) = told[field].as_array() {
+                    told[field] = strokes.len().into();
+                }
+            }
+            for local in told["local"].as_array_mut().into_iter().flatten() {
+                if let Some(strokes) = local["brush"]["strokes"].as_array() {
+                    local["brush"] = json!({ "strokes": strokes.len() });
+                }
+            }
             part["photo"] = told;
+        }
+        if let Some(brush) = &node.brush {
+            part["hidden_by_strokes"] = brush.strokes.len().into();
         }
         match &node.kind {
             NodeKind::Text { content, .. } => {

@@ -258,6 +258,12 @@ impl Writer {
         if node.shadow.is_some() {
             self.note("Shadows are left out.");
         }
+        if node.brush.is_some() {
+            self.note("What a brush hides is there again.");
+        }
+        if node.photo.is_some() && self.media {
+            self.note("Pictures are as in their files, without crop, light and colour.");
+        }
         out
     }
 
@@ -398,6 +404,7 @@ impl Writer {
                 );
             }
             NodeKind::Image { .. } => self.note("Pictures are left out."),
+            NodeKind::Painting { .. } => self.note("Paintings are left out."),
             // Charts, marks, particles, and what is still to come.
             _ => self.note("Charts and other things that are made of many parts are left out."),
         }

@@ -332,6 +332,7 @@ fn straightened_no_corner_is_empty() {
 fn a_part_is_changed_and_the_rest_is_not() {
     let grey = Frame::filled(W, H, [100, 100, 100, 255]).unwrap();
     let local = LocalChange {
+        brush: None,
         mask: Mask {
             center_x: 0.25,
             width: 0.3,
@@ -459,4 +460,120 @@ fn how_long_a_step_of_a_slider_takes() {
         }
         println!("{} MP: {times:?}", w * h / 1_000_000);
     }
+}
+
+/// A photo of 24 megapixels with a brush over half of it, as a hand draws it: a point is added each time.
+#[test]
+#[ignore = "measures"]
+fn how_long_a_step_of_a_brush_takes() {
+    use reframe_core::graphic::brush::{Brush, Stroke, Track};
+    let stroke = |from: usize, to: usize| Stroke {
+        points: Track(
+            (from..to)
+                .map(|i| {
+                    let t = i as f64 / 200.0;
+                    [
+                        0.5 + 0.4 * (t * 9.0).cos(),
+                        0.5 + 0.4 * (t * 7.0).sin(),
+                        1.0,
+                    ]
+                })
+                .collect(),
+        ),
+        size: 0.15,
+        softness: 0.5,
+        strength: 0.8,
+        erase: true,
+        color: None,
+    };
+    for before in [0, 50, 500, 1_999] {
+        let mut scene = Scene::new(&colourful(6000, 4000), Photo::default(), |node| node);
+        let clip = scene
+            .fx
+            .project
+            .timeline
+            .overlay
+            .pop()
+            .unwrap()
+            .clips
+            .remove(0);
+        scene.fx.project.timeline.main.clips.push(clip);
+        let renderer = Renderer::new(scene.fx.root(), RenderOptions::default()).unwrap();
+        let window = Window {
+            x: 0.0,
+            y: 0.0,
+            scale: 1500.0 / f64::from(W),
+            width: 1500,
+            height: 1000,
+        };
+        let mut times = Vec::new();
+        for step in 0..8 {
+            let main = &mut scene.fx.project.timeline.main.clips[0];
+            let ClipKind::Graphic(graphic) = &mut main.kind else {
+                panic!("a graphic");
+            };
+            let mut strokes: Vec<Stroke> =
+                (0..before).map(|i| stroke(i % 150, i % 150 + 25)).collect();
+            strokes.push(stroke(0, 150 + step * 3));
+            graphic.nodes[0].brush = Some(Box::new(Brush {
+                full: true,
+                strokes,
+            }));
+            let start = std::time::Instant::now();
+            renderer.render_window(&scene.fx.project, &window).unwrap();
+            times.push(start.elapsed());
+        }
+        println!("after {before} strokes: {times:?}");
+    }
+}
+
+#[test]
+fn what_is_painted_looks_the_same_on_the_screen_and_in_a_file() {
+    use reframe_core::graphic::brush::{Brush, Stroke, Track};
+    let mut scene = Scene::new(&colourful(W, H), Photo::default(), |node| Node {
+        brush: Some(Box::new(Brush {
+            full: true,
+            strokes: vec![Stroke {
+                points: Track(vec![[0.2, 0.3, 1.0], [0.8, 0.6, 0.5]]),
+                size: 0.3,
+                softness: 0.6,
+                strength: 0.7,
+                erase: true,
+                color: None,
+            }],
+        })),
+        ..node
+    });
+    let file = scene.frame(0);
+    let clip = scene
+        .fx
+        .project
+        .timeline
+        .overlay
+        .pop()
+        .unwrap()
+        .clips
+        .remove(0);
+    scene.fx.project.timeline.main.clips.push(clip);
+    let renderer = Renderer::new(scene.fx.root(), RenderOptions::default()).unwrap();
+    let window = Window {
+        x: 0.0,
+        y: 0.0,
+        scale: 1.0,
+        width: W,
+        height: H,
+    };
+    let screen = renderer.render_window(&scene.fx.project, &window).unwrap();
+    assert!(
+        furthest(&file, &screen) <= 2,
+        "{}",
+        furthest(&file, &screen)
+    );
+    let [r, g, b, _] = file.pixel(60, 36).unwrap();
+    let [r0, g0, b0, _] = colourful(W, H).pixel(60, 36).unwrap();
+    let (now, then) = [(r, r0), (g, g0), (b, b0)]
+        .map(|(a, b)| (u32::from(a), u32::from(b)))
+        .iter()
+        .fold((0, 0), |(x, y), (a, b)| (x + a, y + b));
+    assert!((now * 10).abs_diff(then * 3) < then, "{now} {then}");
 }

@@ -64,6 +64,10 @@ pub(super) fn without_pictures(copied: &mut Copied) {
     fn clear(node: &mut Node) {
         if let NodeKind::Image { asset, .. } = &mut node.kind {
             *asset = Id(0);
+            // Its LUT is a file of that project, too.
+            if let Some(photo) = &mut node.photo {
+                photo.lut = None;
+            }
         }
         if let NodeKind::Group { children, .. } = &mut node.kind {
             children.iter_mut().for_each(clear);
@@ -111,7 +115,7 @@ fn path_node(data: &str) -> Result<Node> {
 }
 
 impl EditorState {
-    fn ink(&self) -> Rgba {
+    pub(super) fn ink(&self) -> Rgba {
         let brand = self.project().brand.as_ref();
         brand.map_or(Rgba::WHITE, |brand| {
             brand.colors.get(Role::Accent).with_role(Role::Accent)
@@ -251,6 +255,20 @@ impl EditorState {
             let node =
                 node.ok_or_else(|| AppError::state("the graphic is too small to draw on"))??;
             state.add_drawn(node)
+        })
+    }
+
+    /// An empty painting as large as the graphic, selected.
+    pub(super) fn add_painting(&mut self) -> Result<Outcome> {
+        self.drawn(|state| {
+            let [w, h] = state.arranger(|arranger, _| arranger.frame)?;
+            state.add_drawn(Node {
+                name: "Painting".into(),
+                ..Node::new(NodeKind::Painting {
+                    strokes: Vec::new(),
+                })
+                .at(0.0, 0.0, w, h)
+            })
         })
     }
 

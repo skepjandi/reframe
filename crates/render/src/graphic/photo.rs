@@ -6,9 +6,11 @@
 use std::sync::Arc;
 
 use reframe_core::graphic::Node;
+use reframe_core::graphic::affine::Affine;
+use reframe_core::graphic::brush;
 use reframe_core::graphic::photo::Photo;
 use reframe_core::project::{Id, LutColors};
-use reframe_engine::{ResizeFilter, resize};
+use reframe_engine::{Mask as EngineMask, ResizeFilter, resize};
 use reframe_frame::Frame;
 use reframe_fx::filters;
 use tiny_skia::Pixmap;
@@ -87,7 +89,12 @@ impl Artist<'_> {
             true => 0,
             false => halvings,
         };
-        let mut picture = self.ground(node, photo.cutout, frame, early)?;
+        let mut picture = self.ground(node, false, frame, early)?;
+        picture = self.repaired(picture, &photo.repairs);
+        if photo.cutout {
+            let cut = self.ground(node, true, frame, early)?;
+            picture = Arc::new(self.cut(&picture, &cut, photo));
+        }
         if let Some(filter) = &photo.filter
             && let Some(def) = filters::get(&filter.id)
             && filter.intensity > 0.0
@@ -105,7 +112,17 @@ impl Artist<'_> {
                 continue;
             }
             let (w, h) = (picture.width(), picture.height());
-            let mask = convert::mask_spec(&local.mask, w, h).render(w, h)?;
+            let mask = match &local.brush {
+                Some(brush) => {
+                    let mask = EngineMask::from_alpha(w, h, self.brush_mask(brush, [w, h]))?;
+                    if local.mask.invert {
+                        mask.inverted()
+                    } else {
+                        mask
+                    }
+                }
+                None => convert::mask_spec(&local.mask, w, h).render(w, h)?,
+            };
             picture = Arc::new(mix_frames(
                 &picture,
                 &look.apply(&picture)?,
@@ -123,6 +140,25 @@ impl Artist<'_> {
         let mut state = lock(state);
         state.graphics.colored.put(key, Arc::clone(&made), bytes);
         Ok(made)
+    }
+
+    /// `picture` with the background taken away that `cut` lacks, put right by hand.
+    fn cut(&self, picture: &Frame, cut: &Frame, photo: &Photo) -> Frame {
+        let size = [picture.width(), picture.height()];
+        let mut shown: Vec<u8> = cut.data().iter().skip(3).step_by(4).copied().collect();
+        let room = size.map(f64::from);
+        brush::paint(
+            &mut shown,
+            &photo.cutout_strokes,
+            room,
+            Affine::IDENTITY,
+            size,
+        );
+        let mut out = picture.clone();
+        for (pixel, shown) in out.data_mut().chunks_exact_mut(4).zip(shown) {
+            pixel[3] = pixel[3].min(shown);
+        }
+        out
     }
 
     /// Whether it is drawn for a file, and not for the screen.

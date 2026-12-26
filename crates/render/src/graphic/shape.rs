@@ -53,6 +53,7 @@ pub fn outline(node: &Node, [w, h]: [f64; 2], corner_radius: f64) -> Option<Path
         | NodeKind::Device(_)
         | NodeKind::Chart { .. }
         | NodeKind::Mark(_)
+        | NodeKind::Painting { .. }
         | NodeKind::Particles(_) => None,
     }
 }

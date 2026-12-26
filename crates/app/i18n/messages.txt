@@ -78,6 +78,7 @@ a font is chosen in the settings of a text, it is not placed on the timeline
 a gradient needs two colours
 a layer has no %1
 a look has no place of its own
+a mark cannot be hidden in part
 a note has 1 to %1 letters on one line
 a path cannot have more points than this
 a path goes on from one of its ends
@@ -91,6 +92,7 @@ a smart tool is already running
 a speed curve replaces the constant rate; the rate must be 1
 a sticker is an image or a video
 a still does not move
+a stroke needs points
 a table for a chart has at most %1 bytes
 a template has at most %1 bytes
 a template needs a name
@@ -168,6 +170,7 @@ could not start transcription: %1
 cube file is %1 bytes; the limit is %2
 cube file is not valid UTF-8
 cue times overflow
+cut out the subject first
 degrees or a line are needed
 denominator must be non-zero
 domain minimum must be below domain maximum on every channel
@@ -260,6 +263,7 @@ no speech was found in that clip
 no still can have %1 × %2 pixels
 no still can have %1 × %2 pixels in %3 slices
 no still is for %1
+no stroke is being drawn
 no style was copied
 no such background
 no track %1 in the project
@@ -290,14 +294,17 @@ nothing was copied
 only a clip of a video or sound can be tightened
 only a clip of a video or sound has sound
 only a grouped clip can be ungrouped
+only a mask can be turned over
 only a path or a shape has points
 only a project kept in the app's own storage can be deleted here
+only a repair takes from another place
 only a video media clip can be tracked
 only shapes and texts can become a path
 only text in one colour, without outline, shadow, box or emoji, can become a path
 only travel goes from or to a node
 open a graphic first
 open a still first
+open the brush first
 open the points of a path first
 opening the file
 parameter %1 needs a number
@@ -326,6 +333,7 @@ save the project first: the other editor reads its media folder
 save the project to a folder before adding this
 save the project to a folder before importing media
 saving the analysis
+say first where to copy from: Alt and a click, or the button
 select a chart first
 select a clip first
 select a graphic first
@@ -336,6 +344,7 @@ select a shape or a text first
 select a text in the graphic first
 select a text or sticker placed over the thing it should follow
 select combined shapes first
+select one layer to paint on first
 select one path or shape first
 select one picture first
 select one picture with changed parts first
@@ -575,6 +584,7 @@ this model is not available with this key
 this model is not being downloaded
 this model is not installed
 this note is there already
+this part is gone
 this photo is too small to work on
 this picture is gone
 this project has no folder yet; use save_project_as

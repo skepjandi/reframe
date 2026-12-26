@@ -1,7 +1,7 @@
 //! What is done to a picture in a graphic. The file is never changed; these are the same values that a
 //! clip has, and they are drawn by the same functions.
 //!
-//! The order is that of a clip, so that the same values look the same in both: cutout, filter,
+//! Repairs come first. Then the order is that of a clip, so that the same values look the same in both: cutout, filter,
 //! adjustments with curves and LUT, local changes, and then the crop. A vignette is therefore that of the
 //! whole picture, and moving the crop does not mean working out the colours again.
 
@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::affine::Affine;
+use super::brush::{Brush, Repair, Stroke, validate_repairs, validate_strokes};
 use super::{ImageFit, NodeProperty};
 use crate::project::Id;
 use crate::visual::{
@@ -44,6 +45,12 @@ pub struct Photo {
     /// Only the subject is shown. Needs the model for that.
     #[serde(skip_serializing_if = "is_default")]
     pub cutout: bool,
+    /// Puts right what the model took for the subject or missed: strokes show, those that erase hide.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub cutout_strokes: Vec<Stroke>,
+    /// Places covered with others, before anything else, one after the other.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub repairs: Vec<Repair>,
     #[serde(skip_serializing_if = "is_default")]
     pub adjustments: Adjustments,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -62,6 +69,9 @@ pub struct Photo {
 pub struct LocalChange {
     /// In the picture of the file, before it is turned and cropped.
     pub mask: Mask,
+    /// Painted, in place of the shape of `mask`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brush: Option<Brush>,
     #[serde(default, skip_serializing_if = "is_default")]
     pub adjustments: Adjustments,
     #[serde(default, skip_serializing_if = "is_default")]
@@ -82,6 +92,8 @@ impl Default for Photo {
             straighten: 0.0,
             focus: [0.5; 2],
             cutout: false,
+            cutout_strokes: Vec::new(),
+            repairs: Vec::new(),
             adjustments: Adjustments::default(),
             filter: None,
             lut: None,
@@ -107,6 +119,8 @@ impl Photo {
         check(level, "photo.straighten")?;
         let inside = self.focus.iter().all(|v| in_range(*v, 0.0, 1.0));
         check(inside, "photo.focus")?;
+        validate_strokes(&self.cutout_strokes)?;
+        validate_repairs(&self.repairs)?;
         self.adjustments.validate()?;
         if let Some(filter) = &self.filter {
             filter.validate()?;
@@ -114,6 +128,9 @@ impl Photo {
         check(self.local.len() <= MAX_LOCAL, "photo.local")?;
         for local in &self.local {
             local.mask.validate()?;
+            if let Some(brush) = &local.brush {
+                validate_strokes(&brush.strokes)?;
+            }
             local.adjustments.validate()?;
         }
         Ok(())
@@ -159,6 +176,8 @@ impl Photo {
     pub fn colors(&self) -> Photo {
         Photo {
             cutout: self.cutout,
+            cutout_strokes: self.cutout_strokes.clone(),
+            repairs: self.repairs.clone(),
             adjustments: self.adjustments.clone(),
             filter: self.filter.clone(),
             lut: self.lut,

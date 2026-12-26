@@ -533,3 +533,178 @@ fn camera_data_goes_out_only_when_it_is_asked_for() {
         .ok
     );
 }
+
+fn undo_steps(state: &mut EditorState) -> usize {
+    let mut steps = 0;
+    while must_undo(state) {
+        steps += 1;
+    }
+    for _ in 0..steps {
+        state.redo().unwrap();
+    }
+    steps
+}
+
+fn must_undo(state: &mut EditorState) -> bool {
+    state.undo().unwrap()
+}
+
+#[test]
+fn a_stroke_is_one_step_and_lies_where_the_pointer_was() {
+    let mut desk = desk();
+    let state = &mut desk.state;
+    // Turned, so that the picture of the file lies otherwise than what is seen.
+    must(state, "open_crop", json!({}));
+    must(state, "turn_photo", json!({}));
+    must(state, "close_crop", json!({}));
+    let before = undo_steps(state);
+    must(state, "open_brush", json!({ "for": "part" }));
+    let look =
+        |points: Value, on: bool| json!({ "points": points, "size": 20, "softness": 0, "on": on });
+    must(state, "brush_stroke", look(json!([[50, 100, 1]]), false));
+    must(
+        state,
+        "brush_stroke",
+        look(json!([[90, 100, 1], [150, 100, 1]]), true),
+    );
+    let part = &node(state).photo.unwrap().local[0];
+    let brush = part.brush.clone().unwrap();
+    assert_eq!(brush.strokes.len(), 1);
+    let points = &brush.strokes[0].points.0;
+    // What is 100 down and 50 across in the turned picture is 100 across and 150 down in the file.
+    assert_eq!(points.first().unwrap()[..2], [0.25, 0.75]);
+    assert_eq!(points.last().unwrap()[..2], [0.25, 0.25]);
+    assert!((brush.strokes[0].size - 0.1).abs() < 1e-9);
+    must(state, "brush_stroke", look(json!([[20, 20, 0.5]]), false));
+    let shown = graphic(state).brush.unwrap();
+    assert_eq!(
+        (shown.what.as_str(), shown.part, shown.strokes),
+        ("part", Some(0), 2)
+    );
+    // The new part, and two strokes.
+    assert_eq!(undo_steps(state), before + 3);
+    // The brush stays at hand after a step back, but the stroke cannot go on.
+    must(state, "undo", json!({}));
+    assert_eq!(graphic(state).brush.unwrap().strokes, 1);
+    let on = look(json!([[1, 1, 1]]), true);
+    assert!(!call(state, "brush_stroke", on).ok);
+}
+
+#[test]
+fn a_layer_is_hidden_in_part_turned_over_and_shown_again() {
+    let mut desk = desk();
+    let state = &mut desk.state;
+    must(state, "open_brush", json!({ "for": "layer" }));
+    let args = json!({ "points": [[10, 10, 1], [60, 60, 1]], "size": 30, "erase": true });
+    must(state, "brush_stroke", args);
+    let brush = node(state).brush.unwrap();
+    assert!(brush.full && brush.strokes[0].erase);
+    must(state, "turn_brush_over", json!({}));
+    let brush = node(state).brush.unwrap();
+    assert!(!brush.full && !brush.strokes[0].erase);
+    must(state, "clear_brush", json!({ "full": true }));
+    assert!(node(state).brush.is_none());
+    must(state, "clear_brush", json!({ "full": false }));
+    assert!(!node(state).brush.unwrap().full);
+    must(state, "select_nodes", json!({ "nodes": [] }));
+    assert!(graphic(state).brush.is_none());
+}
+
+#[test]
+fn a_painting_is_made_when_there_is_none() {
+    let mut desk = desk();
+    let state = &mut desk.state;
+    must(state, "open_brush", json!({ "for": "painting" }));
+    let args = json!({ "points": [[200, 100, 1]], "size": 40, "color": "#ff0000" });
+    must(state, "brush_stroke", args);
+    let shown = graphic(state);
+    assert_eq!(
+        shown
+            .layers
+            .iter()
+            .filter(|own| own.kind == "painting")
+            .count(),
+        1
+    );
+    // It is found where something is painted, and nowhere else.
+    let painting = shown.nodes[0];
+    must(state, "pick_node", json!({ "x": 200, "y": 100 }));
+    assert_eq!(graphic(state).nodes, [painting]);
+    must(state, "pick_node", json!({ "x": 20, "y": 100 }));
+    assert_ne!(graphic(state).nodes, [painting]);
+}
+
+#[test]
+fn a_repair_copies_from_where_it_was_told_or_finds_a_place() {
+    let mut desk = desk();
+    let state = &mut desk.state;
+    must(state, "open_brush", json!({ "for": "clone" }));
+    let args = json!({ "points": [[100, 100, 1]], "size": 20 });
+    assert!(!call(state, "brush_stroke", args.clone()).ok);
+    must(state, "take_from", json!({ "x": 180, "y": 100 }));
+    must(state, "brush_stroke", args.clone());
+    let from = node(state).photo.unwrap().repairs[0].from;
+    assert!((from[0] - 0.2).abs() < 1e-6 && from[1].abs() < 1e-6);
+    // The next stroke copies from as far away.
+    must(
+        state,
+        "brush_stroke",
+        json!({ "points": [[50, 50, 1]], "size": 20 }),
+    );
+    assert_eq!(node(state).photo.unwrap().repairs[1].from, from);
+    // Near the border between red and blue it takes from the red side.
+    must(state, "open_brush", json!({ "for": "heal" }));
+    must(
+        state,
+        "brush_stroke",
+        json!({ "points": [[175, 100, 1]], "size": 20 }),
+    );
+    let repairs = node(state).photo.unwrap().repairs;
+    assert!(repairs[2].heal);
+    assert!(
+        175.0 + repairs[2].from[0] * 400.0 < 190.0,
+        "{:?}",
+        repairs[2].from
+    );
+    must(state, "clear_brush", json!({}));
+    assert!(node(state).photo.unwrap().repairs.is_empty());
+}
+
+/// What the editor does for each new point, without drawing the picture.
+#[test]
+#[ignore = "measures"]
+fn how_long_a_stroke_takes_after_many() {
+    let mut desk = desk();
+    let state = &mut desk.state;
+    must(state, "open_brush", json!({ "for": "layer" }));
+    let way = |from: usize, to: usize| -> Vec<[f64; 3]> {
+        let point = |i: usize| {
+            let t = i as f64 / 30.0;
+            [200.0 + 150.0 * (t * 1.3).cos(), 100.0 + 80.0 * t.sin(), 1.0]
+        };
+        (from..to).map(point).collect()
+    };
+    for stroke in 0..500 {
+        must(
+            state,
+            "brush_stroke",
+            json!({ "points": way(stroke, stroke + 60), "size": 20 }),
+        );
+    }
+    must(
+        state,
+        "brush_stroke",
+        json!({ "points": way(0, 1), "size": 20 }),
+    );
+    let mut times = Vec::new();
+    for step in 1..12 {
+        let args =
+            json!({ "points": way(step * 5, step * 5 + 5), "size": 20, "on": true }).to_string();
+        let start = std::time::Instant::now();
+        state.invoke_json("brush_stroke", &args);
+        let done = start.elapsed();
+        let snapshot = serde_json::to_string(&state.inspector_snapshot()).unwrap();
+        times.push((done, start.elapsed() - done, snapshot.len()));
+    }
+    println!("{times:?}");
+}

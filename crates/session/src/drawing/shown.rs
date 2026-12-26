@@ -46,6 +46,8 @@ pub struct GraphicJson {
     pub parts: Vec<super::PartJson>,
     /// The picture that is being cropped.
     pub crop: Option<super::CropJson>,
+    /// What is being painted on.
+    pub brush: Option<super::BrushJson>,
     /// Those of a single selected node, from the lowest.
     pub gradients: Vec<super::GradientJson>,
     /// Counts the edits of agents that changed something here, and the boxes around what the last one did.
@@ -71,8 +73,8 @@ pub struct BoxJson {
 pub struct LayerJson {
     pub id: u64,
     pub name: String,
-    /// `group`, `rectangle`, `ellipse`, `polygon`, `path`, `text`, `image`, `chart`, `device`, `mark` or
-    /// `particles`.
+    /// `group`, `rectangle`, `ellipse`, `polygon`, `path`, `text`, `image`, `chart`, `device`, `mark`,
+    /// `particles` or `painting`.
     pub kind: String,
     /// What a group makes of the shapes in it, or empty.
     pub combine: String,
@@ -144,6 +146,7 @@ fn kind_name(kind: &NodeKind) -> &'static str {
         NodeKind::Chart { .. } => "chart",
         NodeKind::Mark(_) => "mark",
         NodeKind::Particles(_) => "particles",
+        NodeKind::Painting { .. } => "painting",
         NodeKind::Device(_) => "device",
     }
 }
@@ -347,6 +350,7 @@ impl EditorState {
             has_photo_look,
             parts: self.parts_shown(),
             crop: self.crop_shown(),
+            brush: self.brush_shown(),
             gradients,
             touches: self.drawing.touches,
             touched,

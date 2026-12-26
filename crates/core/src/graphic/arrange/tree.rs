@@ -544,6 +544,8 @@ impl<'a> Arranger<'a> {
                     }
                     "content" | "corner_radius" => {}
                     "hand" if matches!(kind, NodeKind::Group { .. } | NodeKind::Particles(_)) => {}
+                    // Painted for this one thing.
+                    "brush" => {}
                     _ => {
                         changes.insert(field.clone(), value.clone());
                     }

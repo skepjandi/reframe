@@ -382,7 +382,16 @@ const PARTS: [&str; MAX_LOCAL] = [
 const PART_IDS: [&str; MAX_LOCAL] = [
     "part1", "part2", "part3", "part4", "part5", "part6", "part7", "part8",
 ];
-const MASKS: [&str; 6] = [NONE, "circle", "linear", "mirror", "rectangle", "heart"];
+const PAINTED: &str = "painted";
+const MASKS: [&str; 7] = [
+    NONE,
+    "circle",
+    "linear",
+    "mirror",
+    "rectangle",
+    "heart",
+    PAINTED,
+];
 
 fn light_rows(path: &str, light: &Adjustments, animated: bool) -> Vec<Row> {
     let one = |(param, label): (AdjustmentParam, &'static str)| {
@@ -472,8 +481,13 @@ fn photo_rows(
         let at = |field: &str| format!("{path}.{field}");
         let mask = &local.mask;
         let shape = crate::props::mask_shape_name(&mask.shape);
-        let mut rows = vec![
-            choice(&at("mask.shape"), "Where", shape, MASKS),
+        let shape = if local.brush.is_some() {
+            PAINTED
+        } else {
+            shape
+        };
+        let mut rows = vec![choice(&at("mask.shape"), "Where", shape, MASKS)];
+        let place = [
             num(&at("mask.center_x"), "Across", mask.center_x, PART).or(0.5),
             num(&at("mask.center_y"), "Down", mask.center_y, PART).or(0.5),
             num(&at("mask.width"), "Width", mask.width, (0.01, 3.0, 0.01)),
@@ -492,9 +506,14 @@ fn photo_rows(
                 mask.feather,
                 (0.0, 100.0, 1.0),
             ),
+        ];
+        if local.brush.is_none() {
+            rows.extend(place);
+        }
+        rows.extend([
             row(&at("mask.invert"), "Everything else", "bool", mask.invert).or(false),
             row(&at("hidden"), "Hidden", "bool", local.hidden).or(false),
-        ];
+        ]);
         rows.extend(light_rows(&at("adjustments"), &local.adjustments, false));
         sections.push((PART_IDS[index % MAX_LOCAL], PARTS[index % MAX_LOCAL], rows));
     }
@@ -538,6 +557,10 @@ fn photo_changes(
             let path = path.strip_prefix("local.")?;
             let mut local = photo.local;
             let mask = |shape: &str| crate::props::mask_shape_from_name(shape).ok();
+            if path == "more" && said == PAINTED {
+                local.push(super::brush::painted_part());
+                return Some(nested("photo.local", json!(local)));
+            }
             if path == "more" {
                 let shape = mask(said)?;
                 local.push(LocalChange {
@@ -548,6 +571,7 @@ fn photo_changes(
                         ..Mask::new(shape)
                     },
                     adjustments: Adjustments::default(),
+                    brush: None,
                     hidden: false,
                 });
                 return Some(nested("photo.local", json!(local)));
@@ -556,7 +580,13 @@ fn photo_changes(
             let index: usize = index.parse().ok()?;
             if field == "mask.shape" {
                 match mask(said) {
-                    Some(shape) => local.get_mut(index)?.mask.shape = shape,
+                    _ if said == PAINTED => {
+                        local.get_mut(index)?.brush.get_or_insert_default();
+                    }
+                    Some(shape) => {
+                        let part = local.get_mut(index)?;
+                        (part.mask.shape, part.brush) = (shape, None);
+                    }
                     None => drop(local.remove(index)),
                 }
                 return Some(nested("photo.local", json!(local)));
@@ -928,6 +958,8 @@ fn rows_of(
                 ],
             ));
         }
+        // Its strokes are painted and have no rows.
+        NodeKind::Painting { .. } => {}
         NodeKind::Particles(own) => {
             let looks = ["snow", "rain", "dust", "confetti", "sparks", "bubbles"];
             sections.push((

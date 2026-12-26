@@ -448,6 +448,9 @@ Effect: file.
 | `open_crop` | for working on the picture by hand; the operations under it are the same |
 | `close_crop` | for working on the picture by hand; the operations under it are the same |
 | `show_original` | for working on the picture by hand; the operations under it are the same |
+| `open_brush` | for working on the picture by hand; the operations under it are the same |
+| `close_brush` | for working on the picture by hand; the operations under it are the same |
+| `take_from` | for working on the picture by hand; the operations under it are the same |
 | `toggle_node_key` | for working on the picture by hand; the operations under it are the same |
 | `style_words` | for working on the picture by hand; the operations under it are the same |
 | `try_motion` | for working on the picture by hand; the operations under it are the same |
