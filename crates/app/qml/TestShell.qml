@@ -10,6 +10,9 @@ QtObject {
 
     function run() {
         arrangement()
+        groupedTools()
+        groupTabLayouts()
+        phoneGroupTabs()
         desktopBounds()
         resizing()
         slots()
@@ -45,7 +48,7 @@ QtObject {
             + ' onImportRequested: log.push("import"); onRenameRequested: n => log.push(["rename", n]);'
             + ' onDuplicateRequested: log.push("duplicate"); onBackRequested: log.push("back");'
             + ' onShortcutRebindRequested: (a, k) => log.push(["rebind", a, k]); onShortcutsResetRequested: log.push("reset");'
-            + ' onPlayToggled: p => log.push(["play", p]); onSeekRequested: v => log.push(["seek", v]); onToolPicked: id => log.push(["tool", id]) }')
+            + ' onPlayToggled: p => log.push(["play", p]); onSeekRequested: v => log.push(["seek", v]); onToolPicked: id => log.push(["tool", id]); onWorkspacePicked: id => log.push(["workspace", id]) }')
         s.timeline.deleteRequested.connect(function (ids) { s.log.push(["delete", ids]) })
         s.tracks = [{ id: "v1", kind: "video", name: "Main", clips: [{ id: "A", start: 0, duration: 2 * tps, label: "A", kind: "video" }] },
                     { id: "a1", kind: "audio", name: "Music", clips: [{ id: "M", start: 0, duration: 4 * tps, label: "M" }] }]
@@ -117,6 +120,188 @@ QtObject {
                     "desktop " + sizes[i][0] + "x" + sizes[i][1] + " keeps the timeline tracks")
             t.clear()
         }
+        t.setClass("desktop")
+    }
+    function groupedTools() {
+        t.setClass("desktop")
+        var s = shell(1440, 900)
+        var rail = itemsWith(s, function (it) { return it.collapsed !== undefined && it.model !== undefined })[0]
+        t.same(rail.model.map(function (entry) { return entry.id }),
+               ["media", "audio", "text", "graphics", "effects-group", "colour-group", "captions", "canvas-group", "smart-group"],
+               "desktop rail shows the grouped tools")
+        t.check(rail.model.every(function (entry) { return entry.id !== "adjust" && entry.id !== "chat" }),
+                "desktop rail leaves Adjust in Details and Chat in the top bar")
+        var workspace = findByName(s, "Workspace")
+        t.check(workspace !== null && workspace.model.some(function (entry) { return entry.value === "chat" }),
+                "Chat remains in the desktop Workspace control")
+        workspace.forceActiveFocus()
+        t.key(Qt.Key_Left)
+        t.same(s.log[s.log.length - 1], ["workspace", "chat"], "the keyboard can switch to Chat")
+        var strip = itemsWith(rail, function (it) { return it.contentHeight !== undefined })[0]
+        var repeater = itemsWith(rail, function (it) { return it.itemAt !== undefined && it.count !== undefined })[0]
+        t.check(repeater.count === 9 && strip.contentHeight <= strip.height,
+                "every desktop group fits at 1440x900")
+        var graphics = findByName(s, "Graphics")
+        t.click(t.at(graphics))
+        t.eq(s.tool, "library", "a group opens its first leaf")
+        t.click(t.at(findByName(s, "Draw")))
+        t.eq(s.tool, "draw", "panel tabs keep the leaf tool id")
+        t.click(t.at(findByName(s, "Effects")))
+        t.click(t.at(findByName(s, "Graphics")))
+        t.eq(s.tool, "draw", "a group remembers its last selected tab")
+        t.clear()
+
+        s = shell(1280, 560)
+        rail = itemsWith(s, function (it) { return it.collapsed !== undefined && it.model !== undefined })[0]
+        strip = itemsWith(rail, function (it) { return it.contentHeight !== undefined })[0]
+        repeater = itemsWith(rail, function (it) { return it.itemAt !== undefined && it.count !== undefined })[0]
+        t.check(strip.contentHeight > strip.height, "the short rail scrolls when needed")
+        t.check(repeater.itemAt(0).width + Theme.space3 <= rail.width + 1,
+                "the scroll bar has its own space beside labels")
+        rail.forceActiveFocus()
+        for (var i = 0; i < 8; i++)
+            t.key(Qt.Key_Down)
+        var selected = repeater.itemAt(8)
+        var selectedPosition = selected.mapToItem(strip, 0, 0)
+        t.eq(s.tool, "smart", "arrow navigation selects the Smart tools leaf")
+        t.check(selectedPosition.y >= 0 && selectedPosition.y + selected.height <= strip.height,
+                "arrow navigation scrolls the selected group into view")
+        t.clear()
+
+        t.setClass("tablet")
+        s = shell(960, 700)
+        s.tool = "adjust"
+        t.check(s.activeToolGroup.tools.indexOf("adjust") >= 0 && findByName(s, "Adjust") !== null,
+                "Adjust remains available on tablet")
+        t.clear()
+
+        t.setClass("phone")
+        s = shell(420, 820)
+        t.tap(t.at(findByName(s, "Graphics")))
+        t.pause()
+        t.tap(t.at(findByName(s, "Draw")))
+        t.eq(s.tool, "draw", "phone group tabs select a leaf")
+        t.tap(t.at(findByName(s, "Done")))
+        t.pause()
+        t.tap(t.at(findByName(s, "Audio")))
+        t.pause()
+        t.tap(t.at(findByName(s, "Done")))
+        t.pause()
+        t.tap(t.at(findByName(s, "Graphics")))
+        t.eq(s.tool, "draw", "phone groups remember their last tab")
+        t.clear()
+
+        s = shell(420, 820)
+        t.tap(t.at(findByName(s, "Colour")))
+        t.pause()
+        t.tap(t.at(findByName(s, "Adjust")))
+        t.eq(s.tool, "adjust", "Adjust remains reachable on phone")
+        t.clear()
+        t.setClass("desktop")
+    }
+    function groupTabLayouts() {
+        var layouts = [
+            { kind: "desktop", sizes: [[1440, 900], [1280, 720], [1100, 600]] },
+            { kind: "tablet", sizes: [[960, 700], [800, 600]] }
+        ]
+        for (var layoutIndex = 0; layoutIndex < layouts.length; layoutIndex++) {
+            t.setClass(layouts[layoutIndex].kind)
+            for (var sizeIndex = 0; sizeIndex < layouts[layoutIndex].sizes.length; sizeIndex++) {
+                var size = layouts[layoutIndex].sizes[sizeIndex]
+                var s = shell(size[0], size[1])
+                for (var groupIndex = 0; groupIndex < s.toolGroups.length; groupIndex++) {
+                    var group = s.toolGroups[groupIndex]
+                    s.chooseToolGroup(group.id)
+                    t.settle()
+                    var active = s.activeGroupTools
+                    if (active.length < 2)
+                        continue
+                    var tabs = findByName(s, group.label + " tools")
+                    if (!tabs) {
+                        t.check(false, group.label + " tabs are visible at " + size[0] + "x" + size[1])
+                        continue
+                    }
+                    var tabItems = itemsWith(tabs, function (it) { return it.index !== undefined && it.modelData !== undefined })
+                    if (tabItems.length === 0)
+                        continue
+                    t.eq(tabItems.length, active.length, group.label + " tab count at " + size[0] + "x" + size[1])
+                    var panel = tabs.parent
+                    while (panel && panel.title === undefined)
+                        panel = panel.parent
+                    t.check(panel !== null, group.label + " tabs belong to a panel")
+                    if (!panel)
+                        continue
+                    for (var tabIndex = 0; tabIndex < tabItems.length; tabIndex++) {
+                        var position = tabItems[tabIndex].mapToItem(panel, 0, 0)
+                        t.check(position.x >= -1 && position.y >= panel.headerHeight - 1
+                                && position.x + tabItems[tabIndex].width <= panel.width + 1
+                                && position.y + tabItems[tabIndex].height <= panel.height + 1,
+                                group.label + " tab " + tabIndex + " stays inside the panel at "
+                                + size[0] + "x" + size[1])
+                    }
+                    var last = tabItems[tabItems.length - 1]
+                    var lastId = active[active.length - 1].id
+                    t.click(t.at(last))
+                    t.eq(s.tool, lastId, "clicking the last " + group.label + " tab picks it at "
+                         + size[0] + "x" + size[1])
+                    if (size[0] === 1280 && size[1] === 720 && group.id === "effects-group") {
+                        var content = itemsWith(s, function (it) { return it.slot !== undefined && it.emptyTitle !== undefined && it.parent === tabs.parent })[0]
+                        t.check(content !== undefined && content.height >= 200,
+                                "the panel keeps 200 px of content with wrapped Effects tabs: " + (content ? content.height : "none"))
+                    }
+                }
+                t.clear()
+            }
+        }
+        t.setClass("desktop")
+    }
+
+    function phoneGroupTabs() {
+        t.setClass("phone")
+        ;[360, 390].forEach(function (width) {
+            ;["graphics", "effects-group"].forEach(function (groupId) {
+                var s = shell(width, 820)
+                var group = s.toolGroups.filter(function (entry) { return entry.id === groupId })[0]
+                t.tap(t.at(findByName(s, group.label)))
+                t.pause()
+                var tabs = findByName(s, group.label + " tools")
+                var scroller = itemsWith(tabs, function (it) { return it.contentWidth !== undefined })[0]
+                var tabItems = itemsWith(tabs, function (it) { return it.index !== undefined && it.modelData !== undefined })
+                var last = tabItems[tabItems.length - 1]
+                var start = last.mapToItem(scroller, 0, 0)
+                var edgeFraction = 0
+                for (var i = 0; i < tabItems.length; i++) {
+                    var position = tabItems[i].mapToItem(scroller, 0, 0)
+                    if (position.x < scroller.width && position.x + tabItems[i].width > scroller.width) {
+                        edgeFraction = (scroller.width - position.x) / tabItems[i].width
+                        break
+                    }
+                }
+                t.check(edgeFraction > 0 && edgeFraction < 1,
+                        group.label + " shows a clipped tab at the edge at " + width + " px")
+                t.check(scroller.contentWidth > scroller.width && start.x + last.width > scroller.width,
+                        group.label + " starts with its last tab beyond the edge at " + width + " px")
+                t.touchDrag(t.at(scroller, scroller.width - Theme.space2, scroller.height / 2),
+                            t.at(scroller, Theme.space2, scroller.height / 2))
+                t.pause(800) // it comes to rest
+                var visible = last.mapToItem(scroller, 0, 0)
+                t.check(visible.x >= 0 && visible.x + last.width <= scroller.width + 1,
+                        "a swipe brings the last " + group.label + " tab into view at " + width + " px")
+                t.tap(t.at(last))
+                var lastId = group.tools[group.tools.length - 1]
+                t.eq(s.tool, lastId, "tapping the last " + group.label + " tab picks it at " + width + " px")
+                s.tool = "media"
+                t.settle()
+                s.tool = lastId
+                t.settle()
+                tabItems = itemsWith(tabs, function (it) { return it.index !== undefined && it.modelData !== undefined })
+                last = tabItems[tabItems.length - 1]
+                visible = last.mapToItem(scroller, 0, 0)
+                t.check(visible.x >= 0 && visible.x + last.width <= scroller.width + 1,
+                        "selecting " + lastId + " outside its group scrolls it into view")
+                t.clear()
+            })
+        })
         t.setClass("desktop")
     }
 

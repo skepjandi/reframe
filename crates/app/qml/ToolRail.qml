@@ -55,14 +55,32 @@ FocusScope {
         if (sticky)
             current = model[i].id
         picked(model[i].id)
-        _follow()
+        Qt.callLater(_follow)
     }
     function _follow() {
         if (selection !== undefined)
             current = selection
+        var i = _index()
+        if (i < 0)
+            return
+        var item = tools.itemAt(i)
+        if (!item)
+            return
+        if (horizontal) {
+            if (item.x < strip.contentX)
+                strip.contentX = item.x
+            else if (item.x + item.width > strip.contentX + strip.width)
+                strip.contentX = item.x + item.width - strip.width
+        } else {
+            if (item.y + flow.y < strip.contentY)
+                strip.contentY = item.y + flow.y
+            else if (item.y + flow.y + item.height > strip.contentY + strip.height)
+                strip.contentY = item.y + flow.y + item.height - strip.height
+        }
     }
-    onSelectionChanged: _follow()
-    Component.onCompleted: _follow()
+    onSelectionChanged: Qt.callLater(_follow)
+    onCurrentChanged: Qt.callLater(_follow)
+    Component.onCompleted: Qt.callLater(_follow)
     Keys.onPressed: event => {
         var next = horizontal ? Qt.Key_Right : Qt.Key_Down
         var prev = horizontal ? Qt.Key_Left : Qt.Key_Up
@@ -93,6 +111,7 @@ FocusScope {
             columns: root.horizontal ? root.model.length : 1
             spacing: Theme.space1
             Repeater {
+                id: tools
                 model: root.model
                 delegate: Interactive {
                     id: tool
@@ -104,7 +123,7 @@ FocusScope {
                     selected: on
                     activeFocusOnTab: false
                     keyActivates: false
-                    width: root.horizontal ? root._cellWidth : root.width
+                    width: root.horizontal ? root._cellWidth : Math.max(0, root.width - Theme.space3)
                     height: root.horizontal ? root._cell : (root.collapsed ? root._cell : root._cell + Theme.fontSizeSmall + Theme.space1)
                     Accessible.checkable: true
                     Accessible.checked: on

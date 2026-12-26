@@ -8,6 +8,13 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(ui): group tools in the rail
+
+**Area:** `feat(ui)`
+
+- `Media`, `Audio`, `Text`, `Graphics`, `Effects`, `Colour`, `Captions`, `Canvas and brand`, and `Smart tools` replace the long leaf list. Each group keeps its own panel tabs; Smart tools includes the Prompter.
+- The active tool remains its leaf id, and each group remembers its last tab. Arrow keys bring the selected group into view; Adjust stays on tablet and phone, and Chat stays available in the top bar.
+
 ### fix(ui): keep the player and common clip actions in reach
 
 **Area:** `fix(ui)`
