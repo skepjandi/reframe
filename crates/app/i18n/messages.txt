@@ -42,6 +42,7 @@
 %1 is not an alignment
 %1 is outside the licences folder
 %1 is shorter than %2 seconds, so it is a short already
+%1 is too large for a chart; the largest number is %2
 %1 must be finite
 %1 must be off, isolate or remove
 %1 must be within %2 to %3
@@ -64,6 +65,7 @@ SKILL.md is longer than 64 KB
 SKILL.md is not text
 `%1` is not a regular file (symlinks are refused)
 `%1` of the brief is up to the user; leave it, or tell them what you suggest
+a %1 chart shows parts of a whole, so %2 cannot be in it; a bar chart takes numbers below zero
 a LUT is applied to a clip's color settings, it is not placed on the timeline
 a batch has at most %1 rows and %2 columns
 a brand kit has at most %1 bytes

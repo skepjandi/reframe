@@ -294,3 +294,25 @@ fn an_icon_comes_from_the_library_and_a_file_of_the_user_does_not() {
     ]));
     assert_eq!(error.field.as_deref(), Some("key"));
 }
+
+#[test]
+fn presets_with_a_shape_of_their_own_ask_for_it() {
+    let mut draws = Draws::new();
+    let clip = draws.card();
+    let mut told = |more: Value| {
+        let mut edit = json!({ "do": "animate", "node": "dot", "when": "once" });
+        for (key, value) in more.as_object().unwrap() {
+            edit[key] = value.clone();
+        }
+        draws.fails(json!({ "clip": clip, "edits": [edit] }))
+    };
+    for preset in ["path", "morph"] {
+        let error = told(json!({ "preset": preset }));
+        assert_eq!(error.field.as_deref(), Some("d"), "{error}");
+        assert!(error.message.contains("SVG path"), "{error}");
+        let error = told(json!({ "preset": preset, "d": "a circle" }));
+        assert_eq!(error.field.as_deref(), Some("d"), "{error}");
+    }
+    let error = told(json!({ "preset": "fade", "when": "in", "d": "M0 0 L1 1" }));
+    assert!(error.message.contains("`morph`"), "{error}");
+}
