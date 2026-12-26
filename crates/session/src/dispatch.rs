@@ -23,6 +23,7 @@ use reframe_core::motion::AnimationSlot;
 use reframe_core::op::{Edge, TrackSwitch};
 use reframe_core::otio::Draw;
 use reframe_core::still::purpose::Format;
+use reframe_core::store::StoreError;
 use reframe_core::{
     Background, ColorSettings, FrameRate, Id, LutColors, TICKS_PER_SECOND, Ticks, TrackKind,
 };
@@ -73,6 +74,7 @@ pub const ACTIONS: &[&str] = &[
     "end_gesture",
     // selection
     "select",
+    "select_under",
     "select_track",
     "clear_selection",
     "select_all",
@@ -717,6 +719,14 @@ impl EditorState {
             }
             Err(error) => {
                 let message = error.to_string();
+                if matches!(error, AppError::Store(StoreError::RecoveryPending)) {
+                    // Not a failure yet either: the interface asks what to do with those edits.
+                    self.set_error(None);
+                    return ActionResult {
+                        data: json!({ "recovery": self.recovery_pending() }),
+                        ..ActionResult::err(message)
+                    };
+                }
                 let Some(offer) = self.offer_for(&error) else {
                     self.set_error(Some(message.clone()));
                     return ActionResult::err(message);
@@ -896,6 +906,11 @@ impl EditorState {
                 let ids = a.ids("clips")?.unwrap_or_default();
                 self.select(&ids, mode);
                 none
+            }
+            "select_under" => {
+                let clip = self.clip_under(a.point("x", "y")?);
+                self.select(clip.as_slice(), SelectMode::Replace);
+                Ok(Outcome::data(json!({ "clip": clip.map(|id| id.0) })))
             }
             "select_track" => {
                 self.select_track(a.opt_id("track")?)?;
