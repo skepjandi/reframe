@@ -25,6 +25,72 @@ QtObject {
         performance()
         delegates()
         linkedClips()
+        captions()
+    }
+
+    // A thin lane for each caption language over the tracks: click, drag, edges, snapping, overlaps.
+    function captions() {
+        var cue = function (id, lane, start, end, text) {
+            return { id: id, clip: null, lane: lane, language: lane ? "es" : null, start: start * tps, end: end * tps, text: text }
+        }
+        var classes = ["desktop", "phone"]
+        for (var c = 0; c < classes.length; c++) {
+            t.setClass(classes[c])
+            var touch = classes[c] === "phone", label = classes[c] + ": "
+            var view = make(touch ? 480 : 1100, 400)
+            var plain = view.clipRect("A")
+            view.captionOpened.connect(function (id, clip, lane, start) { view.log.push(["caption", id, lane, start]) })
+            view.captionTimesEdited.connect(function (id, clip, start, end) { view.log.push(["times", id, start, end]) })
+            view.captions = [cue(1, 0, 0.5, 1.5, "One"), cue(2, 0, 2.2, 2.8, "Two"), cue(3, 0, 2.6, 2.9, "Three"), cue(4, 1, 0.5, 1.5, "Uno")]
+            t.settle()
+            var blocks = function () { return found(view, function (it) { return it.dragEnded !== undefined && it.visible }) }
+            var block = function (text) { return blocks().filter(function (b) { return b.text === text })[0] }
+            t.eq(blocks().length, 4, label + "each caption has a block")
+            t.same(blocks().filter(function (b) { return b.overlaps }).map(function (b) { return b.text }).sort(), ["Three", "Two"], label + "overlaps are marked")
+            var main = view.clipRect("A"), one = block("One"), at = one.mapToItem(view, 0, 0)
+            t.eq(main.y - plain.y, 2 * view.captionPitch, label + "the tracks are below the captions")
+            t.check(at.y + one.height <= main.y && block("Uno").mapToItem(view, 0, 0).y < at.y, label + "the first language is next to the tracks")
+            t.near(at.x, view.headerWidth + 50, 1e-6, label + "a block begins where the caption does")
+            t.near(one.width, 100, 1e-6, label + "and is as long")
+            view.select(["A"])
+            view.log = []
+            t.click(t.at(one))
+            t.same(view.log.filter(function (e) { return e[0] === "caption" }), [["caption", "1", 0, 0.5 * tps]], label + "a click opens the caption")
+            t.check(one.selected, label + "and marks it")
+            view.snapping = false
+            view.log = []
+            t.drag(t.at(one), Qt.point(t.at(one).x + 20, t.at(one).y))
+            t.same(view.log.filter(function (e) { return e[0] === "times" }), [["times", "1", Math.round(0.7 * tps), Math.round(1.7 * tps)]], label + "a drag moves it")
+            view.log = []
+            var end = t.at(one, one.width - 3, one.height / 2)
+            t.drag(end, Qt.point(end.x + 30, end.y))
+            t.same(view.log.filter(function (e) { return e[0] === "times" }), [["times", "1", 0.5 * tps, Math.round(1.8 * tps)]], label + "a drag of its end makes it longer")
+            view.snapping = true
+            view.log = []
+            var start = t.at(one, 3, one.height / 2)
+            t.drag(start, Qt.point(start.x - 46, start.y))
+            t.same(view.log.filter(function (e) { return e[0] === "times" }), [["times", "1", 0, 1.5 * tps]], label + "an edge snaps as a clip does")
+            t.eq(view.log.filter(function (e) { return e[0] === "move" || e[0] === "trim" }).length, 0, label + "no clip is touched")
+            var target = view.dropAt(view.headerWidth + 250, main.y + main.height / 2, "video")
+            t.eq(target.track, "v1", label + "what is dropped still finds its track")
+            var many = []
+            for (var i = 0; i < 2000; i++)
+                many.push(cue(100 + i, 0, i, i + 0.9, "c" + i))
+            view.captions = many
+            t.settle()
+            t.check(blocks().length < 60, label + "only the captions near the view exist: " + blocks().length)
+            view.captions = []
+            t.settle()
+            t.same(view.clipRect("A"), plain, label + "without captions there is no lane")
+            t.clear()
+        }
+        t.setClass("desktop")
+    }
+    function found(root, test) {
+        var out = test(root) ? [root] : []
+        for (var i = 0; i < root.children.length; i++)
+            out = out.concat(found(root.children[i], test))
+        return out
     }
 
     function tracks() {

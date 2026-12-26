@@ -172,6 +172,11 @@ ApplicationWindow {
     property string lastExportState: "idle"
     property string captionFormat: "srt"
     property int captionLane: 0
+    property string captionOpened: "" // the one that is open in the panel and marked on the timeline
+    onCaptionOpenedChanged: shell.timeline.selectedCaption = captionOpened
+    function moveCue(id, clip, start, end) {
+        act("update_cue", { cue: id, clip: clip, start_ticks: String(start), end_ticks: String(end) })
+    }
     property int captionImportLane: 0
     property string captionImportLanguage: ""
     property int captionExportLane: 0
@@ -1421,6 +1426,7 @@ ApplicationWindow {
         pixelsPerSecond: zoomData.pps
         snapping: timelineData.snapping
         tracks: displayTimeline.tracks
+        captions: timelineData.captions
         selection: selectionData.clips.map(function (id) { return String(id) })
         markers: displayTimeline.markers
         canExport: project.clip_count > 0
@@ -1752,6 +1758,12 @@ ApplicationWindow {
                  "animations", "mask", "chroma"].indexOf(id) >= 0)
                 win.ensureClipSelected()
         }
+        onCaptionRequested: (id, clip, lane, start) => {
+            win.captionLane = lane
+            win.captionOpened = String(id) + ":" + clip
+            act("seek", { time: String(start) })
+        }
+        onCaptionTimesEdited: (id, clip, start, end) => win.moveCue(id, clip, start, end)
         onOpenRequested: openProjectDialog.open()
         onUpdatesRequested: updateDialog.open()
         onLicencesRequested: licencesDialog.open()
@@ -2537,6 +2549,7 @@ ApplicationWindow {
             fpsNum: project.fps_num
             fpsDen: project.fps_den
             lane: win.captionLane
+            openCue: win.captionOpened
             onFormatPicked: f => win.captionFormat = f
             onLanePicked: lane => win.captionLane = lane
             onImportRequested: (lane, language) => {
@@ -2555,7 +2568,12 @@ ApplicationWindow {
                 act("add_cue", args)
             }
             onCueTextEdited: (id, clip, text) => act("update_cue", { cue: id, clip: clip, text: text })
-            onCueTimeEdited: (id, clip, start, end) => act("update_cue", { cue: id, clip: clip, start: start, end: end })
+            onCueTimesEdited: (id, clip, start, end) => win.moveCue(id, clip, start, end)
+            onCueOpened: (key, start) => {
+                win.captionOpened = key
+                if (key !== "")
+                    act("seek", { time: String(start) })
+            }
             onCueSplitRequested: (id, clip) => act("split_cue", { cue: id, clip: clip })
             onCueMergeRequested: id => act("merge_cues", { cue: id })
             onCueRemoveRequested: id => act("remove_cue", { cue: id })

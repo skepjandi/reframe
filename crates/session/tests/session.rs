@@ -3920,6 +3920,11 @@ fn editing_a_cut_caption_keeps_what_the_clip_hides() {
     let stored = &state.project().captions.sets[0].cues[0];
     assert_eq!((stored.start, stored.end), (at(12), at(30)));
     assert_eq!(rows(&state), [(12, "good".into()), (20, "evening".into())]);
+    // The timeline says it in ticks, as text, because a number there may lose the last ones.
+    let edit = json!({ "cue": cue, "clip": left.0, "start_ticks": at(11).0.to_string(), "end_ticks": at(20).0.to_string() });
+    must(&mut state, "update_cue", &edit.to_string());
+    let stored = &state.project().captions.sets[0].cues[0];
+    assert_eq!((stored.start, stored.end), (at(11), at(30)));
 }
 
 /// Every clip of a timeline snapshot.

@@ -35,6 +35,7 @@ FocusScope {
     property bool canRedo: false
     property bool updatesSupported: false
     property var tracks: []
+    property var captions: []
     property var markers: []
     property real playhead: 0
     property real pixelsPerSecond: 80
@@ -212,6 +213,8 @@ FocusScope {
     signal importRequested
     signal addMediaRequested // from the empty player, once there is media
     signal toolPicked(string id)
+    signal captionTimesEdited(string id, var clip, real start, real end)
+    signal captionRequested(string id, var clip, int lane, real start)
     signal renameRequested(string name)
     signal duplicateRequested
     signal backRequested
@@ -577,6 +580,7 @@ FocusScope {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 tracks: root.tracks
+                captions: root.captions
                 markers: root.markers
                 playhead: root.playhead
                 duration: root.duration
@@ -588,6 +592,16 @@ FocusScope {
                 marked: root.markedClips
                 keySequences: root.keySequences
                 onClipMenuRequested: (clip, x, y) => clipMenuPopup.popupAt(x, y)
+                onCaptionTimesEdited: (id, clip, start, end) => root.captionTimesEdited(id, clip, start, end)
+                onCaptionOpened: (id, clip, lane, start) => {
+                    if (Theme.phone)
+                        root.pickPhoneTool("captions")
+                    else {
+                        root.tool = "captions"
+                        root.toolPicked("captions")
+                    }
+                    root.captionRequested(id, clip, lane, start)
+                }
                 onMarkerMenuRequested: (id, x, y) => {
                     markerMenu.marker = id
                     markerMenu.popupAt(x, y)
@@ -916,6 +930,7 @@ FocusScope {
                 // rows of tracks shown: a panel below leaves two, the toolbar up to four
                 readonly property int rows: dockedPanel.opened ? (root.height >= 760 ? 2 : 1) : Math.max(2, Math.min(4, root.tracks.length))
                 readonly property real wanted: Theme.rulerHeight + rows * timelineView.trackPitch + Theme.trackGap
+                        + (dockedPanel.opened ? 0 : timelineView.trackOffset)
                         + (recoveryBar.visible ? recoveryBar.implicitHeight + 2 * Theme.space1 : 0)
                 property real preferredHeight: wanted
                 Behavior on preferredHeight { NumberAnimation { duration: Theme.durationMed; easing.type: Theme.easing } }

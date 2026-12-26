@@ -1446,14 +1446,15 @@ impl EditorState {
                 )
             }
             "update_cue" => {
-                let start = a
-                    .opt_f64("start")?
-                    .map(crate::props::secs_to_ticks)
-                    .transpose()?;
-                let end = a
-                    .opt_f64("end")?
-                    .map(crate::props::secs_to_ticks)
-                    .transpose()?;
+                // In ticks where the frame counts, in seconds for people.
+                let time = |ticks, seconds| match a.opt_ticks(ticks)? {
+                    Some(time) => Ok::<_, AppError>(Some(time)),
+                    None => a
+                        .opt_f64(seconds)?
+                        .map(crate::props::secs_to_ticks)
+                        .transpose(),
+                };
+                let (start, end) = (time("start_ticks", "start")?, time("end_ticks", "end")?);
                 self.update_cue(
                     a.id("cue")?,
                     a.opt_id("clip")?,
