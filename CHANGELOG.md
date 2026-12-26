@@ -7,6 +7,13 @@ All notable changes to reframe are documented here.
 > **Wiki**: the [GitHub Wiki](https://github.com/skepjandi/reframe/wiki) is the public-facing main wiki — architecture, project format, media engine, security model, roadmap, feature checklist. Source-controlled editing surface is `docs/wiki/` in this repo; CI (`.github/workflows/sync-wiki.yml`) mirrors it to the GitHub Wiki on every merge to `main`. New single-PR changes belong here, not as new wiki pages.
 
 ## Unreleased
+
+### feat(ui): captions on the timeline, and room to edit them
+
+**Area:** `feat(ui)`, `fix(ui)`
+
+- Each caption language has a thin lane over the tracks. A click opens a caption in the panel and goes to it, a drag moves it, its edges change its times, and overlaps are marked (#278).
+- The list has most of the Captions panel; speech, import and export are in a section that closes. An open caption shows its text, times and *Remove* first, and times are written as timecodes (#277).
 ### fix(ui): timeline keys and zoom follow the edit
 
 **Area:** `fix(ui)`

@@ -268,6 +268,33 @@ QtObject {
         t.check(!cap._loose && cap.attachPlan === null, "nothing is left to attach")
         t.clear()
 
+        // at the size it has in a window of 1280 x 720 one caption can be edited without scrolling the panel
+        var few = t.make('CaptionPanel { width: 300; height: 330; property var log: []; property var cueList: [];'
+            + ' onCueOpened: (key, start) => { openCue = key; log.push(["open", key, start]) } onCueRemoveRequested: id => log.push(["remove", id]);'
+            + ' onCueTimesEdited: (id, clip, start, end) => log.push(["times", id, start, end]) }')
+        var made = []
+        for (var c = 0; c < 6; c++)
+            made.push({ id: c, clip: null, lane: 0, start: c * 705600000, end: (c + 1) * 705600000, text: "Line " + c, style: { color: "#FFFFFF", size: 48, bold: false } })
+        few.cues = made
+        t.settle()
+        var rows = findWhere(few, function (it) { return it.positionViewAtIndex !== undefined })
+        t.check(rows.height >= few.height * 0.5, "the list of captions has most of the panel: " + rows.height)
+        t.click(t.at(findByName(few, "Edit cue Line 1")))
+        t.pause()
+        t.same(few.log, [["open", "1:null", 705600000]], "a click opens a caption")
+        var shown = ["Caption text", "Caption start timecode", "Caption end timecode", "Remove caption"].map(function (name) { return findByName(few, name) })
+        t.check(shown.every(function (it) {
+            var y = it === null ? -1 : it.mapToItem(rows, 0, 0).y
+            return y >= 0 && y + it.height <= rows.height + 1
+        }), "its text, its times and Remove are in view")
+        shown[2].forceActiveFocus()
+        shown[2].text = "00:00:01:15"
+        t.key(Qt.Key_Return)
+        t.same(few.log[1], ["times", "1", 705600000, 1.5 * 705600000], "a time is typed as a timecode")
+        t.click(t.at(shown[3]))
+        t.same(few.log[few.log.length - 1], ["remove", "1"], "one caption can be removed")
+        t.clear()
+
         var fld = t.make('Field { name: "Search"; x: 20; y: 20; width: 240; clearable: true; property var log: []; onEdited: s => log.push(s); onAccepted: log.push("enter") }')
         t.click(t.at(fld))
         t.key(Qt.Key_A, 0, "a")
@@ -621,6 +648,20 @@ QtObject {
         t.same(pf.log[4], ["play", false], "Space pauses while playing")
         t.clear()
     }
+
+    function findWhere(item, test) {
+        if (!item.visible)
+            return null
+        if (test(item))
+            return item
+        for (var i = 0; i < item.children.length; i++) {
+            var found = findWhere(item.children[i], test)
+            if (found !== null)
+                return found
+        }
+        return null
+    }
+    function findByName(item, name) { return findWhere(item, function (it) { return it.name === name }) }
 
     // ---- player overlays -----------------------------------------------------------------------------------
     function overlays() {

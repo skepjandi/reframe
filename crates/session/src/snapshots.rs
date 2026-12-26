@@ -554,6 +554,7 @@ impl EditorState {
                 end_secs: crate::props::ticks_to_secs(c.end),
                 text: c.text.clone(),
                 lane: c.lane,
+                language: c.language.clone(),
                 style: c.style.clone().unwrap_or_default(),
             })
             .collect()

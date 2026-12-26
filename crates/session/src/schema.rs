@@ -250,6 +250,7 @@ pub struct CueJson {
     pub end_secs: f64,
     pub text: String,
     pub lane: u8,
+    pub language: Option<String>,
     /// The cue's effective style: its own, or the default when it has none.
     pub style: CaptionStyle,
 }

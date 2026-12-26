@@ -352,7 +352,7 @@ One graphic can be open (`crates/session/src/drawing/`): a tap on the picture is
 | `export_captions` | `format`, `path?` (writes the file), `lane?` (0..3, default all lanes) | data: `{format, text}`, or `{format, path}` when `path` was given | "the project has no captions" |
 | `export_timeline` | `path`, `draw?` (`nothing`, `graphics`, `effects`) | data: `{path, lost: [{text, count, first}], drawing}` | Writes the cut as an OpenTimelineIO file ([Timelines for Other Editors](./timeline-export.md)). The project has to have a folder. `lost` names what does not go along, `first` in ticks |
 | `add_cue` | `text?` (default "Caption"), `start?`/`end?` (seconds, default playhead and 2 seconds later), `lane?` (0..3, default 0), `language?` | created: cue id. Inside a clip with sound the caption belongs to that clip | |
-| `update_cue` | `cue` (id), `clip?`, `text?`, `start?`/`end?` (seconds on the timeline) | | `clip` says on which clip the caption was edited, when several show it |
+| `update_cue` | `cue` (id), `clip?`, `text?`, `start_ticks?`/`end_ticks?` or `start?`/`end?` (seconds), on the timeline | | `clip` says on which clip the caption was edited, when several show it |
 | `remove_cue` | `cue` (id) | | |
 | `split_cue` | `cue` (id), `clip?`, `at?` (seconds, default playhead) | created: new cue id | The split point must be strictly inside the cue |
 | `merge_cues` | `cue` (id) | | Merges this cue with the next cue |
