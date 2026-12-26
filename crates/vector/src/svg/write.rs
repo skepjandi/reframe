@@ -9,7 +9,7 @@ use reframe_core::color::Rgba;
 use reframe_core::graphic::layout::{Moment, Placed};
 use reframe_core::graphic::path::{MAX_BYTES, MAX_COORD, MAX_SEGMENTS, Path, Seg};
 use reframe_core::graphic::{
-    Cap, FillRule, Graphic, Join, MatteBy, NodeKind, Outline, Paint, Stop,
+    Cap, FillRule, Graphic, ImageFit, Join, MatteBy, NodeKind, Outline, Paint, Stop,
 };
 use reframe_core::motion::Motions;
 use reframe_core::text::{Align, TextContent};
@@ -26,10 +26,22 @@ struct Writer {
     made: usize,
     names: HashSet<String>,
     notes: Vec<&'static str>,
+    /// Pictures are named by their number in the project.
+    media: bool,
 }
 
 /// The file, and what is not in it.
 pub fn write(graphic: &Graphic) -> (String, Vec<String>) {
+    write_file(graphic, false)
+}
+
+/// For [`super::read_with_media`]: pictures of the project stand in it as `media:12`. No other program can
+/// open those.
+pub fn write_with_media(graphic: &Graphic) -> (String, Vec<String>) {
+    write_file(graphic, true)
+}
+
+fn write_file(graphic: &Graphic, media: bool) -> (String, Vec<String>) {
     let size = [graphic.width, graphic.height];
     let moment = Moment {
         keyframes: &BTreeMap::new(),
@@ -49,7 +61,10 @@ pub fn write(graphic: &Graphic) -> (String, Vec<String>) {
             lines * size * LINE * content.line_spacing,
         ]
     };
-    let mut writer = Writer::default();
+    let mut writer = Writer {
+        media,
+        ..Writer::default()
+    };
     let placed = graphic.layout(size, moment, &measure);
     writer.all(&placed);
     let [width, height] = size;
@@ -305,6 +320,28 @@ impl Writer {
                 let _ = writeln!(self.body, "<path{head} d=\"{data}\"{look}/>");
             }
             NodeKind::Text { content, .. } => self.text(&head, content, placed),
+            NodeKind::Image {
+                asset,
+                fit,
+                corner_radius,
+            } if self.media && asset.0 != 0 => {
+                let fit = match fit {
+                    ImageFit::Contain => "",
+                    ImageFit::Cover => " preserveAspectRatio=\"xMidYMid slice\"",
+                    ImageFit::Stretch => " preserveAspectRatio=\"none\"",
+                };
+                let round = match *corner_radius > 0.0 {
+                    true => format!(" rx=\"{}\"", short(*corner_radius)),
+                    false => String::new(),
+                };
+                let _ = writeln!(
+                    self.body,
+                    "<image{head} href=\"media:{}\" width=\"{}\" height=\"{}\"{fit}{round}/>",
+                    asset.0,
+                    short(w),
+                    short(h)
+                );
+            }
             NodeKind::Image { .. } => self.note("Pictures are left out."),
             // Charts, marks, particles, and what is still to come.
             _ => self.note("Charts and other things that are made of many parts are left out."),

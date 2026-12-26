@@ -80,9 +80,11 @@ Effect: read.
 | `from` | string, optional | Or `count` moments spread over this part (12 without a number, 36 at most) |
 | `grid` | boolean, optional | Lines with the pixels of the video, to place something exactly |
 | `language` | string, optional |  |
+| `layer` | string, optional | Only this part of the `still` |
 | `media` | number or text, optional | See this file in its own time. Without it, the timeline |
+| `outlines` | boolean, optional | Boxes around the parts of the `still`, with their numbers |
 | `per_shot` | boolean, optional | Or one picture of every shot in this part, with its times and what is wrong with it: black, dark, frozen, blurred. On the timeline, one of every clip on the main track |
-| `still` | number or text, optional | See a still, by its clip |
+| `still` | number or text, optional | See a still, or a graphic of the timeline by itself, by its clip |
 | `to` | string, optional |  |
 
 ## `watch`
@@ -214,7 +216,7 @@ Effect: edit.
 
 ## `edit_graphic`
 
-Draw and animate titles, lower thirds, shapes and diagrams: write them as SVG, then move their parts by their ids. The answer lists the parts; `get_clips` gives a graphic back as SVG. Then `look` and `check_edit`.
+Draw and animate titles, lower thirds, shapes, diagrams and whole designs: write them as SVG, then change their parts by their ids. Name each part for what it is. Pictures of the project go in as `<image href="media:12" …>`. The answer lists the parts from the bottom to the top; `get_clips` gives a graphic back as SVG. Then `look` and `check_edit`.
 
 Effect: edit.
 
@@ -237,6 +239,13 @@ Effect: edit.
 | `still` | `node`?, `when`? | Takes movement away |
 | `order` | `above`?, `below`?, `node` | Puts it next to another part, into its group if it has one |
 | `remove` | `node` |  |
+| `place` | `height`?, `media`, `name`?, `width`?, `x`?, `y`? | A picture, by its number from `find_media`, as a part on top; without a size in the middle |
+| `replace` | `media`, `node` | Another picture in the same part; all else stays |
+| `group` | `name`?, `nodes` |  |
+| `ungroup` | `node` |  |
+| `duplicate` | `name`?, `node` | Right over the first one |
+| `mask` | `bright`?, `by`?, `invert`?, `node` | Shows `node` only where the part `by` is, or where that is bright. Without `by` all of it again |
+| `align` | `nodes`, `to` | Lines parts up with each other, one with the whole graphic, or makes the gaps between them equal |
 | `mark` | `color`?, `first_word`?, `last_word`?, `name`?, `on`, `shape`, `width`? | Marks a part, or words of a text, by hand; it goes along |
 | `particles` | `colors`?, `count`?, `look`, `name`?, `size`?, `speed`? |  |
 
@@ -377,6 +386,7 @@ Effect: file.
 | `zoom_by` | how the user looks at the timeline is theirs |
 | `zoom_to_fit` | how the user looks at the timeline is theirs |
 | `set_preview_scale` | how the user looks at the timeline is theirs |
+| `set_project_kind` | what opens first is up to the user |
 | `set_color` | HDR changes the look of the whole project; a person who sees it decides |
 | `try_color` | settings belong to the user |
 | `set_scopes` | settings belong to the user |
@@ -426,18 +436,9 @@ Effect: file.
 | `drag_to` | for working on the picture by hand; the operations under it are the same |
 | `end_drag` | for working on the picture by hand; the operations under it are the same |
 | `nudge_nodes` | for working on the picture by hand; the operations under it are the same |
-| `arrange_nodes` | for working on the picture by hand; the operations under it are the same |
-| `move_layer` | for working on the picture by hand; the operations under it are the same |
-| `set_layer` | for working on the picture by hand; the operations under it are the same |
-| `draw_node` | for working on the picture by hand; the operations under it are the same |
-| `draw_path` | for working on the picture by hand; the operations under it are the same |
-| `set_node` | for working on the picture by hand; the operations under it are the same |
 | `toggle_node_key` | for working on the picture by hand; the operations under it are the same |
 | `style_words` | for working on the picture by hand; the operations under it are the same |
 | `try_motion` | for working on the picture by hand; the operations under it are the same |
-| `add_motion` | for working on the picture by hand; the operations under it are the same |
-| `set_motion` | for working on the picture by hand; the operations under it are the same |
-| `remove_motion` | for working on the picture by hand; the operations under it are the same |
 | `detach_template` | the controls are for the user to keep or give up |
 | `save_template` | the templates of the user are theirs |
 | `delete_template` | the templates of the user are theirs |

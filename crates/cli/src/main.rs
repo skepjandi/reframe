@@ -12,7 +12,9 @@ use reframe_core::camera;
 use reframe_core::caption_io::{self, CaptionFormat, MAX_CAPTION_BYTES};
 use reframe_core::otio;
 use reframe_core::store::{ProjectStore, StoreError};
-use reframe_core::{AssetKind, Canvas, FrameRate, Id, Operation, Project};
+use reframe_core::{AssetKind, FrameRate, Id, Operation, ProjectKind};
+#[cfg(not(feature = "render"))]
+use reframe_core::{Canvas, Project};
 
 #[cfg(feature = "agent")]
 mod agent_cmd;
@@ -70,11 +72,18 @@ enum Command {
     /// Create an empty project folder.
     New {
         folder: PathBuf,
-        #[arg(long, default_value = "Untitled")]
-        name: String,
-        /// Canvas size as WIDTHxHEIGHT.
+        /// "Untitled", or the name of the photo.
+        #[arg(long)]
+        name: Option<String>,
+        /// `video`, `photo` or `design`: what is shown first when the project is opened.
+        #[arg(long, default_value = "video", value_parser = parse_kind)]
+        kind: ProjectKind,
+        /// Size of the video or the design as WIDTHxHEIGHT; a photo has its own.
         #[arg(long, default_value = "1080x1920", value_parser = parse_size)]
         size: (u32, u32),
+        /// The picture that a photo project begins with.
+        #[arg(long, required_if_eq("kind", "photo"))]
+        photo: Option<PathBuf>,
         /// Frame rate as an integer or NUM/DEN, e.g. 30 or 30000/1001.
         #[arg(long, default_value = "30", value_parser = parse_fps)]
         fps: FrameRate,
@@ -393,9 +402,11 @@ fn run(command: Command) -> Result<(), String> {
         Command::New {
             folder,
             name,
+            kind,
             size,
+            photo,
             fps,
-        } => new_project(&folder, &name, size, fps),
+        } => new_project(&folder, name, kind, size, photo, fps),
         Command::Info { folder } => info(&folder),
         Command::Import { folder, file } => import(&folder, &file),
         Command::Ops {
@@ -606,12 +617,45 @@ fn camera_move(
     Ok(())
 }
 
+fn parse_kind(text: &str) -> Result<ProjectKind, String> {
+    ProjectKind::from_name(text).ok_or_else(|| "use video, photo or design".to_owned())
+}
+
+#[cfg(feature = "render")]
 fn new_project(
     folder: &Path,
-    name: &str,
+    name: Option<String>,
+    kind: ProjectKind,
+    size: (u32, u32),
+    photo: Option<PathBuf>,
+    fps: FrameRate,
+) -> Result<(), String> {
+    let wanted = reframe_session::begin::NewProject {
+        name,
+        kind,
+        size: Some(size),
+        fps,
+        photo,
+        purpose: None,
+    };
+    wanted.in_folder(folder, None).map_err(|e| e.to_string())?;
+    println!("created {}", folder.display());
+    Ok(())
+}
+
+#[cfg(not(feature = "render"))]
+fn new_project(
+    folder: &Path,
+    name: Option<String>,
+    kind: ProjectKind,
     (width, height): (u32, u32),
+    _photo: Option<PathBuf>,
     frame_rate: FrameRate,
 ) -> Result<(), String> {
+    if kind != ProjectKind::Video {
+        return Err("this build only makes videos; build it with the feature `render`".to_owned());
+    }
+    let name = name.as_deref().unwrap_or("Untitled");
     let project =
         Project::new(name, Canvas::new(width, height, frame_rate)).map_err(|e| e.to_string())?;
     ProjectStore::create(folder, project).map_err(|e| store_error(folder, e))?;
@@ -625,6 +669,7 @@ fn info(folder: &Path) -> Result<(), String> {
     let canvas = &project.canvas;
     let rate = canvas.frame_rate;
     println!("name:     {}", project.name);
+    println!("kind:     {}", project.kind.name());
     println!("format:   v{}", project.format_version);
     println!(
         "canvas:   {}x{} @ {}/{} fps",

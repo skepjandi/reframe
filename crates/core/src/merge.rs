@@ -60,6 +60,7 @@ pub fn merge(base: &Project, current: &Project, draft: &Project) -> Result<Proje
         format_version: _,
         min_version: _,
         name: _,
+        kind: _,
         canvas: _,
         assets: _,
         timeline:
@@ -83,6 +84,8 @@ pub fn merge(base: &Project, current: &Project, draft: &Project) -> Result<Proje
     let mut merge = Merge::default();
     let mut out = current.clone();
     out.name = merge.part("name", None, &base.name, &current.name, &draft.name);
+    out.kind = merge.part("kind", None, &base.kind, &current.kind, &draft.kind);
+    out.stamp();
     out.canvas = merge.part("canvas", None, &base.canvas, &current.canvas, &draft.canvas);
     let prompter = [base, current, draft].map(|project| &project.teleprompter);
     out.teleprompter = merge.part("teleprompter", None, prompter[0], prompter[1], prompter[2]);

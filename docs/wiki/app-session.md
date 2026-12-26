@@ -113,7 +113,7 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 
 | Action | Arguments | created / data | Refuses when |
 |--------|-----------|----------------|--------------|
-| `new_project` | `name?` (string, default "Untitled"), `width` (u32), `height` (u32), `fps_num?` (default 30), `fps_den?` (default 1), `folder?` (path) | — | Bad frame rate or canvas. With `folder` the project is created there; without one it is a scratch project in memory. On failure the current project stays open |
+| `new_project` | `kind?` (`video` (default), `photo`, `design`), `name?` (default "Untitled", or the name of the photo), `width`, `height` (u32; for a design they may be left out when there is a `purpose`, for a photo they are not used), `purpose?` (id of [what a still is for](./stills.md)), `photo?` (path), `fps_num?` (default 30), `fps_den?` (default 1), `folder?` (path), `discard?` | — | Bad frame rate, canvas or size; a photo that is no picture; a photo without a folder. With `folder` the project is created there; without one it is a scratch project in memory, or in the library on a phone. On failure the current project stays open and nothing is left on the disk |
 | `open_project` | `folder` (path) | data: `missing_media` `[{asset, path}]`, `migrated_from` (number or null), `unavailable` `[{clip, what, id}]` (effects and animations this build does not have; kept, but not drawn), `recoverable_ops` (count), `journal_damaged` (bool) | The folder is not a project, or is locked by another process, or is already open ("that project is already open") |
 | `save_project` | — | — | Scratch project: "this project has no folder yet; use save_project_as" |
 | `save_project_as` | `folder` (path) | — | The project already has a folder; the store cannot be created there |
@@ -171,6 +171,7 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | Action | Arguments | Notes |
 |--------|-----------|-------|
 | `rename_project` | `name` (string) | |
+| `set_project_kind` | `kind` (`video`, `photo`, `design`) | what is shown first when the project is opened; one undo step |
 | `set_canvas` | `width`, `height` (u32), `fps_num?`/`fps_den?` (`fps_den` needs `fps_num`) | Keeps the background |
 | `set_aspect` | `preset` (aspect id, see registries), `long_side?` (u32, default: the canvas's current longer side) | "there is no aspect preset …" |
 | `set_background` | `background` (JSON object: the core `Background` — solid colour, blurred copy or image) | |
@@ -601,6 +602,7 @@ Progress events are coalesced to at most one per 50 ms (the last one always arri
 
 - **Project library**: `set_project_library {folder}` keeps every project in one folder. Phones and tablets have no usable folder dialog, so there the shell sets it to the app's own storage: a new project gets a folder by itself (so autosave covers it from the first edit), `save_project_as` without a folder makes a copy in it, the recent list is what is found there (an app's storage path can change with an update), `delete_project {folder}` deletes one that is not open, and going to the background saves.
 - **New**: `new_project` with a folder creates a real project there (`project.json`, `media/`, the lock); without one it is a scratch project in memory (the session starts with a scratch 1080x1920 vertical 30 fps project). On failure the current project stays open.
+- **Photo and design** (`crates/session/src/begin.rs`): the same file with an empty timeline and one still, which is open afterwards and whenever the project is opened, as long as nothing is on the timeline. A photo is copied into `media/`; the still has its size, made smaller only when no still can be that large.
 - **Open**: `open_project` reports missing media (kept, flagged) and any journal operations a crashed session left behind; `recover_project` replays them (`recovery_pending` in `project` says how many), `discard_recovery` throws them away. A file reappearing on disk clears its `missing` flag on the next refresh.
 - **Save / save as**: `save_project` writes `project.json` atomically and starts a fresh autosave journal; `save_project_as` gives a scratch project a folder. For a project that has one it copies the project with its media and unsaved edits, and editing goes on in the copy; the original keeps its last save. A folder that already holds a project is never written over. `new_project` and `open_project` take `discard` (true when the user gave the unsaved edits up, so they are not offered for recovery later); `discard_changes` does the same when the window closes.
 - **The autosave journal** is owned by the core `ProjectStore`: every applied operation is journaled, so a crash loses nothing that was not already saved. This crate only reads the counters and drives the two recovery actions.

@@ -1,0 +1,75 @@
+{
+  "format_version": 7,
+  "name": "Old analysis",
+  "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "frame_rate": {
+      "num": 30,
+      "den": 1
+    }
+  },
+  "assets": [
+    {
+      "id": 2,
+      "kind": "video",
+      "path": "media/walk.mp4"
+    }
+  ],
+  "timeline": {
+    "overlay": [],
+    "main": {
+      "id": 1,
+      "clips": [
+        {
+          "id": 3,
+          "kind": {
+            "type": "media",
+            "asset": 2
+          },
+          "start": 0,
+          "duration": 94080000,
+          "trim_in": 235200000,
+          "stabilization": {},
+          "deflicker": {}
+        },
+        {
+          "id": 4,
+          "kind": {
+            "type": "media",
+            "asset": 2
+          },
+          "start": 94080000,
+          "duration": 47040000,
+          "trim_in": 0,
+          "stabilization": {}
+        }
+      ]
+    },
+    "audio": []
+  },
+  "brief": {
+    "purpose": "A trailer for the summer"
+  },
+  "stills": [
+    {
+      "id": 5,
+      "name": "Cover",
+      "width": 1280,
+      "height": 720,
+      "background": "#000000FF",
+      "clip": {
+        "id": 6,
+        "kind": {
+          "type": "graphic",
+          "width": 1280.0,
+          "height": 720.0
+        },
+        "start": 0,
+        "duration": 705600000,
+        "trim_in": 0
+      }
+    }
+  ],
+  "next_id": 7
+}

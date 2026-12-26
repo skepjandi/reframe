@@ -65,16 +65,12 @@ ApplicationWindow {
     }
     // Chat or Edit, remembered for each project. Without a provider a project opens in Edit.
     property string workspace: "edit"
-    // The project page asks what to make: a new project, with that as the first message.
-    function makeFrom(text) {
-        win.guardedReplace(function () {
-            win.newProject(1080, 1920)
-            win.page = "editor"
-            Qt.callLater(function () {
-                win.pickWorkspace("chat")
-                chatStore.draft = text
-            })
-        })
+    // What was typed where the project began is the first message. It stays there when it cannot be sent.
+    function tellAgent(text) {
+        pickWorkspace("chat")
+        chatStore.draft = text
+        if (agent("send", { text: text, without: [] }).ok)
+            chatStore.draft = ""
     }
     function pickWorkspace(id) {
         workspace = id
@@ -438,7 +434,14 @@ ApplicationWindow {
     }
     // a dialog that cannot make a folder stops everybody who has none yet, so a new one is suggested instead
     function askForFolder() { backend.nativeDialogs ? saveProjectDialog.open() : projectPlaceDialog.start() }
+    property var placeFor: null // what the folder is for, when it is not for the open project
     function saveProjectIn(folder) {
+        if (placeFor !== null) {
+            var proceed = placeFor
+            placeFor = null
+            proceed(folder)
+            return
+        }
         var saved = act("save_project_as", { folder: folder })
         var next = afterSave
         afterSave = null
@@ -667,6 +670,7 @@ ApplicationWindow {
     }
     // Import: a phone offers its photo library and its files; elsewhere the file dialog opens.
     function requestImport() {
+        photoWanted = null
         if (backend.hasMediaPicker("photos"))
             importSheet.open()
         else
@@ -679,7 +683,10 @@ ApplicationWindow {
     function mediaPicked(paths, failed) {
         if (failed > 0)
             shell.toasts.show(failed === 1 ? qsTr("1 item could not be loaded") : qsTr("%n items could not be loaded", "", failed), "error")
-        importPaths(paths, null, true)
+        if (photoWanted === null)
+            importPaths(paths, null, true)
+        else if (paths.length > 0)
+            startPhoto(photoWanted, paths[0])
     }
     // Media is copied into the project folder, so an unsaved project is saved first and the
     // chosen files wait for it.
@@ -796,13 +803,57 @@ ApplicationWindow {
         var given = JSON.parse(backend.openedWith(Qt.application.arguments.slice(1)))
         if (given.project)
             openProject(given.project)
+        else if (given.photo)
+            askWhatToMake({ photo: given.photo })
         else if (given.files.length > 0)
             importPaths(given.files)
     }
-    function newProject(width, height) {
+    function askWhatToMake(given) {
+        stillPurposes = named(act("still_purposes", {}).data, Language.shown)
+        newProjectSheet.start(given)
+    }
+    // A photo is chosen first, and needs a folder to be copied to; the open project stays until all is there.
+    property var photoWanted: null
+    function startProject(wanted) {
+        if (wanted.kind !== "photo") {
+            guardedReplace(function (discard) { win.begin(wanted, { discard: discard }) })
+        } else if (wanted.photo !== "") {
+            startPhoto(wanted, wanted.photo)
+        } else {
+            photoWanted = wanted
+            if (!backend.hasMediaPicker("photos") || !backend.pickMedia("photos"))
+                photoDialog.open()
+        }
+    }
+    function startPhoto(wanted, photo) {
+        photoWanted = null
         guardedReplace(function (discard) {
-            win.openEditorWith(act("new_project", { width: width, height: height, discard: discard }))
+            if (win.libraryFolder !== "") {
+                win.begin(wanted, { discard: discard, photo: photo })
+            } else {
+                win.placeFor = function (folder) { win.begin(wanted, { discard: discard, photo: photo, folder: folder }) }
+                win.askForFolder()
+            }
         })
+    }
+    function begin(wanted, more) {
+        var args = Object.assign({ kind: wanted.kind }, more)
+        if (wanted.kind !== "photo")
+            Object.assign(args, { width: wanted.width, height: wanted.height })
+        if (wanted.purpose !== "")
+            args.purpose = wanted.purpose
+        var made = act("new_project", args)
+        openEditorWith(made)
+        if (!made.ok)
+            return
+        newProjectSheet.done()
+        if (wanted.kind !== "video")
+            shell.tool = "draw"
+        // a file that was opened with the app, and is to be part of a video
+        if (wanted.kind === "video" && wanted.photo !== "")
+            importPaths([wanted.photo])
+        if (wanted.words !== "")
+            tellAgent(wanted.words)
     }
     // Closing the window asks about unsaved work and a running export.
     property bool closeConfirmed: false
@@ -1158,6 +1209,41 @@ ApplicationWindow {
         if (!replaced)
             return e2eFail("discarding did not continue the replacement")
     }
+    // One project of each kind, from the dialog; the photo is a picture of this window.
+    function e2eBegin() {
+        askWhatToMake(null)
+        e2eDriver.wait(300)
+        newProjectSheet.accept()
+        e2eDriver.wait(300)
+        if (project.kind !== "video" || project.clip_count !== 0 || openStill !== null)
+            return e2eFail("the dialog did not begin a video")
+        askWhatToMake(null)
+        newProjectSheet.kind = "design"
+        newProjectSheet._purpose(0)
+        newProjectSheet.accept()
+        e2eDriver.wait(300)
+        if (project.kind !== "design" || openStill === null || openStill.width !== newProjectSheet.sideWidth || !shell.canExport)
+            return e2eFail("the dialog did not begin a design")
+        var file = e2eArg("output") + ".photo.png", taken = false
+        shell.grabToImage(function (result) { taken = result.saveToFile(file) })
+        for (var i = 0; i < 50 && !taken; i++)
+            e2eDriver.wait(100)
+        if (!taken)
+            return e2eFail("no picture of the window could be taken")
+        askWhatToMake({ photo: file })
+        newProjectSheet.accept()
+        if (placeFor !== null) {
+            saveProjectDialog.close()
+            projectPlaceDialog.close()
+            placeFor = null
+            begin({ kind: "photo", purpose: "", words: "", photo: file }, { photo: file, folder: e2eArg("project") + "-photo" })
+        }
+        e2eDriver.wait(300)
+        if (project.kind !== "photo" || openStill === null || graphic === null || graphic.layers.length !== 1)
+            return e2eFail("the dialog did not begin a photo")
+        e2eDriver.report("E2E a video, a design and a photo were begun")
+        return true
+    }
     function startAgentSession() {
         var made = Qt.createComponent("TestAgentSession.qml")
         var session = made.createObject(win, { win: win, shell: shell, store: chatStore })
@@ -1387,6 +1473,8 @@ ApplicationWindow {
                 return e2eFail("the editor did not come back from the start page")
             e2eAction("save_project", {})
             e2eTimer.stop()
+            if (e2eBegin() !== true)
+                return
             var log = e2eDriver.log()
             if (log !== "")
                 return e2eFail("Qt logged warnings:\n" + log)
@@ -1494,7 +1582,7 @@ ApplicationWindow {
         captions: timelineData.captions
         selection: selectionData.clips.map(function (id) { return String(id) })
         markers: displayTimeline.markers
-        canExport: project.clip_count > 0
+        canExport: project.clip_count > 0 || project.stills.length > 0
         exportStatus: exportData
         onExportCancelRequested: act("cancel_export", {})
         updatesSupported: updateData.supported
@@ -1729,7 +1817,9 @@ ApplicationWindow {
         onUndoRequested: act("undo", {})
         onRedoRequested: act("redo", {})
         onExportRequested: {
-            if (project.clip_count === 0)
+            if (project.clip_count === 0 && project.stills.length > 0)
+                win.exportStills(win.openStill !== null ? [win.openStill.id] : [])
+            else if (project.clip_count === 0)
                 shell.toasts.show(qsTr("Add something to the timeline before exporting"), "info")
             else if (exportData.state === "running" && !Theme.touch)
                 shell.toasts.show(qsTr("An export is already running"), "info")
@@ -1808,8 +1898,7 @@ ApplicationWindow {
                 win.requestImport()
         }
         onRenameRequested: name => act("rename_project", { name: name })
-        onNewRequested: Theme.phone ? newProjectSheet.open()
-                : win.newProject(1080, 1920)
+        onNewRequested: win.askWhatToMake(null)
         onDuplicateRequested: edit("duplicate_clips", {})
         onBackRequested: win.page = "home"
         onShortcutRebindRequested: (action, keys) => win.rebindShortcut(action, keys)
@@ -2693,7 +2782,7 @@ ApplicationWindow {
     ProjectHome {
         id: home
         canAsk: win.agentStatus.ready === "ready"
-        onMakeRequested: text => win.makeFrom(text)
+        onMakeRequested: text => win.askWhatToMake({ words: text })
         anchors.fill: parent
         anchors.topMargin: win.titleStrip
         recent: recentData
@@ -2703,7 +2792,7 @@ ApplicationWindow {
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: Theme.durationMed; easing.type: Theme.easing } }
         onResumeRequested: win.page = "editor"
-        onNewRequested: newProjectSheet.open()
+        onNewRequested: win.askWhatToMake(null)
         onOpenRequested: openProjectDialog.open()
         onRecentOpened: path => win.openProject(path)
         library: win.libraryFolder !== ""
@@ -2733,7 +2822,17 @@ ApplicationWindow {
     NewProjectSheet {
         id: newProjectSheet
         presets: registriesData.aspect_presets
-        onCreated: (width, height) => win.newProject(width, height)
+        purposes: win.stillPurposes
+        canAsk: win.agentStatus.ready === "ready"
+        onChosen: project => win.startProject(project)
+    }
+    FileDialog {
+        id: photoDialog
+        title: qsTr("Choose a photo")
+        currentFolder: StandardPaths.writableLocation(StandardPaths.PicturesLocation)
+        nameFilters: [qsTr("Photos (%1)").arg(["jpg", "jpeg", "png", "webp", "heic", "heif", "avif", "tif", "tiff", "bmp"].map(function (e) { return "*." + e }).join(" ")), qsTr("All files (*)")]
+        onAccepted: win.startPhoto(win.photoWanted, selectedFile.toString())
+        onRejected: win.photoWanted = null
     }
     ExportSheet {
         id: exportSheet
@@ -2812,7 +2911,7 @@ ApplicationWindow {
         acceptLabel: qsTr("Save project here")
         onAccepted: win.saveProjectIn(selectedFolder.toString())
         onRejected: {
-            win.afterSave = null
+            win.afterSave = win.placeFor = null
             win.pendingReplace = null
         }
     }
@@ -2827,7 +2926,7 @@ ApplicationWindow {
         }
         onAccepted: win.saveProjectIn(projectPlace.text.trim())
         onRejected: {
-            win.afterSave = null
+            win.afterSave = win.placeFor = null
             win.pendingReplace = null
         }
         Column {
@@ -3117,7 +3216,7 @@ ApplicationWindow {
     Shortcut { sequences: win.sequencesFor("save"); onActivated: win.save() }
     Shortcut { sequences: win.sequencesFor("open"); onActivated: openProjectDialog.open() }
     Shortcut { sequences: win.sequencesFor("new")
-               onActivated: win.newProject(1080, 1920) }
+               onActivated: win.askWhatToMake(null) }
     Modal {
         id: discardDialog
         title: qsTr("Discard unsaved changes?")

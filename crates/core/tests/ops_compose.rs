@@ -620,6 +620,7 @@ fn restore_patches_are_validated() {
                        next| Operation::Restore {
         patch: Box::new(Patch {
             name: None,
+            kind: None,
             canvas: None,
             assets: None,
             markers: None,
@@ -671,6 +672,7 @@ fn restore_patches_are_validated() {
     let removes_main = Operation::Restore {
         patch: Box::new(Patch {
             name: None,
+            kind: None,
             canvas: None,
             assets: None,
             markers: None,
@@ -695,6 +697,7 @@ fn restore_patches_are_validated() {
     let invalid = Operation::Restore {
         patch: Box::new(Patch {
             name: Some(String::new()),
+            kind: None,
             canvas: None,
             assets: None,
             markers: None,

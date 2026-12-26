@@ -61,6 +61,8 @@ pub fn start(state: &mut EditorState, turn: &str, args: &Draft) -> Result<Starte
                 media: None,
                 still: None,
                 language: None,
+                layer: None,
+                outlines: None,
                 at: args.at.clone(),
                 from: None,
                 to: None,
