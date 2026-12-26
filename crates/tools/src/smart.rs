@@ -50,7 +50,7 @@ pub enum SmartKind {
         /// 4 without it
         beats_per_bar: Option<u32>,
     },
-    /// Replace the main track with shots that change on the beat of a sound file
+    /// Fill the main track with shots that change on the beat
     CutToMusic {
         music: Ref,
         /// Videos and images to use; all without it
@@ -62,10 +62,10 @@ pub enum SmartKind {
     Deflicker { clip: Ref },
     /// Keep the subject in view when the clip is wider or taller than the canvas
     FollowSubject { clip: Ref },
-    /// Move the camera over a photo, its subject apart from what is behind it
+    /// Move the camera over a photo, its subject apart
     LivingPhoto {
         clip: Ref,
-        /// Moves the photo as one, which needs no model
+        /// As one; needs no model
         simple: Option<bool>,
         /// One of `camera_moves`; `push_in` without it
         preset: Option<String>,

@@ -270,11 +270,11 @@ Effect: edit.
 | `mark_silences` | `clip`, `seconds` | Markers at pauses of at least so many seconds |
 | `mark_scenes` | `clip` | Markers where the picture changes |
 | `mark_beats` | `beats_per_bar`?, `clip` | Markers on the beats of music |
-| `cut_to_music` | `media`?, `music` | Replace the main track with shots that change on the beat of a sound file |
+| `cut_to_music` | `media`?, `music` | Fill the main track with shots that change on the beat |
 | `stabilize` | `clip` | Hold a shaking picture still |
 | `deflicker` | `clip` | Even out flickering light |
 | `follow_subject` | `clip` | Keep the subject in view when the clip is wider or taller than the canvas |
-| `living_photo` | `clip`, `preset`?, `simple`? | Move the camera over a photo, its subject apart from what is behind it |
+| `living_photo` | `clip`, `preset`?, `simple`? | Move the camera over a photo, its subject apart |
 | `pick_thing` | `clip`, `frame`?, `name`?, `node`, `off`?, `on`?, `then` | Point at a thing in a picture of a graphic: it becomes a layer or a mask |
 | `match_color` | `clip`, `media` | Make the colours of a clip like those of a media file |
 | `find_shorts` | `media` | Find parts that would work as a short video; changes nothing |
