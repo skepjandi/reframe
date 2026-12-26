@@ -355,6 +355,7 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("begin_gesture", Left(GESTURE)),
         ("end_gesture", Left(GESTURE)),
         ("select", By("show_user")),
+        ("select_under", Left(GESTURE)),
         ("select_track", By("show_user")),
         ("clear_selection", By("show_user")),
         ("select_all", By("show_user")),

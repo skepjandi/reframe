@@ -18,6 +18,7 @@
 | Qt | **6.9.3** (macOS `clang_64`, `android_arm64_v8a`, `ios`) | installed by `scripts/install-qt.sh` with `aqtinstall` 3.3.0 into `~/Qt` (outside the repo); only `qtshadertools` (LGPL) added. cxx-qt issue #1250 reported 6.9.3 working on iOS, 6.10.1 not; 6.10+ not tried |
 | Android NDK | 27.1.12297006 (r27b) | Qt 6.9 documents r27c; r27b worked. API level 28 (Qt 6.9's minimum) |
 | Android SDK | platform android-36, build-tools 36.0.0 (35.0.0 present), JDK 17 | Gradle and AGP are downloaded by `androiddeployqt` on first run (dev-time network) |
+| Target API, memory pages | API 36; every 64-bit library aligned to 16 KB | Google Play asks for both ([#292](https://github.com/skepjandi/reframe/issues/292)). The linker of NDK 27 aligns to 4 KB unless told otherwise: `scripts/android-build.sh` tells it for our library, `crates/xtask/src/platform.rs` for FFmpeg. `scripts/check-android-pages.sh` checks the finished package |
 | Xcode | 26.5, iOS SDK 26.5; deployment target iOS 16.0 | |
 | Rust | stable, targets `aarch64-linux-android`, `x86_64-apple-ios` for the apps | |
 | cmake | system | iOS link step only |

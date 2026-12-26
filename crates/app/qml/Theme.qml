@@ -71,6 +71,8 @@ QtObject {
     readonly property int hitMinTouch: 44
     readonly property int rowTall: 56                  // phone list rows, sheet rows, toolbar cells
     readonly property int toolbarHeight: 64             // the phone's bottom toolbar
+    readonly property int titleBarHeight: 48            // the top bar, which is the window's title bar
+    readonly property int windowButtonWidth: 46         // minimize, maximize, close: as high as the bar
     readonly property int controlHeight: touch ? hitMinTouch : row
     readonly property int trackHeight: touch ? 56 : 44
     readonly property int iconSize: touch ? 24 : 20

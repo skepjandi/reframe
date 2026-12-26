@@ -56,6 +56,9 @@ jobs:
       - name: Rust, the version in rust-toolchain.toml
         run: rustup toolchain install
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # Caches from before GGML_NATIVE=OFF hold code for the processor of whoever made them (#290).
+          prefix-key: v1-rust
       - name: System packages
         run: |
           sudo apt-get update
@@ -110,6 +113,9 @@ jobs:
       - name: Rust, the version in rust-toolchain.toml
         run: rustup toolchain install
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # Caches from before GGML_NATIVE=OFF hold code for the processor of whoever made them (#290).
+          prefix-key: v1-rust
       - name: Build the xtask
         run: cargo build --release --locked -p reframe-xtask
       - name: MSYS2 (UCRT64 MinGW-w64 toolchain for the FFmpeg build)

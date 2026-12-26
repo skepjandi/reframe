@@ -23,6 +23,7 @@ Column {
     property var ranges: []
     property bool hdrProject: false
     property var available: ({})
+    property bool phoneSheet: false
     readonly property var colorChoices: [
         { value: "normal", label: qsTr("Normal"), hint: qsTr("Plays everywhere.") },
         { value: "deep", label: qsTr("Normal, 10-bit"), hint: qsTr("Smoother skies and gradients. Not every older player shows it.") },
@@ -231,43 +232,54 @@ Column {
         suffix: " Mbps"
         onMoved: value => root.bitrateMbps = value
     }
-    Caption { visible: root.canUpscale; text: qsTr("Upscale (Lanczos and sharpening)") }
-    Dropdown {
-        visible: root.canUpscale
+    Section {
+        visible: root.canUpscale || root.ranges.length > 1 || root.sound || root.canCover
         width: parent.width
-        name: qsTr("Classical upscale")
-        selection: root.upscales.findIndex(function (u) { return u.value === root.upscale })
-        model: root.upscales
-        onPicked: (index, value) => root.upscale = value
-    }
-    Caption { visible: root.ranges.length > 1; text: qsTr("Part") }
-    Dropdown {
-        visible: root.ranges.length > 1
-        width: parent.width
-        name: qsTr("Part to export")
-        selection: root.rangeIndex
-        model: root.ranges.map(function (r) { return r.label })
-        onPicked: index => root.rangeIndex = index
-    }
-    Check {
-        visible: root.sound
-        text: qsTr("Even out loudness (-14 LUFS)")
-        follows: root.normalize
-        onToggled: on => root.normalize = on
-    }
-    Check {
-        visible: root.canCover
-        text: qsTr("Embed a cover frame")
-        follows: root.includeCover
-        onToggled: on => root.includeCover = on
-    }
-    Segmented {
-        visible: root.canCover && root.includeCover
-        width: parent.width
-        name: qsTr("Cover frame time")
-        selection: root.coverAtPlayhead ? 1 : 0
-        model: [{ value: "first", label: qsTr("First frame") }, { value: "playhead", label: qsTr("Playhead") }]
-        onPicked: index => root.coverAtPlayhead = index === 1
+        title: qsTr("More options")
+        showHeader: root.phoneSheet
+        expanded: !root.phoneSheet
+        Column {
+            width: parent.width
+            spacing: Theme.space3
+            Caption { visible: root.canUpscale; text: qsTr("Upscale (Lanczos and sharpening)") }
+            Dropdown {
+                visible: root.canUpscale
+                width: parent.width
+                name: qsTr("Classical upscale")
+                selection: root.upscales.findIndex(function (u) { return u.value === root.upscale })
+                model: root.upscales
+                onPicked: (index, value) => root.upscale = value
+            }
+            Caption { visible: root.ranges.length > 1; text: qsTr("Part") }
+            Dropdown {
+                visible: root.ranges.length > 1
+                width: parent.width
+                name: qsTr("Part to export")
+                selection: root.rangeIndex
+                model: root.ranges.map(function (r) { return r.label })
+                onPicked: index => root.rangeIndex = index
+            }
+            Check {
+                visible: root.sound
+                text: qsTr("Even out loudness (-14 LUFS)")
+                follows: root.normalize
+                onToggled: on => root.normalize = on
+            }
+            Check {
+                visible: root.canCover
+                text: qsTr("Embed a cover frame")
+                follows: root.includeCover
+                onToggled: on => root.includeCover = on
+            }
+            Segmented {
+                visible: root.canCover && root.includeCover
+                width: parent.width
+                name: qsTr("Cover frame time")
+                selection: root.coverAtPlayhead ? 1 : 0
+                model: [{ value: "first", label: qsTr("First frame") }, { value: "playhead", label: qsTr("Playhead") }]
+                onPicked: index => root.coverAtPlayhead = index === 1
+            }
+        }
     }
     Check {
         visible: !!root.credits.text

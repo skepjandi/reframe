@@ -21,6 +21,7 @@ echo "package-windows: Reframe $VERSION, Qt $("$QMAKE" -query QT_VERSION)"
 
 source scripts/windows-ffmpeg-env.sh
 cargo build --release --locked -p reframe-app
+scripts/check-cpu-baseline.sh
 BIN="${CARGO_TARGET_DIR:-target}/release/reframe-app.exe"
 
 APP=dist/Reframe

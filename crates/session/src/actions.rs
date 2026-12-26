@@ -328,25 +328,45 @@ impl EditorState {
 
     /// Puts an imported asset on the timeline: video and images on the main track (or the given
     /// track), sounds on an audio track (a free one, else a new one), at `start` (default the
-    /// playhead).
+    /// playhead). With neither a track nor a start a picture goes behind the clip at the playhead,
+    /// and the playhead to it, so that what is added one after another follows one another.
     pub fn add_to_timeline(
         &mut self,
         asset: Id,
         track: Option<Id>,
         start: Option<Ticks>,
     ) -> Result<Outcome> {
-        let follow = start.is_none();
-        let made = self.place_asset(asset, None, track, start)?;
-        if follow {
-            if let Some(clip) = made
-                .created
-                .first()
-                .and_then(|id| self.project().timeline.clip(Id(*id)))
-            {
-                self.seek(Ticks(clip.start.0.saturating_add(clip.duration.0)))?;
-            }
+        let kind = self.assets.get(asset).map(|info| info.kind);
+        let follow = track.is_none()
+            && start.is_none()
+            && matches!(kind, Some(AssetKind::Video | AssetKind::Image));
+        if !follow {
+            return self.place_asset(asset, None, track, start);
         }
+        let made = self.place_asset(asset, None, None, Some(self.behind_shown()))?;
+        self.show_last_picture(&made)?;
         Ok(made)
+    }
+
+    /// The end of the main clip at the playhead, or the playhead where there is none.
+    fn behind_shown(&self) -> Ticks {
+        let clips = &self.project().timeline.main.clips;
+        let mut ends = clips
+            .iter()
+            .filter(|clip| clip.start <= self.playhead)
+            .filter_map(|clip| clip.end().ok());
+        ends.find(|end| *end > self.playhead)
+            .unwrap_or(self.playhead)
+    }
+
+    /// Moves the playhead to the last clip on the main track that `made` holds.
+    fn show_last_picture(&mut self, made: &Outcome) -> Result<()> {
+        let clips = &self.project().timeline.main.clips;
+        let last = clips.iter().rfind(|clip| made.created.contains(&clip.id.0));
+        match last.map(|clip| clip.start) {
+            Some(start) => self.seek(start),
+            None => Ok(()),
+        }
     }
 
     /// The same with only the span `part` of the file.
@@ -456,14 +476,19 @@ impl EditorState {
         track: Option<Id>,
         start: Option<Ticks>,
     ) -> Result<Outcome> {
-        let follow = start.is_none();
+        let follow = track.is_none() && start.is_none();
+        let first = if follow {
+            self.behind_shown()
+        } else {
+            start.unwrap_or(self.playhead)
+        };
         let start = start.unwrap_or(self.playhead);
         let track_kind = track.and_then(|t| self.project().timeline.track(t).map(|(_, k)| k));
         let grouped = self.gesture_active();
         if !grouped {
             self.begin_gesture();
         }
-        let mut next = start;
+        let mut next = first;
         let mut all = Outcome::none();
         let mut failure = None;
         for &asset in assets {
@@ -490,15 +515,7 @@ impl EditorState {
             self.end_gesture();
         }
         if follow {
-            let end = all
-                .created
-                .iter()
-                .filter_map(|id| self.project().timeline.clip(Id(*id)))
-                .map(|clip| clip.start.0.saturating_add(clip.duration.0))
-                .max();
-            if let Some(end) = end {
-                self.seek(Ticks(end))?;
-            }
+            self.show_last_picture(&all)?;
         }
         match failure {
             Some(error) if all.created.is_empty() => Err(error),

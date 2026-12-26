@@ -39,6 +39,9 @@ pub enum NeuralError {
     /// The model produced output that does not have the documented shape or range.
     #[error("unexpected model output: {0}")]
     ModelOutput(String),
+    /// The processor lacks instructions that whisper.cpp was compiled with.
+    #[error("speech recognition needs a processor with AVX2 (Intel since 2013, AMD since 2015)")]
+    Processor,
     /// The feature is not compiled into this build.
     #[error("feature unavailable in this build: {0}")]
     Unavailable(&'static str),

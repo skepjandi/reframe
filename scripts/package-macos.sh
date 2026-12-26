@@ -25,6 +25,7 @@ echo "package-macos: Qt $("$QMAKE" -query QT_VERSION) from $QT_PREFIX"
 export MACOSX_DEPLOYMENT_TARGET=12.0
 export CXXFLAGS_aarch64_apple_darwin="-include arm_acle.h"
 cargo build --release --locked -p reframe-app
+scripts/check-cpu-baseline.sh
 BIN="${CARGO_TARGET_DIR:-target}/release/reframe-app"
 # The FFmpeg libraries must be the vendored, uniquely named LGPL build, never a Homebrew FFmpeg.
 if otool -L "$BIN" | grep -E 'libav' | grep -v -- '-reframe' ; then

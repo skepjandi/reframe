@@ -40,7 +40,8 @@ export QMAKE="$KIT/bin/qmake"
 export CC_aarch64_linux_android="aarch64-linux-android${ANDROID_API_LEVEL}-clang"
 export CXX_aarch64_linux_android="aarch64-linux-android${ANDROID_API_LEVEL}-clang++"
 export AR_aarch64_linux_android=llvm-ar
-export CARGO_ENCODED_RUSTFLAGS="-L${SHIM}"
+# 16 KB memory pages, which the linker of NDK 27 does not align to by itself (scripts/check-android-pages.sh).
+export CARGO_ENCODED_RUSTFLAGS="-L${SHIM}"$'\x1f'"-Clink-arg=-Wl,-z,max-page-size=16384"
 
 # The vendored LGPL FFmpeg for Android arm64 (`cargo xtask ffmpeg --target aarch64-linux-android`).
 # These stay OUT of the global .cargo/config.toml (which points at the macOS build).
@@ -108,7 +109,7 @@ jq -n \
     "rcc-binary": ($host + "/libexec/rcc"),
     "extraPrefixDirs": [$kit], "extraLibraryDirs": [],
     "android-package-source-directory": $pkg,
-    "android-min-sdk-version": ($api | tostring), "android-target-sdk-version": "35",
+    "android-min-sdk-version": ($api | tostring), "android-target-sdk-version": "36",
     zstdCompression: false, "stdcpp-path": $stdcpp
   }' | jq --arg name "$VERSION_NAME" --arg code "$VERSION_CODE" --arg extra "$FFMPEG_LIBS,$KIT/lib/libQt6Svg_$ABI.so" --arg plugins "$KIT/plugins/imageformats" \
     '. + {"android-extra-plugins": $plugins, "android-version-name": $name, "android-version-code": $code, "android-extra-libs": $extra}' > "$OUT/deployment-settings.json"
@@ -124,6 +125,7 @@ if [ "${AAB:-0}" = 1 ]; then
   [ -n "$AAB_FILE" ] || { echo "android-build: no AAB produced" >&2; exit 1; }
   scripts/check-qt-licenses.sh "$AAB_FILE"
   scripts/check-android-permissions.sh "$AAB_FILE"
+  scripts/check-android-pages.sh "$AAB_FILE"
   echo "android-build: PASS $AAB_FILE ($(du -h "$AAB_FILE" | cut -f1))"
   exit 0
 fi
@@ -133,5 +135,6 @@ fi
 APK="$(find "$OUT/build/outputs/apk/debug" -name '*.apk' | head -n 1)"
 [ -n "$APK" ] || { echo "android-build: no APK produced" >&2; exit 1; }
 scripts/check-android-permissions.sh "$APK"
+scripts/check-android-pages.sh "$APK"
 scripts/check-qt-licenses.sh "$APK"
 echo "android-build: PASS $APK ($(du -h "$APK" | cut -f1))"
