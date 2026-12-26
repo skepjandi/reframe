@@ -26,6 +26,7 @@ QtObject {
         colours()
         exportColours()
         panelEdges()
+        scrollBars()
         phoneSheets()
         phoneKeyboard()
         covered()
@@ -1053,8 +1054,13 @@ QtObject {
                 var touching = touchingEdges(panel)
                 t.same(touching, [], label + ": panel content keeps " + Theme.space1 + " px off the border: " + touching.join("; "))
                 var bars = itemsWith(panel, function (it) { return it.overflows !== undefined && it.engaged !== undefined })
-                for (var b = 0; b < bars.length; b++)
-                    t.check(!bars[b].overflows, label + ": a panel that fits shows no scroll bar")
+                for (var b = 0; b < bars.length; b++) {
+                    var view = bars[b].parent
+                    if (view.width <= 0 || view.height <= 0)
+                        continue
+                    t.eq(bars[b].overflows, bars[b].horizontal ? view.contentWidth - view.width > 2 : view.contentHeight - view.height > 2,
+                         label + ": a panel shows a scroll bar only when it does not fit: " + view.contentHeight + " in " + view.height)
+                }
             }
             t.clear()
         }
@@ -1068,6 +1074,45 @@ QtObject {
         t.settle()
         var overflowing = itemsWith(sa, function (it) { return it.overflows !== undefined && it.visible })
         t.check(overflowing.length > 0 && overflowing[0].overflows, "content taller than the viewport draws a scroll bar")
+        t.clear()
+    }
+    // A bar is there while it is of use, is dragged from where it is seen, and covers no content.
+    function scrollBars() {
+        t.setClass("desktop")
+        var away = Qt.point(600, 400)
+        t.move(away)
+        var isBar = function (it) { return it.overflows !== undefined && it.visible }
+        var sa = t.make('ScrollArea { x: 20; y: 20; width: 300; height: 200; Interactive { property int hits: 0; name: "Content"; width: 300; height: 1000; onActivated: hits++ } }')
+        t.pause(1200)
+        var bar = itemsWith(sa, isBar)[0]
+        t.eq(bar.contentItem.opacity, 0, "a surface left alone shows no scroll bar")
+        t.move(t.at(sa, 100, 100))
+        t.pause()
+        t.eq(bar.contentItem.opacity, 1, "the pointer over the content shows the scroll bar")
+        t.drag(t.at(bar, bar.width - 4, 20), t.at(bar, bar.width - 4, 100))
+        t.check(sa.contentY > 100, "the scroll bar drags the content: " + sa.contentY)
+        t.move(away)
+        t.pause(1200)
+        t.eq(bar.contentItem.opacity, 0, "the scroll bar goes when the pointer leaves")
+        sa.forceActiveFocus()
+        t.key(Qt.Key_Home)
+        t.pause()
+        t.eq(sa.contentY, 0, "Home scrolls to the start")
+        t.eq(bar.contentItem.opacity, 1, "scrolling with the keyboard shows the scroll bar")
+        t.clear()
+        sa = t.make('ScrollArea { x: 20; y: 20; width: 300; height: 200; Interactive { property int hits: 0; name: "Content"; width: 300; height: 200; onActivated: hits++ } }')
+        t.settle()
+        t.click(t.at(sa, 296, 100))
+        t.eq(itemsWith(sa, function (it) { return it.hits !== undefined })[0].hits, 1, "content that fits is pressed up to its edge")
+        t.clear()
+        var many = 'Array.from({ length: 40 }, (_, i) => ({ id: "e" + i, name: "Effect " + i }))'
+        var grid = t.make('OptionGrid { x: 20; y: 20; width: 300; height: 300; model: ' + many + ' }')
+        t.settle()
+        bar = itemsWith(grid, isBar)[0]
+        var tiles = itemsWith(grid, function (it) { return it.stateLayer !== undefined })
+        t.check(bar.overflows && tiles.length > 0, "the grid of tiles overflows")
+        for (var i = 0; i < tiles.length; i++)
+            t.check(t.at(tiles[i], tiles[i].width, 0).x <= t.at(bar, 0, 0).x, "tile " + i + " is clear of the scroll bar")
         t.clear()
     }
     function itemsWith(root, test) {
