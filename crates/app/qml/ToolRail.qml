@@ -28,7 +28,15 @@ FocusScope {
     // (the horizontal phone toolbar uses a taller cell: icon over label, easy to hit with a thumb)
     readonly property real _cell: horizontal && Theme.phone ? Theme.rowTall
             : (Theme.touch ? Theme.hitMinTouch : Theme.controlProminent)
-    readonly property real _cellWidth: Math.max(_cell + Theme.space4, Theme.toolRailWidth)
+    readonly property real _nominalCellWidth: Math.max(_cell + Theme.space4, Theme.toolRailWidth)
+    readonly property real _cellWidth: {
+        var gap = Theme.space1
+        var overflow = model.length * _nominalCellWidth + Math.max(0, model.length - 1) * gap > width
+        if (!horizontal || !overflow)
+            return _nominalCellWidth
+        var fullCells = Math.floor((width + gap) / (_nominalCellWidth + gap))
+        return Math.max(Theme.hitMinTouch, (width - fullCells * gap) / (fullCells + 0.5))
+    }
     implicitWidth: horizontal ? Math.min(flow.width, flow.implicitWidth) : (collapsed ? Theme.toolRailCollapsed : Theme.toolRailWidth)
     implicitHeight: horizontal ? _cell + Theme.space2 : flow.implicitHeight + (collapseBtn.visible ? collapseBtn.height : 0)
     activeFocusOnTab: true
@@ -52,8 +60,29 @@ FocusScope {
     function _follow() {
         if (selection !== undefined)
             current = selection
+        Qt.callLater(_reveal)
+    }
+    function _reveal() {
+        var i = _index()
+        if (i < 0)
+            return
+        var item = tools.itemAt(i)
+        if (!item || !(strip.width > 0) || !(strip.height > 0)) // not laid out yet
+            return
+        if (horizontal) {
+            if (item.x < strip.contentX)
+                strip.contentX = item.x
+            else if (item.x + item.width > strip.contentX + strip.width)
+                strip.contentX = item.x + item.width - strip.width
+        } else {
+            if (item.y + flow.y < strip.contentY)
+                strip.contentY = item.y + flow.y
+            else if (item.y + flow.y + item.height > strip.contentY + strip.height)
+                strip.contentY = item.y + flow.y + item.height - strip.height
+        }
     }
     onSelectionChanged: _follow()
+    onCurrentChanged: Qt.callLater(_reveal)
     Component.onCompleted: _follow()
     Keys.onPressed: event => {
         var next = horizontal ? Qt.Key_Right : Qt.Key_Down
@@ -64,10 +93,11 @@ FocusScope {
         event.accepted = true
     }
 
-    // The horizontal strip scrolls: nine 64 px cells are wider than a phone screen, and a Grid
-    // larger than its rail simply drew past the window edge.
+    // Horizontal overflow keeps a half-visible trailing cell to show the strip continues.
     Flickable {
         id: strip
+        onWidthChanged: Qt.callLater(root._reveal)
+        onHeightChanged: Qt.callLater(root._reveal)
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
@@ -86,6 +116,7 @@ FocusScope {
             columns: root.horizontal ? root.model.length : 1
             spacing: Theme.space1
             Repeater {
+                id: tools
                 model: root.model
                 delegate: Interactive {
                     id: tool
@@ -97,7 +128,7 @@ FocusScope {
                     selected: on
                     activeFocusOnTab: false
                     keyActivates: false
-                    width: root.horizontal ? root._cellWidth : root.width
+                    width: root.horizontal ? root._cellWidth : Math.max(0, root.width - Theme.space3)
                     height: root.horizontal ? root._cell : (root.collapsed ? root._cell : root._cell + Theme.fontSizeSmall + Theme.space1)
                     Accessible.checkable: true
                     Accessible.checked: on

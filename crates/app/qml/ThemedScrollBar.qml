@@ -15,6 +15,11 @@ ScrollBar {
     readonly property bool shown: overflows && (engaged || active || surface.hovered || linger.running)
     // for content whose height does not depend on its width; other content keeps Theme.space3 always
     readonly property real gutter: overflows && !Theme.touch ? Theme.space3 : 0
+    // The same for a grid whose cells take the width that is left. Counted from its rows: what the grid
+    // reports as its size follows from the width of the cells.
+    function gridGutter(count, columns, cellHeight, height) {
+        return Math.ceil(count / columns) * cellHeight - height > 2 ? Theme.space3 : 0
+    }
     readonly property real _rest: 4
     readonly property real _grown: 6
 

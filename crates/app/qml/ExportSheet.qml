@@ -70,6 +70,7 @@ BottomSheet {
             ExportForm {
                 id: form
                 width: parent.width
+                phoneSheet: true
             }
             Row {
                 spacing: Theme.space2
@@ -89,14 +90,6 @@ BottomSheet {
                 color: root.exportState === "failed" ? Theme.danger : Theme.muted
                 wrapMode: Text.WordWrap
                 elide: Text.ElideNone
-            }
-            Btn {
-                width: parent.width
-                implicitHeight: Theme.rowTall
-                text: root.resultPending && (root.exportState === "failed" || root.exportState === "cancelled") ? qsTr("Try again") : qsTr("Export")
-                icon: "upload"
-                variant: "primary"
-                onActivated: root.startRequested(form.options(), form.extension)
             }
         }
 
@@ -181,6 +174,21 @@ BottomSheet {
                 variant: root.system === "" ? "primary" : "secondary"
                 onActivated: root.close()
             }
+        }
+    }
+    footer: Item {
+        width: parent.width
+        height: root.showForm ? Theme.rowTall + Theme.space2 : 0
+        Btn {
+            visible: root.showForm
+            x: Theme.space4
+            y: Theme.space1
+            width: parent.width - 2 * Theme.space4
+            implicitHeight: Theme.rowTall
+            text: root.resultPending && (root.exportState === "failed" || root.exportState === "cancelled") ? qsTr("Try again") : qsTr("Export")
+            icon: "upload"
+            variant: "primary"
+            onActivated: root.startRequested(form.options(), form.extension)
         }
     }
 }

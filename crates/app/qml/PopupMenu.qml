@@ -79,6 +79,8 @@ Popup {
             list.contentY = Format.clamp(list.contentY, row.y + row.height - list.height, row.y)
     }
     onAboutToShow: list.contentY = 0
+    onOpenedChanged: Covered.change(root, opened)
+    Component.onDestruction: Covered.change(root, false)
     modal: true // a tap beside it closes it and does nothing else
     focus: true
     padding: sheet ? 0 : Theme.space1
