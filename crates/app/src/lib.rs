@@ -10,6 +10,7 @@ pub mod media_picker;
 pub mod messages;
 pub mod portal;
 pub mod providers;
+pub mod share;
 pub mod ui_driver;
 pub mod updater;
 

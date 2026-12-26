@@ -79,9 +79,18 @@ PLIST="$BUILD/CMakeFiles/Reframe.dir/Info.plist" # the INFOPLIST_FILE of the Xco
 [ -f "$PLIST" ] || { echo "ios-build: CMake wrote no $PLIST" >&2; exit 1; }
 /usr/libexec/PlistBuddy -c 'Add :BGTaskSchedulerPermittedIdentifiers array' \
   -c "Add :BGTaskSchedulerPermittedIdentifiers:0 string $TASKS" "$PLIST"
-check_tasks() {
+# Why the app asks to add to Photos (ios/share.mm) and to use the microphone. iOS ends an app that asks without a
+# reason. The last two show the app's folder, with projects and exports, in the Files app.
+/usr/libexec/PlistBuddy \
+  -c 'Add :NSPhotoLibraryAddUsageDescription string Reframe saves the videos and pictures you export to Photos.' \
+  -c 'Add :NSMicrophoneUsageDescription string Reframe records your voice when you press Record voice-over.' \
+  -c 'Add :UIFileSharingEnabled bool true' -c 'Add :LSSupportsOpeningDocumentsInPlace bool true' "$PLIST"
+check_plist() {
   [ "$(/usr/libexec/PlistBuddy -c 'Print :BGTaskSchedulerPermittedIdentifiers:0' "$1/Info.plist" 2>/dev/null)" = "$TASKS" ] \
     || { echo "ios-build: $1 may not work in the background: its Info.plist does not name $TASKS" >&2; exit 1; }
+  local key; for key in NSPhotoLibraryAddUsageDescription NSMicrophoneUsageDescription UIFileSharingEnabled; do
+    /usr/libexec/PlistBuddy -c "Print :$key" "$1/Info.plist" > /dev/null || { echo "ios-build: $1 lacks $key" >&2; exit 1; }
+  done
 }
 destination="generic/platform=$([ "$TARGET" = simulator ] && echo 'iOS Simulator' || echo iOS)"
 
@@ -119,7 +128,7 @@ PLIST
   codesign --verify --deep --strict "$CHECK/Payload/Reframe.app"
   scripts/check-qt-licenses.sh "$CHECK/Payload/Reframe.app"
   scripts/check-ffmpeg-bundle.sh "$CHECK/Payload/Reframe.app"
-  check_tasks "$CHECK/Payload/Reframe.app"
+  check_plist "$CHECK/Payload/Reframe.app"
   echo "ios-build: PASS $IPA ($(du -h "$IPA" | cut -f1))"
   exit 0
 fi
@@ -133,5 +142,5 @@ APP="$BUILD/Debug-$SDK/Reframe.app"
 [ -d "$APP" ] || { echo "ios-build: no app at $APP" >&2; exit 1; }
 scripts/check-qt-licenses.sh "$APP"
 scripts/check-ffmpeg-bundle.sh "$APP"
-check_tasks "$APP"
+check_plist "$APP"
 echo "ios-build: PASS $APP ($(du -sh "$APP" | cut -f1))"

@@ -18,6 +18,7 @@ ApplicationWindow {
     Editor {
         id: backend
         onMediaPicked: (paths, failed) => win.mediaPicked(JSON.parse(paths), failed)
+        onExportKept: (place, failed) => exportSheet.kept = { place: place, failed: failed }
         onMediaShared: count => {
             shareSheet.count = count
             shareSheet.open()
@@ -205,11 +206,23 @@ ApplicationWindow {
             out.push({ label: qsTr("Selected clip, on its own"), clip: chosen[0].id })
         return out
     }
+    readonly property string shareSystem: ["ios", "android"].indexOf(Qt.platform.os) >= 0 ? Qt.platform.os : ""
+    property bool ownExport: false
     onExportDataChanged: {
         if (exportData.state === lastExportState)
             return
         lastExportState = exportData.state
-        if (exportData.state === "finished" && !exportSheet.opened)
+        // only what the user exported from here; the exports of an agent stay in the project
+        var phoneExport = shareSystem !== "" && ownExport && exportData.state === "finished"
+        if (exportData.state !== "running")
+            ownExport = false
+        if (phoneExport) {
+            exportSheet.kept = null
+            if (shareSystem === "android" && !backend.keepExport())
+                exportSheet.kept = { place: "", failed: 0 }
+            exportSheet.resultPending = true
+            exportSheet.open()
+        } else if (exportData.state === "finished" && !exportSheet.opened)
             shell.toasts.show(qsTr("Export finished"), "success")
         else if (exportData.state === "failed" && stillExport !== null)
             stillProblems.open()
@@ -240,8 +253,10 @@ ApplicationWindow {
     function startStillExport(more) {
         var wanted = Object.assign({}, stillExport, more)
         stillExport = null
-        if (act("export_stills", wanted).ok)
+        if (act("export_stills", wanted).ok) {
             stillExport = wanted
+            ownExport = true
+        }
     }
     readonly property var updateData: JSON.parse(updater.state)
     property string lastUpdatePhase: "idle"
@@ -673,7 +688,7 @@ ApplicationWindow {
         return StandardPaths.writableLocation(StandardPaths.MoviesLocation) + "/" + fileStem() + "-" + stamp + "." + extension
     }
     function startPhoneExport(options, extension) {
-        act("start_export", Object.assign({ output: uniqueExportPath(extension) }, options))
+        ownExport = act("start_export", Object.assign({ output: uniqueExportPath(extension) }, options)).ok
     }
     // the phone opens on its project list; the desktop and the end-to-end session go straight to the editor
     property string page: "editor"
@@ -2518,7 +2533,11 @@ ApplicationWindow {
         hdrProject: win.project.color.range === "hdr"
         available: win.exportColors
         credits: win.exportCredits
-        destination: qsTr("Saved to the Movies folder on this device")
+        destination: shareSystem === "ios" ? qsTr("When it is done you can save it to Photos or share it")
+                                          : qsTr("Saved to the Movies folder on this device")
+        system: win.shareSystem
+        onShareRequested: backend.shareExport()
+        onPhotosRequested: if (!backend.keepExport()) kept = { place: "", failed: 1 }
         onStartRequested: (options, extension) => win.startPhoneExport(options, extension)
         onCancelRequested: act("cancel_export", {})
     }
