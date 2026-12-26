@@ -19,6 +19,32 @@ const NO_SPEECH_DROP: f32 = 0.6;
 /// Whisper cannot run on less audio than this (1 s, as whisper.cpp itself requires).
 const MIN_SAMPLES: usize = 16_000;
 
+/// The desktop builds of ggml use these instructions without asking (`GGML_NATIVE` in `.cargo/config.toml`), so an
+/// older processor has to be turned away before a model is loaded.
+#[cfg(all(
+    target_arch = "x86_64",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
+fn check_processor() -> Result<()> {
+    let supported = is_x86_feature_detected!("avx2")
+        && is_x86_feature_detected!("fma")
+        && is_x86_feature_detected!("f16c")
+        && is_x86_feature_detected!("bmi2");
+    if supported {
+        Ok(())
+    } else {
+        Err(NeuralError::Processor)
+    }
+}
+
+#[cfg(not(all(
+    target_arch = "x86_64",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+)))]
+fn check_processor() -> Result<()> {
+    Ok(())
+}
+
 /// A loaded ggml Whisper model.
 pub struct WhisperTranscriber {
     ctx: WhisperContext,
@@ -33,6 +59,7 @@ impl std::fmt::Debug for WhisperTranscriber {
 impl WhisperTranscriber {
     /// Loads a ggml model (`ggml-tiny-q5_1.bin`, ...) from disk, on CPU unless the build enables a GPU backend.
     pub fn load(path: impl AsRef<Path>) -> Result<WhisperTranscriber> {
+        check_processor()?;
         let path = path.as_ref();
         let path_str = path
             .to_str()
@@ -154,6 +181,7 @@ impl std::fmt::Debug for SileroVad {
 impl SileroVad {
     /// Loads `ggml-silero-v6.2.0.bin` (CPU, one thread: the model is tiny).
     pub fn load(path: impl AsRef<Path>) -> Result<SileroVad> {
+        check_processor()?;
         let path_str = path
             .as_ref()
             .to_str()
