@@ -320,7 +320,13 @@ pub fn scale_pixel_effect_params(def: &EffectDef, params: &mut Params, scale: f6
     };
     for name in names {
         if let Some(spec) = def.params.iter().find(|p| p.name == *name) {
-            params.set(name, params.get(name).unwrap_or(spec.default) * scale);
+            let scaled = params.get(name).unwrap_or(spec.default) * scale;
+            // A small picture must not ask for half a pixel where only whole ones count.
+            let scaled = match spec.kind {
+                ParamKind::Int => scaled.round(),
+                _ => scaled,
+            };
+            params.set(name, scaled.max(spec.min));
         }
     }
 }
@@ -964,5 +970,13 @@ mod tests {
         params.set("radius", 12.0);
         scale_pixel_effect_params(def, &mut params, 0.25);
         assert_eq!(params.get("radius"), Some(3.0));
+        let def = effects::get("box_blur").unwrap();
+        for scale in [0.05, 0.13, 0.7] {
+            let mut params = Params::new();
+            params.set("radius", 7.0);
+            scale_pixel_effect_params(def, &mut params, scale);
+            let radius = params.get("radius").unwrap();
+            assert_eq!(radius.fract(), 0.0, "{scale}: {radius}");
+        }
     }
 }

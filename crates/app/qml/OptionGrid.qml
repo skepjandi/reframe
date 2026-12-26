@@ -3,6 +3,10 @@ import QtQuick.Controls
 
 // A grid of choice tiles: filters, effects and transitions. `model` is [{id, name}]; `current` the
 // applied id ("" for none). The first tile clears the choice when `noneLabel` is set.
+// A tile shows its choice: `picture` (a URL) or `shape` (a mask's shape, or {w, h}) of its entry, or what
+// the session makes of the selected clip: `lookKind` (see crates/session/src/look.rs), `lookClip` and
+// `lookKey` ("" for no picture), with the entry's `look` or `id`. Without any of them it shows `icon`.
+// Something that moves does so under the pointer, and on touch once it is picked.
 // Properties: model, current, icon (tile glyph), noneLabel, columns. Signals: picked(id), cleared().
 FocusScope {
     id: root
@@ -14,10 +18,36 @@ FocusScope {
     property bool markNone: true
     property int columns: Math.max(2, Math.floor(width / (Theme.rowTall * 1.6)))
     property string name: qsTr("Options")
+    property string lookKind: ""
+    property var lookClip: 0
+    property string lookKey: ""
+    property string _pointed: ""
+    property int _phase: 0
+    readonly property string _moving: ["head", "tail", "in", "out", "loop", "whole"].indexOf(lookKind) < 0 || lookKey === "" ? ""
+                                      : Theme.touch ? current : _pointed
+    function _picture(entry) {
+        if (entry.none === true)
+            return ""
+        if (entry.picture)
+            return entry.picture
+        if (lookKind === "" || lookKey === "")
+            return ""
+        return "image://thumbs/look/" + [lookClip, lookKind, entry.look || entry.id, Math.min(256, Math.ceil(Theme.rowTall * Screen.devicePixelRatio)), lookKey].join("/")
+                + (_moving === entry.id && !Theme.reducedMotion ? "/" + _phase : "")
+    }
+    on_MovingChanged: _phase = 0
+    Timer {
+        interval: 125 // the session has 8 pictures of a round, which takes a second
+        repeat: true
+        running: root._moving !== "" && root.visible && !Theme.reducedMotion
+        onTriggered: root._phase = (root._phase + 1) % 8
+    }
     signal picked(string id)
     signal pointed(string id) // the tile under the pointer, or ""
     signal cleared
 
+    // one height for all tiles, also while their pictures are made
+    readonly property bool _pictured: (lookKind !== "" && lookKey !== "") || model.some(function (entry) { return !!entry.picture })
     readonly property var entries: noneLabel === "" ? model : [{ id: "", name: noneLabel, none: true }].concat(model)
     Accessible.role: Accessible.List
     Accessible.name: name
@@ -28,7 +58,7 @@ FocusScope {
         clip: true
         model: root.entries
         cellWidth: Math.floor((width - (Theme.touch ? 0 : bar.gridGutter(root.entries.length, root.columns, cellHeight, height))) / root.columns)
-        cellHeight: Theme.rowTall + Theme.space5
+        cellHeight: Theme.rowTall + Theme.space5 + (root._pictured ? Theme.space5 : 0)
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ThemedScrollBar { id: bar }
         delegate: Item {
@@ -45,7 +75,10 @@ FocusScope {
                 anchors.margins: Theme.space1
                 name: cell.entry.name
                 selected: cell.on
-                onHoveredChanged: root.pointed(hovered && cell.entry.none !== true ? cell.entry.id : "")
+                onHoveredChanged: {
+                    root._pointed = hovered && cell.entry.none !== true ? cell.entry.id : ""
+                    root.pointed(root._pointed)
+                }
                 Accessible.role: Accessible.Button
                 Accessible.checkable: true
                 Accessible.checked: cell.on
@@ -66,10 +99,31 @@ FocusScope {
                     anchors.centerIn: parent
                     width: parent.width - Theme.space2
                     spacing: Theme.space1
-                    Icon {
+                    Item {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        name: cell.entry.none === true ? "circle-x" : root.icon
-                        color: cell.on ? Theme.accent : Theme.muted
+                        width: parent.width
+                        height: root._pictured ? Theme.rowTall : Theme.iconSize
+                        Image {
+                            id: picture
+                            anchors.fill: parent
+                            source: root._picture(cell.entry)
+                            fillMode: Image.PreserveAspectFit
+                            asynchronous: true
+                            retainWhileLoading: true
+                        }
+                        ShapeMark {
+                            anchors.centerIn: parent
+                            visible: cell.entry.shape !== undefined
+                            shape: cell.entry.shape || ""
+                            color: cell.on ? Theme.accent : Theme.muted
+                            size: Theme.iconSizeLarge
+                        }
+                        Icon {
+                            anchors.centerIn: parent
+                            visible: picture.status !== Image.Ready && cell.entry.shape === undefined
+                            name: cell.entry.none === true ? "circle-x" : root.icon
+                            color: cell.on ? Theme.accent : Theme.muted
+                        }
                     }
                     Txt {
                         width: parent.width

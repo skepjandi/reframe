@@ -22,6 +22,7 @@ pub mod import_job;
 mod kept_folders;
 pub mod library;
 pub mod licenses;
+pub mod look;
 pub mod measure;
 pub mod media;
 pub mod models;

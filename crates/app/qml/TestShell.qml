@@ -942,6 +942,20 @@ QtObject {
         t.same(grid.log, ["a", "none"], "option tiles report their choice")
         t.clear()
 
+        // What the tiles ask the session for, which is not there in this test: no clip, so no pictures.
+        grid = t.make('OptionGrid { x: 0; y: 0; width: 360; height: 300; noneLabel: "None"; lookClip: 7; model: [{id: "fade", name: "Fade"}, {id: "key:luts/warm", name: "Warm", look: "warm"}, {id: "s", name: "Star", picture: "x.png"}] }')
+        t.eq(grid._picture(grid.model[0]), "", "no picture without a clip")
+        t.eq(grid._picture(grid.model[2]), "x.png", "a picture of its own")
+        t.clear()
+        var still = Qt.createQmlObject('OptionGrid { width: 360; height: 300; visible: false; model: []; noneLabel: "None"; lookClip: 7; lookKind: "head"; lookKey: "k" }', t)
+        var fade = { id: "fade", name: "Fade" }, side = Math.min(256, Math.ceil(Theme.rowTall * still.Screen.devicePixelRatio))
+        t.eq(still._picture(fade), "image://thumbs/look/7/head/fade/" + side + "/k", "a transition of the selected clip")
+        t.eq(still._picture({ id: "key:luts/warm", look: "warm" }), "image://thumbs/look/7/head/warm/" + side + "/k", "the name the session knows")
+        t.eq(still._picture(still.entries[0]), "", "None has no picture")
+        still.current = "fade"
+        t.eq(still._picture(fade), "image://thumbs/look/7/head/fade/" + side + "/k" + (Theme.reducedMotion ? "" : "/0"), "on touch the picked one moves")
+        still.destroy()
+
         var media = t.make('MediaPanel { x: 0; y: 0; width: 360; height: 400; property var log: []; assets: [{id: 7, name: "clip.mp4", kind: "video", duration: 7056000000, missing: false, poster: ""}]; onAssetAdded: id => log.push(id); onImportRequested: log.push("import") }')
         t.settle()
         var cell = findByName(media, "clip.mp4")

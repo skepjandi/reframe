@@ -171,6 +171,7 @@ ApplicationWindow {
                 entries.push({
                     key: asset.key,
                     name: asset.name,
+                    file: asset.file,
                     pack: pack.id,
                     packName: pack.name,
                     icon: pack.kind === "audio" ? "audio-lines" : (pack.kind === "image" ? "image" : "pipette")
@@ -2179,6 +2180,8 @@ ApplicationWindow {
             noneLabel: qsTr("None")
             showAmount: true
             hasClip: inspectorData.clip !== null
+            lookKind: "filter"
+            inspector: inspectorData
             model: registriesData.filters
             current: inspectorData.filter ? inspectorData.filter.id : ""
             amount: inspectorData.filter ? inspectorData.filter.amount : 1
@@ -2198,6 +2201,8 @@ ApplicationWindow {
                 name: qsTr("Effects")
                 icon: "sparkles"
                 hasClip: inspectorData.clip !== null
+                lookKind: "effect"
+                inspector: inspectorData
                 model: registriesData.effects
                 onPicked: id => act("add_effect", { effect: id })
             }
@@ -2238,6 +2243,8 @@ ApplicationWindow {
                 noneLabel: qsTr("None")
                 hasClip: inspectorData.clip !== null
                 hint: qsTr("Select a clip to edit its transition")
+                lookKind: win.transitionEdge
+                inspector: inspectorData
                 model: registriesData.transitions
                 current: applied ? applied.id : ""
                 onPicked: id => {
