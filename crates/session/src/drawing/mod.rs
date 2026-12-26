@@ -10,10 +10,10 @@ mod shown;
 use std::sync::Arc;
 
 use reframe_core::clip::{Clip, ClipKind};
-use reframe_core::graphic::NodeKind;
 use reframe_core::graphic::affine::Affine;
-use reframe_core::graphic::arrange::{Area, Arranger, Axis, Copied, Edge, Guide};
+use reframe_core::graphic::arrange::{Area, Arranger, Axis, Copied, Edge, Guide, Ruled};
 use reframe_core::graphic::layout::Moment;
+use reframe_core::graphic::{Node, NodeKind};
 use reframe_core::project::Project;
 use reframe_core::{Id, Operation, Ticks};
 use serde_json::{Map, Value, json};
@@ -25,7 +25,7 @@ use crate::state::EditorState;
 pub use make::{PenPoint, Tool};
 pub(crate) use motion::Tried;
 pub use motion::presets;
-pub use shown::{BoxJson, GraphicJson, LayerJson, MotionJson, WordsJson};
+pub use shown::{AwaitedJson, BoxJson, GraphicJson, LayerJson, MotionJson, WordsJson};
 
 /// How far a copy lies from what it was copied from.
 const COPY_SHIFT: f64 = 20.0;
@@ -44,6 +44,9 @@ pub(crate) struct Drawing {
     copied: Option<(u64, Copied)>,
     pastes: u32,
     style: Option<Map<String, Value>>,
+    /// What an agent changed last of the open graphic, and how often one did.
+    touched: Vec<Id>,
+    touches: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +77,8 @@ pub struct Way {
     pub centered: bool,
     /// Catches on others that are this near, in canvas pixels; 0 for not at all.
     pub snap: f64,
+    /// Also on a grid of this many canvas pixels; 0 without one.
+    pub grid: f64,
 }
 
 pub(crate) fn clip_in(project: &Project, id: Id) -> Result<&Clip> {
@@ -102,7 +107,7 @@ impl EditorState {
         &self,
         project: &Project,
         clip: Id,
-        f: impl FnOnce(&Arranger<'_>, Affine) -> T,
+        f: impl FnOnce(&mut Arranger<'_>, Affine) -> T,
     ) -> Result<T> {
         let clip = clip_in(project, clip)?;
         let time = self.time_in(clip);
@@ -115,9 +120,9 @@ impl EditorState {
         };
         let canvas = project.size_around(clip.id).map(f64::from);
         let arranger = Arranger::new(clip, canvas, moment, &reframe_render::node_text_size);
-        let arranger = arranger.ok_or_else(|| AppError::state("that is not a graphic"))?;
+        let mut arranger = arranger.ok_or_else(|| AppError::state("that is not a graphic"))?;
         let map = crate::snapshots::graphic_on_canvas(canvas, clip, time, arranger.frame);
-        Ok(f(&arranger, map))
+        Ok(f(&mut arranger, map))
     }
 
     fn open_clip(&self) -> Result<Id> {
@@ -126,7 +131,43 @@ impl EditorState {
     }
 
     pub(super) fn arranger<T>(&self, f: impl FnOnce(&Arranger<'_>, Affine) -> T) -> Result<T> {
-        self.with_arranger(self.project(), self.open_clip()?, f)
+        self.with_arranger(self.project(), self.open_clip()?, |arranger, map| {
+            f(arranger, map)
+        })
+    }
+
+    /// Remembers which parts of the open graphic an edit of an agent made or changed.
+    pub(crate) fn note_touched(&mut self, before: &Project) {
+        let graphic_of = |project: &Project| {
+            let clip = project.clip(self.drawing.clip?)?;
+            match &clip.kind {
+                ClipKind::Graphic(graphic) => Some(graphic.clone()),
+                _ => None,
+            }
+        };
+        let (Some(before), Some(now)) = (graphic_of(before), graphic_of(self.project())) else {
+            return;
+        };
+        let mut touched = Vec::new();
+        now.visit(&mut |node| {
+            // A group is not changed by what is in it.
+            let own = |node: &Node| Node {
+                kind: match &node.kind {
+                    NodeKind::Group { .. } => NodeKind::Ellipse {},
+                    kind => kind.clone(),
+                },
+                ..node.clone()
+            };
+            let known = before.node(node.id).map(own);
+            if known.as_ref() != Some(&own(node)) {
+                touched.push(node.id);
+            }
+        });
+        if !touched.is_empty() {
+            self.drawing.touched = touched;
+            self.drawing.touches += 1;
+            self.redraw_handles();
+        }
     }
 
     fn redraw_handles(&mut self) {
@@ -174,6 +215,9 @@ impl EditorState {
         let is_still = self.project().still_of(id).is_some();
         if !is_still && !shown.contains(&self.playhead.0) {
             self.seek(clip.start)?;
+        }
+        if self.drawing.clip != Some(id) {
+            self.drawing.touched.clear();
         }
         self.drawing.clip = Some(id);
         self.drawing.group = None;
@@ -367,8 +411,17 @@ impl EditorState {
         let nodes = self.drawing.nodes.clone();
         let (grip, from, start) = (drag.grip, drag.from, Arc::clone(&drag.start));
         let undo = drag.undo.clone();
+        let guides = start.still_of(clip).map(|still| still.guides.clone());
         let stepped = self.with_arranger(&start, clip, |arranger, map| {
             let back = map.inverse()?;
+            let lines = guides.unwrap_or_default();
+            arranger.ruled = Ruled {
+                lines: [
+                    lines.x.iter().map(|x| back.apply([*x, 0.0])[0]).collect(),
+                    lines.y.iter().map(|y| back.apply([0.0, *y])[1]).collect(),
+                ],
+                grid: way.grid / scale_of(map),
+            };
             let (ops, guides) = step(
                 arranger,
                 &nodes,

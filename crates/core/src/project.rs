@@ -573,7 +573,8 @@ impl Project {
         if self.format_version != FORMAT_VERSION {
             return;
         }
-        let needs_v8 = self.kind != ProjectKind::Video;
+        let guided = self.stills.iter().any(|still| !still.guides.is_empty());
+        let needs_v8 = self.kind != ProjectKind::Video || guided;
         self.min_version = (!needs_v8).then_some(LEAST_VERSION);
     }
 

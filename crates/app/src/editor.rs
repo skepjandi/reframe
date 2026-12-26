@@ -412,9 +412,17 @@ impl qobject::Editor {
         if changed.preview
             && let Some(frame) = self.rust().state.preview().latest()
         {
+            // The part of a still that the picture shows goes with its address, so that it is put
+            // where it belongs once it is there.
+            let part = frame.window.map(|part| {
+                let (width, height) = (f64::from(part.width), f64::from(part.height));
+                let size = (width / part.scale, height / part.scale);
+                format!("?part={},{},{},{}", part.x, part.y, size.0, size.1)
+            });
             self.as_mut().set_preview_url(QString::from(&format!(
-                "image://frames/{}",
-                frame.generation
+                "image://frames/{}{}",
+                frame.generation,
+                part.unwrap_or_default()
             )));
         }
         let (playing, error, recording, errors) = {

@@ -44,7 +44,7 @@ Timeline  { overlay: Track[] (top to bottom), main: Track, audio: Track[], magne
 Track     { id, clips: Clip[], locked, muted, hidden, solo } // switches default false
 Marker    { id, time, label, color: Rgba }          // sorted by (time, id)
 Pin       { id, text, from, to, area?: {x, y, width, height}, clips?: id[], answer? }   // a note on the picture (v7); area in fractions of it
-Still     { id, name, width, height, purpose?, slices?, set?, background: Rgba, languages?: {language, words: {node, text}[]}[], clip: Clip }   // project.stills (v7): a graphic that is not in the video ([Stills](./stills.md))
+Still     { id, name, width, height, purpose?, slices?, set?, background: Rgba, languages?: {language, words: {node, text}[]}[], guides?: {x: number[], y: number[]}, clip: Clip }   // project.stills (v7): a graphic that is not in the video ([Stills](./stills.md))
 Captions  { cues: Cue[], sets: CaptionSet[] }   // cues: fixed to the timeline, sorted by (start, id)
 CaptionSet { id, cues: Cue[] }              // of the clips that name it; times in their SOURCE
 Group      { id, name?, parent? }           // project.groups; the clips name theirs. A parent has no parent
@@ -323,7 +323,7 @@ Tracking and auto reframe write ordinary keyframes, which the user edits: those 
 
 **v6 → v7:** `stabilization` and `deflicker` held one measured value per clip frame, which a split, trim or re-time made wrong. Only the setting is kept (`{}`), also inside compound clips. The app measures the videos again in the background, and the command line does before an export ([Analysis](#analysis)). `animation_in`, `animation_out` and `animation_loop` become the list `animations`; files of version 7 written between two releases are changed the same way.
 
-**v7 → v8:** version stamp only; v8 adds `kind`.
+**v7 → v8:** version stamp only; v8 adds `kind`, and `guides` of a still (lines to put things along, at most 100 each way, never drawn).
 
 ## Operations
 

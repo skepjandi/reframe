@@ -15,6 +15,7 @@ mod hand;
 mod kept;
 mod places;
 mod shape;
+mod window;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -48,6 +49,7 @@ pub(crate) use kept::Kept;
 use kept::Still;
 pub use places::{NodePlace, node_places};
 use shape::StrokeNow;
+pub use window::Window;
 
 use crate::error::{RenderError, Result};
 use crate::look;
@@ -281,6 +283,7 @@ impl Renderer {
             moving: moving_nodes(clip),
             sizes: [[graphic.width, graphic.height], units],
             allowance: LAYER_ALLOWANCE * f64::from(size.0) * f64::from(size.1),
+            close: false,
         };
         let nodes = graphic.nodes.iter();
         let still = motions.children_rest(None)
@@ -381,6 +384,8 @@ struct Artist<'a> {
     sizes: [[f64; 2]; 2],
     /// Pixels that layers may still take.
     allowance: f64,
+    /// A part of the picture is drawn for someone who looks closely at it.
+    close: bool,
 }
 
 /// A node's picture on its way to the canvas: `by` canvas pixels to one of its own.
@@ -1164,6 +1169,9 @@ impl Artist<'_> {
         if content.text.trim().is_empty() {
             return Ok(());
         }
+        if self.close && self.letters(canvas, placed, content, vertical, at, mask)? {
+            return Ok(());
+        }
         // Letters that grow are drawn in a few sizes, so that they do not tremble.
         let mut scale = f64::from(scale_of(at.place));
         if at.grows {
@@ -1280,7 +1288,10 @@ impl Artist<'_> {
             shader: Pattern::new(
                 (*picture).as_ref(),
                 SpreadMode::Pad,
-                FilterQuality::Bilinear,
+                match self.close && shown >= window::SEPARATE {
+                    true => FilterQuality::Nearest,
+                    false => FilterQuality::Bilinear,
+                },
                 at.alpha,
                 pattern,
             ),

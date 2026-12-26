@@ -39,6 +39,8 @@ QtObject {
     readonly property color selectedFill: Qt.rgba(accent.r, accent.g, accent.b, 0.16)
     readonly property color scrim: Qt.rgba(0, 0, 0, 0.6)
     readonly property color safeArea: Qt.rgba(1, 1, 1, 0.55)
+    readonly property color guideLine: accent
+    readonly property color gridLine: Qt.rgba(0.5, 0.5, 0.5, 0.35)
     readonly property color transparent: "transparent"
     readonly property real disabledOpacity: 0.4
     readonly property int defaultCanvasBlurRadius: 20
@@ -117,6 +119,12 @@ QtObject {
     readonly property int snapThreshold: 8
     readonly property real minPixelsPerSecond: 2
     readonly property real maxPixelsPerSecond: 2400
+
+    // ---- canvas ------------------------------------------------------------------------------
+    readonly property int rulerWidth: 20
+    readonly property int rulerStep: 64                 // at least this far between two numbers
+    readonly property int guideReach: touch ? 24 : 8    // around a guide, to take hold of it
+    readonly property real fontSizeRuler: 9
 
     // ---- bundled fonts -----------------------------------------------------------------------
     // Registered with Qt through FontLoader (the files are compiled into the binary).

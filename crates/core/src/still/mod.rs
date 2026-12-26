@@ -18,6 +18,8 @@ use crate::visual::{FieldResult, check};
 pub const MAX_STILLS: usize = 200;
 pub const MAX_SLICES: u32 = 10;
 pub const MAX_LANGUAGES: usize = 60;
+/// On each axis.
+pub const MAX_GUIDES: usize = 100;
 /// More than this a graphic is not drawn in full detail, and a wide picture would be blurred.
 pub const MAX_PIXELS: u64 = 7680 * 4320;
 pub const MAX_WIDTH: u32 = 2 * MAX_DIMENSION;
@@ -46,8 +48,30 @@ pub struct Still {
     /// The words in other languages.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub languages: Vec<Translation>,
+    /// Lines to put things along. They are never drawn into the picture.
+    #[serde(default, skip_serializing_if = "Guides::is_empty")]
+    pub guides: Guides,
     /// A graphic. Its times do not matter: a still shows it at rest.
     pub clip: Clip,
+}
+
+/// Where the lines lie, in pixels of the still from its left top corner.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Guides {
+    /// Upright ones.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub x: Vec<f64>,
+    /// Level ones.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub y: Vec<f64>,
+}
+
+impl Guides {
+    pub fn is_empty(&self) -> bool {
+        self.x.is_empty() && self.y.is_empty()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -136,6 +160,7 @@ impl Still {
             set: String::new(),
             background: Rgba::BLACK,
             languages: Vec::new(),
+            guides: Guides::default(),
             clip: Clip::new(
                 Id(0),
                 kind,
@@ -167,6 +192,11 @@ impl Still {
         check(self.purpose.as_deref().is_none_or(name), "still.purpose")?;
         fits(self.width, self.height, self.slices)?;
         check(self.graphic().is_some(), "still.clip")?;
+        let guides = [&self.guides.x, &self.guides.y];
+        let far = f64::from(MAX_WIDTH);
+        let near = |at: &f64| at.abs() <= far;
+        let few = |lines: &&Vec<f64>| lines.len() <= MAX_GUIDES && lines.iter().all(near);
+        check(guides.iter().all(few), "still.guides")?;
         check(self.languages.len() <= MAX_LANGUAGES, "still.languages")?;
         for (index, own) in self.languages.iter().enumerate() {
             let same = |other: &Translation| other.language.eq_ignore_ascii_case(&own.language);

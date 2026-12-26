@@ -401,7 +401,7 @@ impl Renderer {
         }
     }
 
-    fn ctx<'a>(&self, project: &'a Project, quality: Quality, frame: u64) -> Ctx<'a> {
+    pub(crate) fn ctx<'a>(&self, project: &'a Project, quality: Quality, frame: u64) -> Ctx<'a> {
         let options = RenderOptions {
             preview_scale: quality.scale,
             ..self.options
@@ -908,7 +908,7 @@ impl Renderer {
     }
 
     /// The number of a new render.
-    fn next_render(&self) -> u64 {
+    pub(crate) fn next_render(&self) -> u64 {
         self.render_seq.fetch_add(1, Ordering::Relaxed) + 1
     }
 

@@ -1255,6 +1255,7 @@ fn every_action_errors_typed() {
         // project
         ("rename_project", json!({ "name": 7 }).to_string()), // a number where text goes
         ("set_project_kind", json!({ "kind": "poster" }).to_string()),
+        ("look_at", json!({ "x": 0 }).to_string()), // no still is open
         (
             "set_canvas",
             json!({ "width": "a", "height": 10 }).to_string(),
@@ -2357,7 +2358,11 @@ fn keymap_rebinding_persists_and_survives_damage() {
     assert_eq!(shortcuts["bindings"]["split"], json!(["Ctrl+B", "S"]));
     assert_eq!(shortcuts["bindings"]["play"], json!(["Space"]));
     let groups = shortcuts["groups"].as_array().unwrap();
-    assert_eq!(groups.len(), 4, "Playback, Editing, Timeline and Project");
+    assert_eq!(
+        groups.len(),
+        5,
+        "Playback, Editing, Timeline, Canvas and Project"
+    );
     assert!(
         groups
             .iter()

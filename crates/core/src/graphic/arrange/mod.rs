@@ -257,6 +257,17 @@ pub struct Arranger<'a> {
     view: View,
     /// From the bottom to the top, groups before what is in them. Hidden nodes are left out.
     pub spots: Vec<Spot<'a>>,
+    /// More to catch on while something is dragged.
+    pub ruled: Ruled,
+}
+
+/// What somebody put around a picture to line things up.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Ruled {
+    /// Upright lines, then level ones, in units of the graphic.
+    pub lines: [Vec<f64>; 2],
+    /// The distance between the lines of a grid; 0 without one.
+    pub grid: f64,
 }
 
 impl<'a> Arranger<'a> {
@@ -278,6 +289,7 @@ impl<'a> Arranger<'a> {
             frame,
             view: graphic.view(frame, moment, measure),
             spots: Vec::new(),
+            ruled: Ruled::default(),
         };
         let room = arranger.top_room();
         let placed = graphic.layout(canvas, moment, measure);

@@ -382,6 +382,7 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("zoom_to_fit", Left(VIEW)),
         ("set_preview_scale", Left(VIEW)),
         ("rename_project", By("apply_edits rename")),
+        ("look_at", Left("what the user looks at is up to them")),
         (
             "set_project_kind",
             Left("what opens first is up to the user"),
