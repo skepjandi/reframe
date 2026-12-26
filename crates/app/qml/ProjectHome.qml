@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 
 // The phone's start page: the brand, one New project action and the recent projects as cards.
 // Everything on this page is local; there is no account or sign-in. It grows by the safe areas.
@@ -37,6 +38,7 @@ Item {
         contentWidth: width
         contentHeight: column.height + SafeArea.margins.bottom + Theme.space5
         clip: true
+        ScrollBar.vertical: ThemedScrollBar {}
         Column {
             id: column
             x: root._gutter

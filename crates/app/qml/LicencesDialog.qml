@@ -164,6 +164,7 @@ Popup {
                     anchors.right: parent.right
                     clip: true
                     model: root.shown
+                    ScrollBar.vertical: ThemedScrollBar { id: bar }
                     Accessible.role: Accessible.List
                     Accessible.name: qsTr("Licence components")
                     section.property: "kind"
@@ -178,7 +179,7 @@ Popup {
                     delegate: ActionRow {
                         required property var modelData
                         required property int index
-                        width: list.width
+                        width: list.width - bar.gutter
                         title: modelData.name
                         subtitle: modelData.license + (modelData.version ? "  " + modelData.version : "")
                         chevron: false
@@ -230,7 +231,7 @@ Popup {
                     name: qsTr("Licence text")
 
                     Column {
-                        width: scroll.width
+                        width: scroll.width - (Theme.phone ? 0 : Theme.space3)
                         spacing: Theme.space3
 
                         Text {
