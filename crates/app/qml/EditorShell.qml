@@ -24,6 +24,8 @@ import QtQuick.Layouts
 FocusScope {
     id: root
     property string projectName: qsTr("Untitled")
+    property var recentProjects: []
+    property string currentProjectFolder: ""
     // the canvas in words, under the name in the phone's top bar ("1080 × 1920 · 30 fps")
     property string canvasSummary: ""
     property bool canExport: false
@@ -119,6 +121,7 @@ FocusScope {
     readonly property string layoutClass: LayoutClass.name
     signal newRequested
     signal openRequested
+    signal recentOpenedRequested(string path)
     signal saveRequested
     // every project is kept in the app's storage: there are no folders to open or save to
     property bool library: false
@@ -265,7 +268,9 @@ FocusScope {
         }
     }
     function projectMenuPicked(id) {
-        if (id === "new") root.newRequested()
+        if (id === "recent") recentProjectsMenu.openAt(projectActionsButton)
+        else if (String(id).startsWith("recent:")) root.recentOpenedRequested(String(id).slice(7))
+        else if (id === "new") root.newRequested()
         else if (id === "open") root.openRequested()
         else if (id === "save") root.saveRequested()
         else if (id === "saveas") root.saveAsRequested()
@@ -900,7 +905,8 @@ FocusScope {
         ].concat(previewEntries, [{ separator: true }, { id: "new", label: qsTr("New project"), icon: "folder-plus" }],
                  [agentEntry, modelsEntry, languageEntry, licencesEntry].concat(root.updatesSupported ? [updatesEntry] : [])) : [
             { id: "new", label: qsTr("New project"), icon: "folder-plus" }
-        ].concat(root.library ? [] : [{ id: "open", label: qsTr("Open project"), icon: "folder-open" }], [
+        ].concat(root.recentProjects.length ? [{ id: "recent", label: qsTr("Open recent"), icon: "folder-open" }] : [],
+                 root.library ? [] : [{ id: "open", label: qsTr("Open project"), icon: "folder-open" }], [
             { id: "save", label: qsTr("Save project"), icon: "save" },
             saveAsEntry,
             checkEntry,
@@ -910,6 +916,13 @@ FocusScope {
             { separator: true }
         ], previewEntries, [{ separator: true }, { id: "shortcuts", label: qsTr("Keyboard shortcuts"), icon: "keyboard" }],
                  [agentEntry, modelsEntry, languageEntry, licencesEntry].concat(root.updatesSupported ? [updatesEntry] : []))
+        onTriggered: (index, entry) => root.projectMenuPicked(entry.id)
+    }
+    PopupMenu {
+        id: recentProjectsMenu
+        name: qsTr("Open recent")
+        model: root.recentProjects.filter(function (item) { return item.path !== root.currentProjectFolder })
+            .map(function (item) { return { id: "recent:" + item.path, label: item.name, icon: "folder-open", enabled: item.exists } })
         onTriggered: (index, entry) => root.projectMenuPicked(entry.id)
     }
     Modal {

@@ -335,7 +335,18 @@ impl EditorState {
         track: Option<Id>,
         start: Option<Ticks>,
     ) -> Result<Outcome> {
-        self.place_asset(asset, None, track, start)
+        let follow = start.is_none();
+        let made = self.place_asset(asset, None, track, start)?;
+        if follow {
+            if let Some(clip) = made
+                .created
+                .first()
+                .and_then(|id| self.project().timeline.clip(Id(*id)))
+            {
+                self.seek(Ticks(clip.start.0.saturating_add(clip.duration.0)))?;
+            }
+        }
+        Ok(made)
     }
 
     /// The same with only the span `part` of the file.
@@ -445,6 +456,7 @@ impl EditorState {
         track: Option<Id>,
         start: Option<Ticks>,
     ) -> Result<Outcome> {
+        let follow = start.is_none();
         let start = start.unwrap_or(self.playhead);
         let track_kind = track.and_then(|t| self.project().timeline.track(t).map(|(_, k)| k));
         let grouped = self.gesture_active();
@@ -476,6 +488,17 @@ impl EditorState {
         }
         if !grouped {
             self.end_gesture();
+        }
+        if follow {
+            let end = all
+                .created
+                .iter()
+                .filter_map(|id| self.project().timeline.clip(Id(*id)))
+                .map(|clip| clip.start.0.saturating_add(clip.duration.0))
+                .max();
+            if let Some(end) = end {
+                self.seek(Ticks(end))?;
+            }
         }
         match failure {
             Some(error) if all.created.is_empty() => Err(error),

@@ -1280,6 +1280,8 @@ ApplicationWindow {
     EditorShell {
         id: shell
         anchors.fill: parent
+        recentProjects: recentData
+        currentProjectFolder: win.projectFolder
         projectName: project.name
         canvasSummary: qsTr("%1 × %2 · %3 fps").arg(project.width).arg(project.height).arg(Math.round(project.fps))
         aspect: win.shownCanvas.width / win.shownCanvas.height
@@ -1578,6 +1580,7 @@ ApplicationWindow {
                 win.ensureClipSelected()
         }
         onOpenRequested: openProjectDialog.open()
+        onRecentOpenedRequested: path => win.openProject(path)
         onUpdatesRequested: updateDialog.open()
         onLicencesRequested: licencesDialog.open()
         onTimelineExportRequested: withFolder(function () {
@@ -1840,7 +1843,7 @@ ApplicationWindow {
         MediaPanel {
             assets: assetData.assets
             selectedId: win.mediaSelection
-            recent: recentData
+            openProject: win.projectFolder
             exportStatus: exportData
             importStatus: importData
             onImportRequested: win.requestImport()
@@ -1848,12 +1851,12 @@ ApplicationWindow {
             library: win.libraryFolder !== ""
             onSaveAsRequested: win.saveAs()
             onLibraryRequested: win.openLibrary("")
-            onAssetSelected: id => win.mediaSelection = id
-            onAssetAdded: id => {
+            onAssetSelected: (id, ids) => win.mediaSelection = id
+            onAssetAdded: (id, ids) => {
                 win.mediaSelection = id
-                act("add_to_timeline", { asset: id })
+                act("add_to_timeline", ids.length > 1 ? { assets: ids } : { asset: id })
             }
-            onAssetDropped: (id, x, y) => win.addMediaAtDrop([id], x, y)
+            onAssetDropped: (ids, x, y) => win.addMediaAtDrop(ids, x, y)
             onAssetRemoveRequested: id => win.removeAsset(id)
             onAssetActionRequested: (id, action) => {
                 win.mediaSelection = id
