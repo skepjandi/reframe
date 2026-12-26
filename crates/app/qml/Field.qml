@@ -41,6 +41,7 @@ FocusScope {
     implicitWidth: 200
     opacity: enabled ? 1 : Theme.disabledOpacity
     Accessible.role: Accessible.EditableText
+    Accessible.ignored: Covered.hides(root)
     Accessible.name: name
     Accessible.focusable: true
 
@@ -84,6 +85,7 @@ FocusScope {
         clip: true
         selectByMouse: true
         activeFocusOnTab: false
+        Accessible.ignored: Covered.hides(root)
         Accessible.name: root.name
         Accessible.role: Accessible.EditableText
         onTextEdited: root.edited(text)
@@ -94,10 +96,12 @@ FocusScope {
         onActiveFocusChanged: if (!activeFocus) {
             root._commit()
         }
-        Keys.onEscapePressed: {
+        Keys.onEscapePressed: event => {
             if (root.follows !== undefined)
                 input.text = String(root.follows)
             root.focus = false
+            // in a dialog the same press closes it
+            event.accepted = !Covered.inPopup(root)
         }
         Txt {
             visible: input.text === "" && !input.preeditText

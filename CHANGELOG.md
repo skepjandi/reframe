@@ -8,12 +8,52 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### fix(ui): small problems found in a pass over all panels
+
+**Area:** `fix(ui)`
+
+- The project cards on the phone show a picture of the project and when it was last saved (#268).
+- The text of a title is edited in a box of the panel's full width, with several lines.
+- Error messages start with a capital letter, long descriptions in the panels wrap, and it is "colour" everywhere. *Save as* is only in the menu. *Reset all to defaults* in the keyboard shortcuts asks first.
+- On Android, Back on the first page leaves the app in the background. Opened again at once, it could end on the launcher.
+
+### feat(ui): captions on the timeline, and room to edit them
+
+**Area:** `feat(ui)`, `fix(ui)`
+
+- Each caption language has a thin lane over the tracks. A click opens a caption in the panel and goes to it, a drag moves it, its edges change its times, and overlaps are marked (#278).
+- The list has most of the Captions panel; speech, import and export are in a section that closes. An open caption shows its text, times and *Remove* first, and times are written as timecodes (#277).
+
+### fix(ui): timeline keys and zoom follow the edit
+
+**Area:** `fix(ui)`
+
+- Editing shortcuts work after clicks elsewhere in the editor; pointer clicks activate controls on release without repeating them on Space, while Tab-focused buttons still work.
+- Zoom controls keep an in-view playhead in place; a draggable horizontal scroll bar and pinned clip names make off-screen edits easier to navigate.
+- Split targets the clip under the playhead when the selected clip is elsewhere and is disabled when no split is possible. Fitting an empty timeline keeps its normal starting scale.
+
+### feat(ui): group tools in the rail
+
+**Area:** `feat(ui)`
+
+- `Media`, `Audio`, `Text`, `Graphics`, `Effects`, `Colour`, `Captions`, `Canvas and brand`, and `Smart tools` replace the long leaf list. Each group keeps its own panel tabs; Smart tools includes the Prompter.
+- The active tool remains its leaf id, and each group remembers its last tab. Arrow keys bring the selected group into view; Adjust stays on tablet and phone, and Chat stays available in the top bar.
+
+### fix(ui): keep the player and common clip actions in reach
+
+**Area:** `fix(ui)`
+
+- On a short desktop window the timeline gives way to its tracks before the picture shrinks. The player keeps a useful height, and the phone retains its smaller window minimum (#258).
+- The phone's Export button stays above the safe area while the form scrolls; rarely changed settings live under *More options* (#259).
+- Back leads the phone clip toolbar, followed by Split, Delete and Duplicate; a half-visible edge cell shows that more tools follow (#267).
+
 ### fix(build): the Android build targets API 36 and runs on 16 KB memory pages
 
 **Area:** `fix(build)`
 
 - Google Play takes new apps and updates only when they target API 36, and asks for libraries that load on devices with 16 KB memory pages. Eight of ours did not: the app itself and FFmpeg. They are linked for 16 KB now, and the build script fails when a library is not (#292).
 - The Back gesture keeps working as before: the app asks Android to go on sending the Back key.
+
 ### fix(ui): scroll bars show only while they are of use, and cover nothing
 
 **Area:** `fix(ui)`
@@ -30,6 +70,45 @@ All notable changes to reframe are documented here.
 - whisper.cpp was compiled for the processor of the build machine, so 1.1.3 for Windows and Linux ended as soon as speech was turned into captions on most ordinary computers. It is now compiled for a fixed baseline: AVX2 on x86_64, the M1 on a Mac (#290).
 - An x86_64 processor without AVX2 (before 2013 from Intel, 2015 from AMD) gets a message in place of a crash.
 - The packaging scripts look through the compiled code and stop at an instruction outside the baseline.
+
+### feat(ui): see what is saved, and where an export went
+
+**Area:** `feat(ui)`
+
+- A dot beside the project's name shows unsaved changes, the title of the window says so too, and saving answers with "Saved".
+- After an export a message with the file's name stays until it is closed, with *Show in folder* and *Open*. While it runs, the top bar says "Exporting" (#279).
+
+### fix(ui): typing on a phone, and what a screen reader finds
+
+**Area:** `fix(ui)`, `fix(mobile)`
+
+- With the keyboard open the panel moves above it and the picture stays in view; the window as a whole no longer moves up, which on iPhone put the buttons under the clock and lost taps on *Add* (#293).
+- On Android in landscape one types in the app and sees it, in place of an empty full-screen box (#295).
+- The editor behind the start page, and the controls behind an open dialog, sheet or menu, are no longer there for a screen reader (#294). Messages show on the start page too.
+
+### fix(ui): a click on the picture selects, and other faults of the player
+
+**Area:** `fix(ui)`, `fix(session)`
+
+- A click on the picture selects the topmost clip there and no longer starts playback; a double click opens a text, a sticker or a graphic, as it was meant to (#275). While the video plays a click pauses it.
+- Handles stay inside the player: the one for turning can be reached on a clip that fills the picture, and none lies over the buttons of a phone (#257).
+- The play button stays in the middle, whatever is selected (#265). The preview keeps the last picture until the next one is there, in place of a black flash (#276).
+- The colour and canvas panels open without errors in the log, and an HDR window on an HDR screen is recognised (#264). The hint in the script box of the prompter can be read (#266).
+
+### fix(ui): the window fits the screen, and waiting edits can be recovered later
+
+**Area:** `fix(ui)`, `fix(session)`
+
+- The first start on a small screen fills it, and later starts have the last size and place (#286).
+- After *Decide later* a bar over the timeline offers to recover or discard the edits of a crashed session. An edit that is refused because of them asks again (#287).
+
+### fix(ui): the media grid keeps its place, takes several at once, and adds in order
+
+**Area:** `fix(ui)`, `fix(session)`
+
+- Recent projects leave the media grid; up to three are shown only in an empty project, with the open project excluded. The project menu can open another recent project.
+- Shift, Ctrl/Cmd and Ctrl/Cmd+A select media in grid order; adding and dragging use the full selection.
+- Clips added one after another by button, double click or menu follow each other: a new one goes behind the clip the player shows, and the player goes to it. A dropped clip lands where it is dropped.
 
 ### feat(ui): the top bar is the window's title bar
 

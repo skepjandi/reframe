@@ -12,6 +12,7 @@ use reframe_core::{
 };
 use serde_json::json;
 use std::collections::HashMap;
+use std::time::UNIX_EPOCH;
 
 use crate::media::AssetInfo;
 use crate::props;
@@ -554,6 +555,7 @@ impl EditorState {
                 end_secs: crate::props::ticks_to_secs(c.end),
                 text: c.text.clone(),
                 lane: c.lane,
+                language: c.language.clone(),
                 style: c.style.clone().unwrap_or_default(),
             })
             .collect()
@@ -758,30 +760,7 @@ impl EditorState {
             .collect();
         // What the player shows at the playhead, keyframes included, so the handles sit on it.
         let shown = reframe_render::convert::resolve(clip, at.unwrap_or(Ticks::ZERO));
-        let [width, height] = project.size_around(clip.id);
-        let canvas = (f64::from(width), f64::from(height));
-        let geometry = Stage {
-            canvas,
-            source: match &clip.kind {
-                ClipKind::Text(content) => {
-                    reframe_render::text::clip_size(content, width).unwrap_or(canvas)
-                }
-                ClipKind::Graphic(graphic) if graphic.fit == Fit::Own => {
-                    (graphic.width, graphic.height)
-                }
-                _ => clip
-                    .asset()
-                    .and_then(|id| self.assets.get(id))
-                    .filter(|info| info.width > 0 && info.height > 0)
-                    .map_or(canvas, |i| (f64::from(i.width), f64::from(i.height))),
-            },
-            natural_size: match &clip.kind {
-                ClipKind::Text(_) | ClipKind::Sticker { .. } => true,
-                ClipKind::Graphic(graphic) => graphic.fit == Fit::Own,
-                _ => false,
-            },
-            transform: &shown.transform,
-        };
+        let geometry = self.stage_of(clip, &shown.transform);
         let (across, down) = geometry.scale();
         let stage = StageJson {
             clip: Some(geometry.picture()),
@@ -845,6 +824,67 @@ impl EditorState {
             graphic: self.graphic_shown(clip),
             ..empty
         }
+    }
+
+    /// How `clip` lies on the canvas with `transform`.
+    fn stage_of<'a>(
+        &self,
+        clip: &Clip,
+        transform: &'a reframe_core::visual::Transform,
+    ) -> Stage<'a> {
+        let [width, height] = self.project().size_around(clip.id);
+        let canvas = (f64::from(width), f64::from(height));
+        Stage {
+            canvas,
+            source: match &clip.kind {
+                ClipKind::Text(content) => {
+                    reframe_render::text::clip_size(content, width).unwrap_or(canvas)
+                }
+                ClipKind::Graphic(graphic) if graphic.fit == Fit::Own => {
+                    (graphic.width, graphic.height)
+                }
+                _ => clip
+                    .asset()
+                    .and_then(|id| self.assets.get(id))
+                    .filter(|info| info.width > 0 && info.height > 0)
+                    .map_or(canvas, |i| (f64::from(i.width), f64::from(i.height))),
+            },
+            natural_size: match &clip.kind {
+                ClipKind::Text(_) | ClipKind::Sticker { .. } => true,
+                ClipKind::Graphic(graphic) => graphic.fit == Fit::Own,
+                _ => false,
+            },
+            transform,
+        }
+    }
+
+    /// The topmost clip the player shows at a point, in canvas pixels. Of a graphic only what is
+    /// drawn counts; clips on locked and hidden tracks and adjustment layers are passed over.
+    pub fn clip_under(&self, at: [f64; 2]) -> Option<Id> {
+        let project = self.project();
+        let timeline = &project.timeline;
+        let tracks = timeline.overlay.iter().chain([&timeline.main]);
+        let clips = tracks
+            .filter(|track| !track.locked && !track.hidden)
+            .flat_map(|track| &track.clips)
+            .filter(|clip| {
+                clip.start <= self.playhead && clip.end().is_ok_and(|end| self.playhead < end)
+            });
+        let is_there = |clip: &&Clip| match &clip.kind {
+            ClipKind::Effect => false,
+            ClipKind::Graphic(_) => self
+                .with_arranger(project, clip.id, |arranger, map| {
+                    let back = map.inverse()?;
+                    arranger.pick(back.apply(at), None, 0.0)
+                })
+                .is_ok_and(|node| node.is_some()),
+            _ => {
+                let time = Ticks(self.playhead.0 - clip.start.0);
+                let shown = reframe_render::convert::resolve(clip, time);
+                self.stage_of(clip, &shown.transform).picture().holds(at)
+            }
+        };
+        clips.into_iter().find(is_there).map(|clip| clip.id)
     }
 
     pub fn inspector_json(&self) -> String {
@@ -938,18 +978,29 @@ impl EditorState {
         registries_json()
     }
 
-    /// The recent projects as `[{path, name, folder, exists}]`; `folder` is the project folder's
-    /// own name, which tells apart projects that share a title.
+    /// The recent projects as `[{path, name, folder, exists, modified, poster}]`; `folder` is the
+    /// project folder's own name, which tells apart projects that share a title, `modified` the
+    /// time of the last save in ms (0 when unknown), and `poster` the picture's file, or "".
     pub fn recent_json(&self) -> String {
         let list: Vec<serde_json::Value> = self
             .recent_projects()
             .into_iter()
             .map(|p| {
+                let project_file = p.path.join(reframe_core::store::PROJECT_FILE);
+                let modified = std::fs::metadata(&project_file)
+                    .and_then(|metadata| metadata.modified())
+                    .ok()
+                    .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                    .map_or(0, |time| time.as_millis() as u64);
+                let poster = p.path.join(reframe_core::store::PROJECT_POSTER);
+                let poster = if poster.is_file() { poster.display().to_string() } else { String::new() };
                 json!({
                     "path": p.path.display().to_string(),
                     "name": p.name,
                     "folder": p.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-                    "exists": p.path.join(reframe_core::store::PROJECT_FILE).is_file(),
+                    "exists": project_file.is_file(),
+                    "modified": modified,
+                    "poster": poster,
                 })
             })
             .collect();

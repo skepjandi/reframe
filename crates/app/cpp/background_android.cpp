@@ -3,9 +3,13 @@
 // (android/package/src/surf/reframe/). Their `native` methods are registered explicitly, like the
 // picker's (media_picker_android.cpp).
 #include <QCoreApplication>
+#include <QGuiApplication>
+#include <QInputMethod>
 #include <QJniEnvironment>
 #include <QJniObject>
+#include <QEvent>
 #include <QString>
+#include <QWindow>
 
 #include <cstdint>
 
@@ -18,6 +22,7 @@ namespace {
 
 constexpr char Service[] = "surf/reframe/WorkService";
 constexpr char Device[] = "surf/reframe/Device";
+constexpr char Activity[] = "surf/reframe/ReframeActivity";
 
 void nativeStopped(JNIEnv *, jclass, jboolean bySystem)
 {
@@ -44,6 +49,31 @@ bool registerNatives()
         return env.registerNativeMethods(Service, methods, 1);
     }();
     return registered;
+}
+
+// Back on the first page leaves the app in the background, as Android's own apps do. A window that
+// closes ends the process a moment later, and takes a window opened again in that moment with it.
+class LeaveOnBack final : public QObject
+{
+public:
+    using QObject::QObject;
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        const auto *window = event->type() == QEvent::Close ? qobject_cast<QWindow *>(watched) : nullptr;
+        if (!window || window->transientParent())
+            return false;
+        event->ignore();
+        QJniObject::callStaticMethod<void>(Activity, "leave", "()V");
+        return true;
+    }
+};
+
+// Another text field may ask the keyboard anew, so this is said again each time.
+void typeInPlace()
+{
+    QJniObject::callStaticMethod<void>(Activity, "typeInPlace", "()V");
 }
 
 } // namespace
@@ -88,4 +118,7 @@ extern "C" void reframe_device_watch()
     QJniEnvironment env;
     if (env.registerNativeMethods(Device, methods, 2))
         QJniObject::callStaticMethod<void>(Device, "watch", "(Landroid/content/Context;)V", context.object());
+    qGuiApp->installEventFilter(new LeaveOnBack(qGuiApp));
+    QObject::connect(qGuiApp, &QGuiApplication::focusObjectChanged, qGuiApp, typeInPlace);
+    QObject::connect(QGuiApplication::inputMethod(), &QInputMethod::visibleChanged, qGuiApp, typeInPlace);
 }

@@ -27,7 +27,7 @@ FocusScope {
         anchors.fill: parent
         clip: true
         model: root.entries
-        cellWidth: Math.floor((width - bar.gutter) / root.columns)
+        cellWidth: Math.floor((width - (Theme.touch ? 0 : bar.gridGutter(root.entries.length, root.columns, cellHeight, height))) / root.columns)
         cellHeight: Theme.rowTall + Theme.space5
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ThemedScrollBar { id: bar }

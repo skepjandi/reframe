@@ -1,4 +1,6 @@
 import QtQuick
+import QtQuick.Controls
+
 
 // The timeline: ruler, track headers, tracks of clips, playhead, snap guide, markers, zoom, pan and
 // marquee selection. It draws from the numbers it is given and reports edits as signals with
@@ -9,6 +11,8 @@ import QtQuick
 //   tracks            [{id, kind, name, locked, muted, hidden, solo, clips: [{id, start, duration,
 //                     label, kind?, sourceOffset?, sourceDuration?, waveform?, thumb?}]}]; see TimelineMath.
 //   markers           [{id, at, label}]
+//   captions          [{id, clip, lane, language, start, end, text}] in ticks; a thin lane for each `lane`,
+//                     over the tracks. selectedCaption is the `captionKey` of the chosen one
 //   pixelsPerSecond   zoom; scrollX / scrollY pan in px; playhead and duration in ticks
 //   fpsNum, fpsDen    the frame grid every drag lands on
 //   snapping          snap edges to clip edges, markers, the playhead and 0 within Theme.snapThreshold px
@@ -22,6 +26,7 @@ import QtQuick
 //   clipMenuRequested(clipId, x, y)                        right click or long press (window coordinates)
 //   trackReordered(trackId, step)   trackRemoveRequested(trackId)   markerMenuRequested(id, x, y)
 //   selectionEdited(ids)   deleteRequested(ids)   clipOpened(clipId)
+//   captionOpened(id, clip, lane, start)   captionTimesEdited(id, clip, start, end)
 //   seekRequested(ticks)    markerRequested(ticks)   trackSwitched(trackId, prop, value)
 // Pointer: click selects (Shift extends, Ctrl/Cmd toggles); drag a clip to move, drag its edges to
 //   trim, drag on empty lane for a marquee; the ruler seeks; Ctrl+wheel or pinch zooms about the
@@ -36,6 +41,7 @@ FocusScope {
     LayoutMirroring.enabled: false
     LayoutMirroring.childrenInherit: true
     property var tracks: []
+    property var captions: []
     property var markers: []
     property real pixelsPerSecond: 80
     property real scrollX: 0
@@ -58,17 +64,46 @@ FocusScope {
         nudge_back: ["Alt+Left", "Alt+Shift+Left"], nudge_forward: ["Alt+Right", "Alt+Shift+Right"]
     })
     property var selection: []
+    property string selectedCaption: "" // its `captionKey`
     property var marked: [] // clips that carry the mark of the agent's last turn
     property string name: qsTr("Timeline")
 
+    // [{lane, language, cues: [{cue, overlaps}]}], the first language next to the main track's pictures
+    readonly property var captionLanes: {
+        var byLane = ({})
+        for (var i = 0; i < captions.length; i++) {
+            var cue = captions[i]
+            if (byLane[cue.lane] === undefined)
+                byLane[cue.lane] = { lane: cue.lane, language: "", cues: [] }
+            byLane[cue.lane].language = byLane[cue.lane].language || cue.language || ""
+            byLane[cue.lane].cues.push({ cue: cue, overlaps: false })
+        }
+        var lanes = Object.keys(byLane).map(function (key) { return byLane[key] })
+        lanes.sort(function (a, b) { return b.lane - a.lane })
+        for (var l = 0; l < lanes.length; l++) {
+            var cues = lanes[l].cues, last = null // the one that ends last so far
+            cues.sort(function (a, b) { return a.cue.start - b.cue.start })
+            for (var c = 0; c < cues.length; c++) {
+                if (last !== null && cues[c].cue.start < last.cue.end)
+                    cues[c].overlaps = last.overlaps = true
+                if (last === null || cues[c].cue.end > last.cue.end)
+                    last = cues[c]
+            }
+        }
+        return lanes
+    }
+    readonly property var _noCaption: ({ row: 0, overlaps: false, cue: { id: "", clip: null, lane: 0, start: 0, end: 0, text: "" } })
     readonly property real headerWidth: Theme.trackHeaderWidth
     readonly property real laneWidth: Math.max(0, width - headerWidth)
     readonly property real laneHeight: Math.max(0, height - Theme.rulerHeight)
     readonly property real trackPitch: Theme.trackHeight + Theme.trackGap
+    readonly property real captionLaneHeight: Theme.touch ? Theme.hitMinTouch : Theme.controlCompact
+    readonly property real captionPitch: captionLaneHeight + Theme.trackGap
+    readonly property real trackOffset: captionLanes.length * captionPitch
     readonly property real frameTicks: TimelineMath.frame(fpsNum, fpsDen)
     readonly property real contentWidth: TimelineMath.toX(Math.max(duration, TimelineMath.contentEnd(tracks)),
                                                           pixelsPerSecond) + laneWidth / 2
-    readonly property real contentHeight: tracks.length * trackPitch + Theme.trackGap
+    readonly property real contentHeight: trackOffset + tracks.length * trackPitch + Theme.trackGap
     readonly property real maxScrollX: Math.max(0, contentWidth - laneWidth)
     readonly property real maxScrollY: Math.max(0, contentHeight - laneHeight)
     readonly property bool busy: _drag !== null
@@ -104,6 +139,8 @@ FocusScope {
     signal selectionEdited(var ids)
     signal deleteRequested(var ids)
     signal clipOpened(string clipId)
+    signal captionOpened(string id, var clip, int lane, real start)
+    signal captionTimesEdited(string id, var clip, real start, real end)
     signal seekRequested(real ticks)
     signal markerRequested(real ticks)
     signal trackSwitched(string trackId, string prop, bool value)
@@ -112,11 +149,22 @@ FocusScope {
     clip: true
     Accessible.role: Accessible.List
     Accessible.name: name
-    Accessible.description: qsTr("%1 tracks").arg(tracks.length)
+    Accessible.description: qsTr("%1 tracks and %2 caption languages").arg(tracks.length).arg(captionLanes.length)
 
     // ---- coordinates ------------------------------------------------------------------------
     function tickX(ticks) {
         return TimelineMath.toX(ticks, pixelsPerSecond)
+    }
+    function captionKey(cue) {
+        return String(cue.id) + ":" + cue.clip
+    }
+    function _shownCaption(cue) {
+        return _drag !== null && _drag.type === "caption" && _drag.key === captionKey(cue) ? _drag : cue
+    }
+    function openCaption(cue) {
+        forceActiveFocus()
+        selectedCaption = captionKey(cue)
+        captionOpened(String(cue.id), cue.clip, cue.lane, cue.start)
     }
     // Where a clip's rectangle is in the timeline's own coordinates, or null.
     function clipRect(clipId) {
@@ -124,7 +172,7 @@ FocusScope {
         if (!hit)
             return null
         return Qt.rect(headerWidth + tickX(hit.clip.start) - scrollX,
-                       Theme.rulerHeight + Theme.trackGap + hit.track * trackPitch - scrollY,
+                       Theme.rulerHeight + trackOffset + Theme.trackGap + hit.track * trackPitch - scrollY,
                        tickX(hit.clip.duration), Theme.trackHeight)
     }
     function _contentPoint(x, y) {
@@ -132,8 +180,9 @@ FocusScope {
     }
     // The {track, index, clip} under a point of the lane's content, or null.
     function clipAt(cx, cy) {
-        var row = Math.floor((cy - Theme.trackGap) / trackPitch)
-        var inRow = (cy - Theme.trackGap) - row * trackPitch
+        var trackY = cy - trackOffset - Theme.trackGap
+        var row = Math.floor(trackY / trackPitch)
+        var inRow = trackY - row * trackPitch
         if (row < 0 || row >= tracks.length || inRow > Theme.trackHeight)
             return null
         var clips = tracks[row].clips
@@ -149,13 +198,49 @@ FocusScope {
     function dropAt(x, y, kind) {
         if (x < headerWidth || y < Theme.rulerHeight || x > width || y > height)
             return null
-        var row = Math.floor((y - Theme.rulerHeight + scrollY - Theme.trackGap) / trackPitch)
+        var row = Math.floor((y - Theme.rulerHeight + scrollY - trackOffset - Theme.trackGap) / trackPitch)
         var start = Math.max(0, TimelineMath.quantize(
             TimelineMath.toTicks(x - headerWidth + scrollX, pixelsPerSecond), frameTicks))
         if (row < 0 || row >= tracks.length)
             return { track: "", start: start }
         var track = tracks[row]
         return { track: TimelineMath.compatible(kind, track.kind) ? track.id : "", start: start }
+    }
+    // Captions snap to what clips snap to: cuts, markers, the playhead and 0. `part` is "move", "start" or "end".
+    function _beginCaption(cue, part) {
+        _drag = { type: "caption", key: captionKey(cue), part: part, id: String(cue.id), clip: cue.clip, guide: -1,
+                  start0: cue.start, end0: cue.end, start: cue.start, end: cue.end,
+                  points: TimelineMath.snapPoints(tracks, [], playhead, markers) }
+    }
+    function _captionBy(part, dx) {
+        var d = _drag
+        if (d === null || d.type !== "caption" || d.part !== part)
+            return
+        var length = d.end0 - d.start0, guide = -1
+        var at = TimelineMath.quantize((part === "end" ? d.end0 : d.start0) + TimelineMath.toTicks(dx, pixelsPerSecond), frameTicks)
+        if (snapping) {
+            var point = null
+            if (part === "move") {
+                var snap = TimelineMath.snapSpan(at, length, d.points, _threshold())
+                at = snap.start
+                point = snap.point
+            } else {
+                point = TimelineMath.nearest(at, d.points, _threshold())
+                at = point === null ? at : point
+            }
+            guide = point === null ? -1 : point
+        }
+        var allowed = part === "end" ? Math.max(at, d.start0 + frameTicks)
+                    : part === "start" ? Format.clamp(at, 0, Math.max(0, d.end0 - frameTicks)) : Math.max(0, at)
+        _drag = Object.assign({}, d, { start: part === "end" ? d.start0 : allowed,
+                                       end: part === "end" ? allowed : part === "start" ? d.end0 : allowed + length,
+                                       guide: allowed === at ? guide : -1 })
+    }
+    function _endCaption() {
+        var d = _drag
+        _drag = null
+        if (d !== null && d.type === "caption" && (d.start !== d.start0 || d.end !== d.end0))
+            captionTimesEdited(d.id, d.clip, d.start, d.end)
     }
 
     // ---- scroll and zoom ----------------------------------------------------------------------
@@ -164,16 +249,23 @@ FocusScope {
         scrollY = Format.clamp(y, 0, maxScrollY)
     }
     function zoomBy(factor, anchorX) {
-        var z = TimelineMath.zoomAround(pixelsPerSecond, factor, anchorX === undefined ? laneWidth / 2 : anchorX,
+        var anchor = anchorX
+        if (anchor === undefined) {
+            var headX = tickX(playhead) - scrollX
+            anchor = headX >= 0 && headX <= laneWidth ? headX : laneWidth / 2
+        }
+        var z = TimelineMath.zoomAround(pixelsPerSecond, factor, anchor,
                                         scrollX, Theme.minPixelsPerSecond, Theme.maxPixelsPerSecond)
         pixelsPerSecond = z.pps
         scrollX = Math.min(z.scrollX, Math.max(0, TimelineMath.toX(Math.max(duration, TimelineMath.contentEnd(tracks)), z.pps)
                                                   + laneWidth / 2 - laneWidth))
     }
     function zoomToFit() {
-        pixelsPerSecond = TimelineMath.fitPps(Math.max(duration, TimelineMath.contentEnd(tracks)),
-                                              laneWidth - Theme.space4, Theme.minPixelsPerSecond, Theme.maxPixelsPerSecond)
+        var end = Math.max(duration, TimelineMath.contentEnd(tracks))
         scrollX = 0
+        // with nothing to fit the scale stays: at the smallest one the first clip would be a sliver
+        if (end > 0)
+            pixelsPerSecond = TimelineMath.fitPps(end, laneWidth - Theme.space4, Theme.minPixelsPerSecond, Theme.maxPixelsPerSecond)
     }
     function revealPlayhead() {
         var x = tickX(playhead)
@@ -366,19 +458,48 @@ FocusScope {
             clipTrimmed(d.lead, edge, d.start, d.duration)
     }
 
-    // Splits the selected clips (all clips when none is selected) that span `at`. Returns the count.
+    function canSplitAt(at) {
+        var selectedUnder = false
+        for (var i = 0; i < selection.length; i++) {
+            var hit = TimelineMath.find(tracks, selection[i])
+            if (hit && !_isLocked(hit.track) && at >= hit.clip.start && at < hit.clip.start + hit.clip.duration) {
+                selectedUnder = true
+                if (TimelineMath.canSplit(hit.clip, at, frameTicks))
+                    return true
+            }
+        }
+        if (selectedUnder)
+            return false
+        for (var t = 0; t < tracks.length; t++)
+            if (!_isLocked(t))
+                for (var c = 0; c < tracks[t].clips.length; c++)
+                    if (TimelineMath.canSplit(tracks[t].clips[c], at, frameTicks))
+                        return true
+        return false
+    }
+    // Splits selected clips that span `at`; if none is under it, split the first clip under the
+    // playhead instead. With no selection all eligible clips are split.
     function splitAt(at) {
-        var ids = []
+        var selectedAt = []
+        var under = []
+        var selectedUnder = false
         for (var t = 0; t < tracks.length; t++) {
             if (_isLocked(t))
                 continue
             for (var c = 0; c < tracks[t].clips.length; c++) {
                 var clip = tracks[t].clips[c]
-                if ((selection.length === 0 || selection.indexOf(clip.id) >= 0)
-                        && TimelineMath.canSplit(clip, at, frameTicks))
-                    ids.push(clip.id)
+                var selected = selection.indexOf(clip.id) >= 0
+                if (selected && at >= clip.start && at < clip.start + clip.duration)
+                    selectedUnder = true
+                if (!TimelineMath.canSplit(clip, at, frameTicks))
+                    continue
+                under.push(clip.id)
+                if (selected)
+                    selectedAt.push(clip.id)
             }
         }
+        var ids = selection.length === 0 ? under
+                : selectedUnder ? selectedAt : (under.length > 0 ? [under[0]] : [])
         if (ids.length > 0)
             clipsSplit(ids, at)
         return ids.length
@@ -431,12 +552,10 @@ FocusScope {
         seekRequested(Math.max(0, TimelineMath.quantize(ticks, frameTicks)))
     }
 
-    // Every command key comes from `keySequences`; Up/Down between tracks and Esc (navigation,
-    // not commands) stay fixed.
-    Keys.onPressed: event => {
-        var id = KeyMatch.action(root.keySequences, event.key, event.modifiers)
-        var big = (event.modifiers & Qt.ShiftModifier) !== 0
-        event.accepted = true
+    // Every command key comes from `keySequences`; the shell and focused timeline share dispatch.
+    function dispatchKey(key, modifiers) {
+        var id = KeyMatch.action(keySequences, key, modifiers)
+        var big = (modifiers & Qt.ShiftModifier) !== 0
         if (id === "prev_frame")
             _seek(playhead - frameTicks)
         else if (id === "next_frame")
@@ -470,19 +589,21 @@ FocusScope {
             nudge(big ? -10 : -1)
         else if (id === "nudge_forward")
             nudge(big ? 10 : 1)
-        else if (event.key === Qt.Key_Menu && selection.length > 0) {
+        else if (key === Qt.Key_Menu && selection.length > 0) {
             var box = clipRect(selection[0])
             var at = box ? mapToItem(null, box.x, box.y + box.height) : mapToItem(null, headerWidth, 0)
             clipMenuRequested(selection[0], at.x, at.y)
-        } else if (event.key === Qt.Key_Up)
+        } else if (key === Qt.Key_Up)
             _stepTrack(-1)
-        else if (event.key === Qt.Key_Down)
+        else if (key === Qt.Key_Down)
             _stepTrack(1)
-        else if (event.key === Qt.Key_Escape)
+        else if (key === Qt.Key_Escape)
             select([])
         else
-            event.accepted = false
+            return false
+        return true
     }
+    Keys.onPressed: event => event.accepted = root.dispatchKey(event.key, event.modifiers)
 
     // ---- view ------------------------------------------------------------------------------------
     Rectangle {
@@ -515,6 +636,18 @@ FocusScope {
             return out
         }
 
+        readonly property var captionItems: {
+            var out = [], lo = (page - 1) * width, hi = (page + 2) * width
+            for (var l = 0; width > 0 && l < root.captionLanes.length; l++) {
+                var cues = root.captionLanes[l].cues
+                for (var i = 0; i < cues.length; i++)
+                    if (root.tickX(cues[i].cue.end) >= lo && root.tickX(cues[i].cue.start) <= hi)
+                        out.push({ row: l, cue: cues[i].cue, overlaps: cues[i].overlaps })
+            }
+            return out
+        }
+        property int captionRows: 0
+        onCaptionItemsChanged: captionRows = root.captions.length === 0 ? 0 : Math.max(captionRows, captionItems.length)
         property int rows: 0
         onItemsChanged: rows = root.empty ? 0 : Math.max(rows, items.length)
 
@@ -526,11 +659,49 @@ FocusScope {
             height: root.contentHeight
 
             Repeater {
+                model: root.captionLanes.length
+                delegate: Rectangle {
+                    required property int index
+                    x: root.scrollX
+                    y: Theme.trackGap + index * root.captionPitch
+                    width: root.laneWidth
+                    height: root.captionLaneHeight
+                    radius: Theme.radiusSmall
+                    color: Theme.field
+                    Accessible.ignored: true
+                }
+            }
+            Repeater {
+                model: lane.captionRows // kept by position, as the clips are
+                delegate: CaptionBlock {
+                    id: captionBlock
+                    required property int index
+                    readonly property var modelData: lane.captionItems[index] || root._noCaption
+                    readonly property var cue: modelData.cue
+                    readonly property var shown: root._shownCaption(cue)
+                    visible: index < lane.captionItems.length
+                    x: root.tickX(shown.start)
+                    y: Theme.trackGap + modelData.row * root.captionPitch
+                    z: selected ? 1 : 0
+                    width: Math.max(Theme.space2, root.tickX(shown.end - shown.start))
+                    height: root.captionLaneHeight
+                    text: cue.text
+                    times: qsTr("%1 to %2").arg(Format.timecode(shown.start, root.fpsNum, root.fpsDen)).arg(Format.timecode(shown.end, root.fpsNum, root.fpsDen))
+                    selected: root.selectedCaption === root.captionKey(cue)
+                    overlaps: modelData.overlaps
+                    onOpened: root.openCaption(cue)
+                    onDragStarted: part => root._beginCaption(cue, part)
+                    onDragged: (part, dx) => root._captionBy(part, dx)
+                    onDragEnded: root._endCaption()
+                }
+            }
+
+            Repeater {
                 model: root.tracks.length
                 delegate: Rectangle {
                     required property int index
                     readonly property var modelData: root.tracks[index] || root._noTrack
-                    y: Theme.trackGap + index * root.trackPitch
+                    y: root.trackOffset + Theme.trackGap + index * root.trackPitch
                     x: root.scrollX
                     width: root.laneWidth
                     height: Theme.trackHeight
@@ -578,9 +749,10 @@ FocusScope {
                     waveform: src.waveform || ""
                     viewFrom: (lane.page - 1) * lane.width - x
                     viewTo: (lane.page + 2) * lane.width - x
+                    labelOffset: Math.max(0, root.scrollX - root.tickX(shown.start))
                     thumb: src.thumb || ""
                     x: root.tickX(shown.start)
-                    y: Theme.trackGap + shown.track * root.trackPitch
+                    y: root.trackOffset + Theme.trackGap + shown.track * root.trackPitch
                     z: shown.moving ? 2 : (selected ? 1 : 0)
                     onTapped: mode => root._tapClip(src.id, mode)
                     onDoubleTapped: root.clipOpened(src.id)
@@ -682,7 +854,8 @@ FocusScope {
                 root._marquee = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y),
                                   w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) }
                 var ids = TimelineMath.inRect(root.tracks, root.pixelsPerSecond, root.trackPitch,
-                                              Theme.trackHeight, a.x, a.y - Theme.trackGap, b.x, b.y - Theme.trackGap)
+                                              Theme.trackHeight, a.x, a.y - root.trackOffset - Theme.trackGap,
+                                              b.x, b.y - root.trackOffset - Theme.trackGap)
                 root.select(base.concat(ids.filter(function (i) { return base.indexOf(i) < 0 })))
             }
         }
@@ -737,6 +910,28 @@ FocusScope {
             width: parent.width
             height: root.contentHeight
             Repeater {
+                model: root.captionLanes.length
+                delegate: Item {
+                    required property int index
+                    readonly property var laneData: root.captionLanes[index]
+                    y: Theme.trackGap + index * root.captionPitch
+                    width: parent.width
+                    height: root.captionLaneHeight
+                    Accessible.role: Accessible.ListItem
+                    Accessible.name: laneData.language !== "" ? laneData.language
+                            : (laneData.lane === 0 ? qsTr("Primary captions") : qsTr("Caption lane %1").arg(laneData.lane + 1))
+                    Txt {
+                        anchors.fill: parent
+                        anchors.leftMargin: Theme.space2
+                        text: parent.laneData.language !== "" ? parent.laneData.language
+                                : (parent.laneData.lane === 0 ? qsTr("Captions") : qsTr("Captions %1").arg(parent.laneData.lane + 1))
+                        small: true
+                        elide: Text.ElideRight
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                }
+            }
+            Repeater {
                 model: root.tracks.length
                 delegate: TrackHeader {
                     required property int index
@@ -745,7 +940,7 @@ FocusScope {
                     canMoveDown: root.tracks[index + 1] !== undefined && root.tracks[index + 1].kind === modelData.kind
                     onReordered: step => root.trackReordered(modelData.id, step)
                     onRemoveRequested: root.trackRemoveRequested(modelData.id)
-                    y: Theme.trackGap + index * root.trackPitch
+                    y: root.trackOffset + Theme.trackGap + index * root.trackPitch
                     width: root.headerWidth
                     height: Theme.trackHeight
                     kind: modelData.kind
@@ -788,13 +983,17 @@ FocusScope {
         fpsNum: root.fpsNum
         fpsDen: root.fpsDen
         markers: root.markers
-        onSeekRequested: ticks => root.seekRequested(ticks)
+        onSeekRequested: ticks => {
+            root.forceActiveFocus()
+            root.seekRequested(ticks)
+        }
         onMarkerMenuRequested: (id, x, y) => root.markerMenuRequested(id, x, y)
         onRangePicked: (from, to, x) => {
             var at = mapToItem(null, x, height)
             root.rangeMenuRequested(from, to, at.x, at.y)
         }
         onMarkerActivated: id => {
+            root.forceActiveFocus()
             for (var i = 0; i < root.markers.length; i++)
                 if (root.markers[i].id === id)
                     root.seekRequested(root.markers[i].at)
@@ -840,6 +1039,17 @@ FocusScope {
             }
         }
     }
+    ThemedScrollBar {
+        x: root.headerWidth
+        y: root.height - height
+        width: root.laneWidth
+        orientation: Qt.Horizontal
+        size: root.contentWidth > 0 ? Math.min(1, root.laneWidth / root.contentWidth) : 1
+        position: root.contentWidth > 0 ? root.scrollX / root.contentWidth : 0
+        onPositionChanged: if (pressed) root.scrollTo(position * root.contentWidth, root.scrollY)
+        z: 6
+    }
+
 
     // What a clip looks like right now: its model values, or the live drag preview.
     function _shown(clip, trackIndex) {

@@ -18,6 +18,7 @@ QtObject {
         format()
         timelineMath()
         geometry()
+        windowPlace()
         motion()
     }
 
@@ -172,6 +173,11 @@ QtObject {
         t.near(Format.contrast("#ffffff", "#000000"), 21, 0.001, "black/white contrast is 21")
         t.eq(Format.ticksToFrames(tps, 30, 1), 30, "frames in a second")
         t.eq(Format.ticksToFrames(Infinity, 30, 1), 0, "infinite ticks")
+        t.eq(Format.told("disk full").charAt(0), "D", "backend errors start with a capital letter")
+        t.eq(Format.fileUrl("/a b/50%#1.jpg"), "file:///a%20b/50%25%231.jpg", "a path as a URL")
+        t.eq(Format.fileUrl("C:\\x\\y.jpg"), "file:///C:/x/y.jpg", "a Windows path as a URL")
+        t.eq(Format.label("color_dodge"), "Colour dodge", "registry colour ids get British labels")
+        t.eq(Format.told(""), "", "an empty backend error stays empty")
         t.eq(Format.secondsToTicks(1.5), 1058400000, "seconds to ticks")
     }
 
@@ -280,6 +286,21 @@ QtObject {
         t.eq(G.ratio(0, 5), 1, "ratio from zero is neutral")
         t.eq(G.ratio(2, 3), 1.5, "ratio")
         t.eq(G.clamp(9, 0, 3), 3, "clamp")
+    }
+
+    function windowPlace() {
+        var W = WindowPlace, desk = { x: 0, y: 0, width: 2560, height: 1400 }, deck = { x: 0, y: 0, width: 1280, height: 760 }
+        t.same(W.first(desk), { width: 1440, height: 900, maximized: false }, "a first start on a large screen")
+        t.same(W.first(deck), { width: 1280, height: 760, maximized: true }, "on a small one the window fills it")
+        t.same(W.first({ x: 0, y: 0, width: 1440, height: 900 }), { width: 1440, height: 900, maximized: false }, "a screen of just that size has room for it")
+        t.eq(W.restored("", [desk], 360, 480), null, "nothing is known at the first start")
+        t.eq(W.restored("{broken", [desk], 360, 480), null, "a broken entry is no place")
+        var place = JSON.stringify({ x: 2700, y: 100, width: 1200, height: 800, maximized: false })
+        var second = { x: 2560, y: 0, width: 1920, height: 1080 }
+        t.same(W.restored(place, [desk, second], 360, 480), { width: 1200, height: 800, maximized: false, x: 2700, y: 100 }, "a later start has the last place")
+        t.eq(W.restored(place, [desk], 360, 480), null, "unless its screen is gone")
+        var large = JSON.stringify({ x: 0, y: 0, width: 2000, height: 1300, maximized: true })
+        t.same(W.restored(large, [deck], 360, 480), { width: 1280, height: 760, maximized: true, x: 0, y: 0 }, "a smaller screen makes the window smaller")
     }
 
     function motion() {

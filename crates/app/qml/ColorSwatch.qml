@@ -6,7 +6,7 @@ Interactive {
     id: root
     property color value: Theme.accent
 
-    name: qsTr("Color %1").arg(Format.hex(value))
+    name: qsTr("Colour %1").arg(Format.hex(value))
     Accessible.role: Accessible.Button
     Accessible.name: name
     implicitWidth: Theme.touch ? Theme.hitMinTouch : Theme.controlCompact

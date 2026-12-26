@@ -250,6 +250,7 @@ pub struct CueJson {
     pub end_secs: f64,
     pub text: String,
     pub lane: u8,
+    pub language: Option<String>,
     /// The cue's effective style: its own, or the default when it has none.
     pub style: CaptionStyle,
 }
@@ -386,6 +387,15 @@ pub struct StageBoxJson {
     pub width: f64,
     pub height: f64,
     pub rotation: f64,
+}
+
+impl StageBoxJson {
+    pub(crate) fn holds(&self, [x, y]: [f64; 2]) -> bool {
+        let (sin, cos) = self.rotation.to_radians().sin_cos();
+        let (dx, dy) = (x - self.x, y - self.y);
+        let (across, down) = (cos * dx + sin * dy, cos * dy - sin * dx);
+        across.abs() * 2.0 <= self.width && down.abs() * 2.0 <= self.height
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -666,7 +676,8 @@ pub struct ActionResult {
     /// Ids the action created (clips, tracks, assets, markers, effects).
     pub created: Vec<u64>,
     /// Anything else an action reports (a count, a path, a list). With an error: `offer`, the
-    /// models to download so that it works.
+    /// models to download so that it works, or `recovery`, how many edits of a crashed session
+    /// wait to be recovered or discarded first.
     pub data: Value,
 }
 

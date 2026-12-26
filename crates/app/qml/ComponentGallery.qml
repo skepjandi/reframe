@@ -225,7 +225,7 @@ FocusScope {
                 ProgressRing { value: 0.65; cancellable: true }
                 ProgressRing { indeterminate: true; size: 40 }
                 Toast { text: "Project saved"; kind: "success" }
-                Toast { text: "Export failed"; kind: "error"; actionText: "Retry" }
+                Toast { text: "Export failed"; kind: "error"; actions: ["Retry"] }
                 Toast { text: "Proxy ready"; kind: "info" }
                 Btn { text: "Dialog"; onActivated: dialog.open() }
                 Btn { text: "Sheet"; onActivated: sheet.open() }

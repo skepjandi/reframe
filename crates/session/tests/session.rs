@@ -1488,6 +1488,7 @@ fn every_action_errors_typed() {
         ("cancel_transcription", String::new()),
         // inside of a graphic: none is open
         ("open_graphic", String::new()),
+        ("select_under", String::new()),
         ("pick_node", json!({ "x": 1, "y": 1 }).to_string()),
         (
             "pick_nodes",
@@ -3026,6 +3027,14 @@ fn reopened_projects_have_posters_and_each_clip_its_own_waveform() {
     // How far each half can be drawn out again.
     assert_eq!(halves[1].source_offset, Some(TICKS_PER_SECOND));
     assert_eq!(halves[0].source_duration, Some(2 * TICKS_PER_SECOND));
+
+    // The start page tells projects apart by a picture and the time of the last save.
+    state.set_config_dir(Some(tmp.path().to_path_buf()));
+    must(&mut state, "save_project", "{}");
+    let recent: Value = serde_json::from_str(&state.recent_json()).unwrap();
+    assert!(recent[0]["modified"].as_u64().unwrap() > 0);
+    let picture = fs::read(recent[0]["poster"].as_str().unwrap()).unwrap();
+    assert!(picture.starts_with(&[0xFF, 0xD8]), "a JPEG");
 }
 
 /// Clips side by side move together, and clips of the packed main track change places.
@@ -3273,6 +3282,52 @@ fn stage_boxes_match_the_rendered_picture() {
 }
 
 /// Several files picked or dropped together keep their order and are undone together.
+#[test]
+fn assets_added_one_by_one_follow_one_another() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut state = new_state();
+    stored_project(&mut state, "One by one", &tmp.path().join("project"));
+    let add = |state: &mut EditorState, name: &str| {
+        let video = write_test_video(tmp.path(), name, 15);
+        let asset = state.import_media(&[video]).unwrap().imported[0];
+        let args = json!({ "asset": asset.0 }).to_string();
+        Id(must(state, "add_to_timeline", &args).created[0])
+    };
+    let clips = |state: &EditorState| {
+        let main = &state.project().timeline.main.clips;
+        main.iter().map(|clip| clip.id).collect::<Vec<_>>()
+    };
+    let first = add(&mut state, "first.mp4");
+    assert_eq!(state.playhead(), Ticks::ZERO);
+    let second = add(&mut state, "second.mp4");
+    let third = add(&mut state, "third.mp4");
+    assert_eq!(clips(&state), [first, second, third]);
+    let start = |state: &EditorState, id: Id| state.project().clip(id).unwrap().start;
+    assert_eq!(state.playhead(), start(&state, third));
+
+    // Behind the clip that is shown, wherever in it the playhead stands.
+    let inside = start(&state, second).0 + FRAME;
+    must(&mut state, "seek", &json!({ "time": inside }).to_string());
+    let fourth = add(&mut state, "fourth.mp4");
+    assert_eq!(clips(&state), [first, second, fourth, third]);
+
+    // A sound goes to the playhead and leaves it there.
+    let before = state.playhead();
+    let tone = write_test_audio(tmp.path(), "tone.wav", 1.0);
+    let sound = state.import_media(&[tone]).unwrap().imported[0];
+    let made = must(
+        &mut state,
+        "add_to_timeline",
+        &json!({ "asset": sound.0 }).to_string(),
+    );
+    let placed = made
+        .created
+        .iter()
+        .find_map(|id| state.project().clip(Id(*id)));
+    assert_eq!(placed.unwrap().start, before);
+    assert_eq!(state.playhead(), before);
+}
+
 #[test]
 fn assets_added_together_follow_one_another() {
     let tmp = tempfile::tempdir().unwrap();
@@ -3919,6 +3974,11 @@ fn editing_a_cut_caption_keeps_what_the_clip_hides() {
     let stored = &state.project().captions.sets[0].cues[0];
     assert_eq!((stored.start, stored.end), (at(12), at(30)));
     assert_eq!(rows(&state), [(12, "good".into()), (20, "evening".into())]);
+    // The timeline says it in ticks, as text, because a number there may lose the last ones.
+    let edit = json!({ "cue": cue, "clip": left.0, "start_ticks": at(11).0.to_string(), "end_ticks": at(20).0.to_string() });
+    must(&mut state, "update_cue", &edit.to_string());
+    let stored = &state.project().captions.sets[0].cues[0];
+    assert_eq!((stored.start, stored.end), (at(11), at(30)));
 }
 
 /// Every clip of a timeline snapshot.

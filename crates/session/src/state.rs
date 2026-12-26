@@ -859,6 +859,7 @@ impl EditorState {
         match &mut self.doc {
             Doc::Stored(store) => {
                 store.save()?;
+                self.save_poster();
                 self.changed.project = true;
                 self.remember();
                 Ok(())
@@ -891,6 +892,7 @@ impl EditorState {
                     self.set_error(Some(error.to_string()));
                 }
                 self.after_project_replaced();
+                self.save_poster();
                 self.remember();
                 return Ok(());
             }
@@ -902,9 +904,32 @@ impl EditorState {
         store.adopt_history(history);
         self.doc = Doc::Stored(Box::new(store));
         self.sync_context();
+        self.save_poster();
         self.remember();
         self.changed.project = true;
         Ok(())
+    }
+    /// Puts the first picture of the media beside the saved project, for the start page. A project
+    /// without one keeps its icon, so a failure is not worth an error.
+    fn save_poster(&self) {
+        let Some(folder) = self.folder() else { return };
+        let file = folder.join(reframe_core::store::PROJECT_POSTER);
+        let mut visual = self.project().assets.iter();
+        let Some(asset) = visual.find(|a| matches!(a.kind, AssetKind::Video | AssetKind::Image))
+        else {
+            let _ = std::fs::remove_file(file);
+            return;
+        };
+        let poster = self.worker.analysis(asset.id).and_then(|a| a.poster);
+        if let Some(bytes) = poster.and_then(|p| reframe_media::encode_jpeg(&p, 80).ok())
+            && let Some(cache) = file.parent()
+            && std::fs::create_dir_all(cache).is_ok()
+            // nothing is written through a link out of the project
+            && std::fs::symlink_metadata(cache).is_ok_and(|m| m.is_dir())
+        {
+            let _ = std::fs::remove_file(&file);
+            let _ = std::fs::write(file, bytes);
+        }
     }
 
     /// Replays the journal of a crashed session.
@@ -2772,6 +2797,11 @@ mod tests {
             error,
             AppError::Store(StoreError::RecoveryPending)
         ));
+        // the window is told to ask again, not that something failed
+        let refused = state.invoke("rename_project", &serde_json::json!({ "name": "Nope" }));
+        assert!(!refused.ok);
+        assert_eq!(refused.data["recovery"], 1);
+        assert_eq!(state.last_error(), None);
         let report = state.recover_project().unwrap();
         assert_eq!(report.applied, 1);
         assert!(!report.stopped_early);

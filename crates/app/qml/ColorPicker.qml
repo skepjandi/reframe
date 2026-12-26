@@ -38,7 +38,7 @@ Item {
     implicitWidth: 240
     implicitHeight: col.implicitHeight
     Accessible.role: Accessible.Grouping
-    Accessible.name: qsTr("Color picker")
+    Accessible.name: qsTr("Colour picker")
 
     function _emit() {
         _internal = true
@@ -190,12 +190,12 @@ Item {
             width: parent.width
             ColorSwatch {
                 value: root.value
-                name: qsTr("Current color")
+                name: qsTr("Current colour")
                 activeFocusOnTab: false
             }
             Field {
                 id: hexField
-                name: qsTr("Hex color")
+                name: qsTr("Hex colour")
                 width: parent.width - (root.eyedropper ? 2 : 1) * (Theme.controlHeight + Theme.gap)
                 text: Format.hex(root.value)
                 invalid: false

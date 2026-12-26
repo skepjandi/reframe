@@ -10,8 +10,14 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.util.Log;
+import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.webkit.MimeTypeMap;
 
 import org.qtproject.qt.android.bindings.QtActivity;
@@ -21,6 +27,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -38,6 +45,9 @@ public class ReframeActivity extends QtActivity {
     private static final int MAX_SHARED = 100;
     private static final String STAGING_DIRECTORY = "reframe-imports";
     private static final int REQUEST_NOTIFICATIONS = 0x5247;
+    // Qt sets what it wants from the keyboard and shows it 15 ms later.
+    private static final int AFTER_QT_MS = 50;
+    private static final int IN_PLACE = EditorInfo.IME_FLAG_NO_FULLSCREEN | EditorInfo.IME_FLAG_NO_EXTRACT_UI;
 
     // Only touched on the main thread. A static reference would leak without onDestroy.
     private static ReframeActivity open;
@@ -52,6 +62,42 @@ public class ReframeActivity extends QtActivity {
         if (state == null) {
             keepShared(getIntent());
         }
+    }
+
+    /** Back on the first page: the app stays as it is, in the background. */
+    static void leave() {
+        new Handler(Looper.getMainLooper()).post(() -> {
+            if (open != null) {
+                open.moveTaskToBack(true);
+            }
+        });
+    }
+
+    /**
+     * Keeps the keyboard from covering a phone on its side with a typing view of its own, in which Qt's
+     * text does not show. Qt 6.9 cannot say this (Qt.ImhNoFullscreen came later), so it is added to the
+     * options of the view that Qt types in.
+     */
+    static void typeInPlace() {
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            View typing = open == null ? null : open.getCurrentFocus();
+            if (typing == null) {
+                return;
+            }
+            try {
+                Field options = typing.getClass().getDeclaredField("m_imeOptions");
+                options.setAccessible(true);
+                int asked = options.getInt(typing);
+                if ((asked & IN_PLACE) != IN_PLACE) {
+                    options.setInt(typing, asked | IN_PLACE);
+                    open.getSystemService(InputMethodManager.class).restartInput(typing);
+                }
+            } catch (NoSuchFieldException notText) {
+                // The view with the focus is not the one Qt types in.
+            } catch (IllegalAccessException error) {
+                Log.w("reframe", "the keyboard may cover the window", error);
+            }
+        }, AFTER_QT_MS);
     }
 
     @Override

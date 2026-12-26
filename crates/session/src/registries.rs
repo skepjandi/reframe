@@ -51,6 +51,7 @@ pub fn voice_ids() -> Vec<&'static str> {
 /// `dip_to_black` -> `Dip to black`.
 pub fn humanize(id: &str) -> String {
     let mut text = id.replace('_', " ");
+    text = text.replace("color", "colour");
     if let Some(first) = text.get(..1) {
         let upper = first.to_uppercase();
         text.replace_range(..1, &upper);
@@ -426,6 +427,7 @@ mod tests {
     #[test]
     fn small_helpers() {
         assert_eq!(humanize("dip_to_black"), "Dip to black");
+        assert_eq!(humanize("color_dodge"), "Colour dodge");
         assert_eq!(humanize(""), "");
         assert_eq!(blend_name(BlendMode::ColorDodge), "color_dodge");
         assert_eq!(voice_ids().len(), 7);

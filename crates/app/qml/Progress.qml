@@ -2,13 +2,16 @@ import QtQuick
 
 // A linear progress bar with optional label, percent and cancel. Properties: value (0..1),
 // indeterminate, label, cancellable. Signal: canceled(). The indeterminate sweep is off under
-// reduced motion (a static partial bar shows instead).
+// reduced motion (a static partial bar shows instead). `cancelName` says what the cancel button stops.
 Item {
     id: root
     property real value: 0
     property bool indeterminate: false
     property string label: ""
     property bool cancellable: false
+    property string cancelName: qsTr("Cancel")
+    // the width at which the label is shown too
+    readonly property real roomForLabel: Math.ceil(captionMetrics.width + percent.width + cancel.width) + Theme.space6 * 2
     signal canceled
 
     implicitHeight: Theme.controlHeight
@@ -25,7 +28,7 @@ Item {
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
         // the whole label or none (it stays the accessible name): the bar needs the room more
-        readonly property bool fits: captionMetrics.width + percent.width + cancel.width + Theme.space6 * 2 <= root.width
+        readonly property bool fits: root.roomForLabel <= root.width
         width: visible && fits ? Math.ceil(captionMetrics.advanceWidth) + 1 : 0
     }
     Rectangle {
@@ -72,7 +75,7 @@ Item {
         id: cancel
         visible: root.cancellable
         icon: "x"
-        name: qsTr("Cancel")
+        name: root.cancelName
         size: Theme.touch ? Theme.hitMinTouch : Theme.controlHeight - 4
         width: visible ? size : 0
         anchors.right: parent.right

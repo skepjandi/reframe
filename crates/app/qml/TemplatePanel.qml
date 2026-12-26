@@ -102,30 +102,14 @@ ScrollArea {
                             onPicked: (index, value) => root.controlEdited(control.modelData.name, root.pictureChoices[index].value)
                         }
                     }
-                    TextArea {
-                        id: lines
-                        readonly property string shown: !control.tall ? "" : control.kind === "list" ? (control.modelData.value || []).join("\n") : String(control.modelData.value || "")
+                    TextBox {
                         visible: control.tall
                         Layout.fillWidth: true
-                        Layout.preferredHeight: Theme.rowTall * 2
-                        Accessible.name: control.modelData.name
+                        name: control.modelData.name
                         wrapMode: control.kind === "table" ? TextArea.NoWrap : TextArea.Wrap
-                        color: Theme.text
-                        selectionColor: Theme.accent
-                        selectedTextColor: Theme.textOnAccent
                         font.family: control.kind === "table" ? Theme.monoFamily : Theme.fontFamily
-                        font.pixelSize: Theme.fontSize
-                        background: Rectangle {
-                            color: Theme.field
-                            radius: Theme.radiusSmall
-                            border.width: lines.activeFocus ? Theme.focusWidth : Theme.borderWidth
-                            border.color: lines.activeFocus ? Theme.accent : Theme.outline
-                        }
-                        onShownChanged: if (!activeFocus) text = shown
-                        Component.onCompleted: text = shown
-                        onActiveFocusChanged: if (!activeFocus && text !== shown)
-                            root.controlEdited(control.modelData.name, control.kind === "list" ? text.split("\n") : text)
-                        Keys.onEscapePressed: { text = shown; focus = false }
+                        follows: !control.tall ? "" : control.kind === "list" ? (control.modelData.value || []).join("\n") : String(control.modelData.value || "")
+                        onCommitted: text => root.controlEdited(control.modelData.name, control.kind === "list" ? text.split("\n") : text)
                     }
                 }
             }
