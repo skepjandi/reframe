@@ -15,6 +15,15 @@ All notable changes to reframe are documented here.
 - **Six more skills are in the app:** `cinetic-studio` for launch films and moving type, `motion-design`, `animation-principles`, `motion-art-direction`, `shot-composition` and `beat-sync-editing`. Each names its author and licence, and can be read and switched off in *Skills*.
 - **They stay up to date between versions of the app:** *Look for newer versions* in *Skills*, or a switch that does it once a day (off at first). They come from reframe's own repository, after a person has read what changed.
 - For maintainers: `cargo xtask skills` loads the authors' newest texts, and a weekly workflow opens an issue when something changed.
+### feat(app): add, change and import HTML scenes by hand
+
+**Area:** `feat(app)`, `feat(session)`, `feat(html)`
+
+- **HTML scenes** in *Graphics*: a table, a numbered list, two sides, a large quote, lines of code, and an app screen, ready to add (#360).
+- **Change what is in them** without knowing HTML: texts, colours, numbers and pictures by name. Those who know it can change the code; a mistake is told with its line, and the scene stays as it was. A double click on words in the player leads to their field.
+- **Bring in pages from elsewhere:** an `.html` file, or a ZIP file with its pictures, by dialog, by dropping it, or from the clipboard. You are told what was left out. Programs in a page do not run, and nothing is loaded from the internet.
+- **Save as HTML:** one file with the pictures in it that opens in a browser and can be brought in again.
+
 ### fix(assistant): a message on D-Bus could cut the app off from the keyring on Linux
 
 **Area:** `fix(assistant)`

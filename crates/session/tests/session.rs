@@ -1554,7 +1554,18 @@ fn every_action_errors_typed() {
         ("still_to_video", String::new()),
         ("paste_svg", json!({ "text": "" }).to_string()),
         ("add_page", json!({ "html": "<script>" }).to_string()),
+        ("page_words_at", json!({ "x": 1, "y": 1 }).to_string()),
         ("set_page", json!({ "html": "<p>" }).to_string()),
+        ("add_ready_page", json!({ "page": "none" }).to_string()),
+        ("paste_page", json!({ "text": "" }).to_string()),
+        (
+            "save_page",
+            json!({ "clip": 999_999, "path": bogus_out.display().to_string() }).to_string(),
+        ),
+        (
+            "import_page",
+            json!({ "path": missing.display().to_string() }).to_string(),
+        ),
         (
             "set_page_element",
             json!({ "element": "title", "html": "" }).to_string(),
@@ -1680,6 +1691,7 @@ fn every_action_errors_typed() {
         "close_check",
         "close_moments",
         "still_purposes",
+        "pages",
         "versions",
         "drafts",
         "undo",

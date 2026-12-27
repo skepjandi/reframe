@@ -173,9 +173,13 @@ impl EditorState {
         Ok(self.selecting(made))
     }
 
-    /// The controls of a graphic or a page, and why a page is not shown. Nothing for another clip.
+    /// The controls of a graphic or a page, the text of a page, and why a page is not shown. Nothing for another clip.
     pub fn controls(&self, clip: Option<Id>) -> Result<Outcome> {
         let clip = self.clip(self.primary_or(clip)?)?;
+        let html = match &clip.kind {
+            ClipKind::Page(page) => Some(page.html()),
+            _ => None,
+        };
         let problem = match &clip.kind {
             ClipKind::Graphic(_) => None,
             ClipKind::Page(page) => page.problem(),
@@ -185,6 +189,7 @@ impl EditorState {
             "clip": clip.id.0,
             "controls": shown_controls(&clip.kind.controls()),
             "problem": problem,
+            "html": html,
         })))
     }
 

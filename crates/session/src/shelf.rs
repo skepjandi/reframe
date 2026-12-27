@@ -107,13 +107,13 @@ fn length(path: &Path) -> Option<Ticks> {
 }
 
 /// Several operations in one step, each of which may name what an earlier one made.
-struct Plan {
+pub(crate) struct Plan {
     project: Project,
-    ops: Vec<Operation>,
+    pub(crate) ops: Vec<Operation>,
 }
 
 impl Plan {
-    fn new(state: &EditorState) -> Plan {
+    pub(crate) fn new(state: &EditorState) -> Plan {
         Plan {
             project: state.project().clone(),
             ops: Vec::new(),
@@ -150,7 +150,7 @@ impl Plan {
         made.first().copied().ok_or_else(nothing_made)
     }
 
-    fn place(
+    pub(crate) fn place(
         &mut self,
         kind: TrackKind,
         clip: ClipKind,
@@ -352,7 +352,7 @@ impl EditorState {
     }
 
     /// Puts a file into the project as a part of `plan`.
-    fn import_into(
+    pub(crate) fn import_into(
         &mut self,
         plan: &mut Plan,
         path: &Path,
@@ -380,7 +380,7 @@ impl EditorState {
         Ok(asset)
     }
 
-    fn finish_plan(&mut self, plan: Plan, made: &[Id]) -> Result<Outcome> {
+    pub(crate) fn finish_plan(&mut self, plan: Plan, made: &[Id]) -> Result<Outcome> {
         self.apply(Operation::Batch { ops: plan.ops })?;
         self.select(made, crate::selection::SelectMode::Replace);
         Ok(Outcome::created(made))

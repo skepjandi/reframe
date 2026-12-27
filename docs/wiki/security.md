@@ -35,6 +35,7 @@ reframe has no server and no account, so the attack surface is **files the user 
 - **Atomic writes.** `*.part` then rename; a crash leaves the previous file intact.
 - **Never execute.** Nothing from a project, template, pack or media file is run as code, interpreted as a command or fetched as a URL.
 - **HTML pages are data.** A page may contain only what `reframe-html` knows: no scripts, no addresses but the pictures of the project, limits on everything that costs time. It is checked wherever a page comes in ([HTML Pages](./html-pages.md)). The engine that draws them has neither a script engine nor a network crate in its tree (tested), gets only the pictures and fonts it is given, runs in a thread of its own, and is stopped when a frame costs too much. When it runs out of stack or memory the app still ends.
+- **HTML files from elsewhere** are read by `html5ever`, written anew and then checked like every page. Pictures and styles come only from the folder of the file or from the same ZIP file: links that lead out are refused, what is unpacked is counted (200 MB, 2,000 files), and nothing is loaded from an address.
 
 ## Network
 

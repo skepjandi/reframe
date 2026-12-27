@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="size" content="1920x1080">
+<title>Comparison</title>
+<style>
+:root { --background: #fbf7f4; --text: #2b1d2e; --left: #f0e4ea; --right: #6d2e5b; --right-text: #ffffff; }
+* { box-sizing: border-box; margin: 0; }
+html { font-size: calc(0.16vw + 0.72vh); }
+body { width: 100vw; height: 100vh; overflow: hidden; display: flex; flex-direction: column; gap: 4rem; padding: 8rem; background: var(--background); color: var(--text); font-family: Inter, sans-serif; overflow-wrap: anywhere; }
+body > :first-child { margin-top: auto; }
+body > :last-child { margin-bottom: auto; }
+@keyframes rise { from { opacity: 0; transform: translateY(3rem); } to { opacity: 1; transform: none; } }
+h1 { text-align: center; font: 700 7.5rem/1.1 "Space Grotesk", sans-serif; animation: rise 0.6s ease-out both; }
+main { display: flex; flex-wrap: wrap; gap: 3rem; }
+section { flex: 1 1 40rem; min-width: 0; display: flex; flex-direction: column; gap: 2.4rem; padding: 5rem; border-radius: 3rem; background: var(--left); font-size: 3.6rem; line-height: 1.35; animation: rise 0.7s ease-out 0.3s both; }
+section + section { background: var(--right); color: var(--right-text); animation-delay: 0.8s; }
+h2 { font: 600 4.6rem/1.15 "Space Grotesk", sans-serif; }
+strong { font: 700 10.5rem/1 "Space Grotesk", sans-serif; }
+</style>
+</head>
+<body>
+<h1 id="title" data-control="Title">Which one fits?</h1>
+<main>
+<section id="left"><h2 data-control="Left, name">Walking</h2><strong data-control="Left, number">24 min</strong><p data-control="Left, text">Costs nothing, and you see the river.</p></section>
+<section id="right"><h2 data-control="Right, name">Cycling</h2><strong data-control="Right, number">8 min</strong><p data-control="Right, text">Three times as fast. Take a lock with you.</p></section>
+</main>
+</body>
+</html>

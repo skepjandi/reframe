@@ -26,6 +26,7 @@ QtObject {
         'Dropdown { model: ["A", "B", "C"]; current: 1; name: "Pick" }',
         'TabStrip { model: [{ label: "Media" }, { label: "Effects" }]; name: "Tabs" }',
         'ToolRail { model: [{ id: "a", icon: "folder", label: "Media" }, { id: "b", icon: "type", label: "Text" }]; current: "a"; height: 200 }',
+        'PagePanel { width: 320; height: 500; pages: [{ id: "table", name: "Table", description: "Rows" }] }',
         'Segmented { model: [{ value: 1, label: "One" }, { value: 2, label: "Two" }]; name: "Seg" }',
         'Chip { text: "Video"; removable: true }',
         'Badge { text: "New"; tone: "accent" }',
@@ -67,6 +68,54 @@ QtObject {
         transport()
         overlays()
         stores()
+    }
+
+    // ---- the panel for HTML scenes, in all three classes
+    function pages() {
+        var told = { controls: [
+                { name: "Title", kind: "text", value: "Hello", fact: false },
+                { name: "Accent", kind: "color", value: "#FF0000FF", fact: false },
+                { name: "Turns", kind: "number", value: 3, min: -20, max: 20, fact: false },
+                { name: "Photo", kind: "image", value: 7, fact: false }], html: "<h1>Hello</h1>", problem: null }
+        ;["desktop", "tablet", "phone"].forEach(function (size) {
+            t.setClass(size)
+            var panel = t.make('PagePanel { width: 340; height: 900; property var log: []; pictures: [{ id: 7, name: "a.png" }, { id: 8, name: "b.png" }];'
+                               + ' pages: [{ id: "table", name: "Table", description: "Rows" }];'
+                               + ' onAddRequested: id => log.push(id); onControlEdited: (name, value) => log.push([name, value]); onCodeEdited: text => log.push(text) }')
+            panel.show("1", told)
+            t.settle()
+            var field = findByName(panel, "Title")
+            field.committed("Good morning")
+            findWhere(panel, function (it) { return it.name === "Accent" && it.picked !== undefined }).picked("#00FF00FF")
+            panel.wanted = "Title"
+            t.pause(50)
+            t.check(field.activeFocus && panel.wanted === "", size + ": a double click on words leads into their field")
+            var photo = findWhere(panel, function (it) { return it.name === "Photo" && it.picked !== undefined })
+            t.same(photo.model.map(function (one) { return one.value }), [7, 8], size + ": a scene always shows one of the pictures")
+            photo.picked(1, 8)
+            t.same(panel.log, [["Title", "Good morning"], ["Accent", "#00FF00FF"], ["Photo", 8]], size + ": words, colour and picture are changed by name")
+            panel.log = []
+            findByName(panel, "Add Table").activated()
+            findByName(panel, "Code").activated()
+            t.pause(400)
+            var code = findWhere(panel, function (it) { return it.readOnly !== undefined && it.text === told.html })
+            t.eq(code.readOnly, size === "phone", size + ": the code can be changed where there is room")
+            if (size !== "phone") {
+                code.forceActiveFocus()
+                code.text = "<h1>Bye</h1>"
+                findByName(panel, "Use this code").activated()
+                t.same(panel.log, ["table", "<h1>Bye</h1>"], size + ": a scene is added, and the code goes out")
+                panel.show("1", told)
+                t.eq(code.text, "<h1>Bye</h1>", size + ": what was typed stays while it is refused")
+                panel.show("2", told)
+                t.eq(code.text, told.html, size + ": and goes with the scene")
+            }
+            panel.show("2", { controls: [], html: "x", problem: "line 3: no" })
+            t.settle()
+            t.check(findWhere(panel, function (it) { return String(it.text).indexOf("line 3: no") >= 0 }) !== null, size + ": a scene that is not shown says why")
+            t.clear()
+        })
+        t.setClass("desktop")
     }
 
     // ---- build everything in all three classes ------------------------------------------------------
@@ -1261,6 +1310,8 @@ QtObject {
         t.check(findWhere(draw, function (it) { return String(it.name).indexOf("Photo, image") === 0 && it.name.indexOf("cut by Star") > 0 }) !== null, "a layer says what cuts it")
         t.check(draw.cut && findByName(draw, "Release the mask").enabled, "and can be released")
         t.clear()
+
+        pages()
 
         var asked = t.make('PictureExportDialog { property var log: []; stills: [{ id: 3, name: "Card", width: 400, height: 200, purpose: "", about: "400 × 200" }, { id: 4, name: "Back", width: 400, height: 200, purpose: "", about: "" }]; layers: [7]; onWanted: args => log.push(args); onCopyRequested: (format, scale) => log.push([format, scale]) }')
         asked.start(3, false)

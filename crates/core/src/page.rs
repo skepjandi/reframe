@@ -158,8 +158,12 @@ impl Page {
         })
     }
 
-    /// The places of the text with what comes there. They do not overlap.
-    fn replaced(&self, mut places: Vec<(Range<usize>, String)>) -> Result<Page, OpError> {
+    fn replaced(&self, places: Vec<(Range<usize>, String)>) -> Result<Page, OpError> {
+        self.rewritten(self.edited(places)?)
+    }
+
+    /// The text with something else in some places, which do not overlap.
+    fn edited(&self, mut places: Vec<(Range<usize>, String)>) -> Result<String, OpError> {
         places.sort_by_key(|(at, _)| at.start);
         let mut html = String::with_capacity(self.html.len());
         let mut done = 0;
@@ -170,7 +174,7 @@ impl Page {
             done = at.end;
         }
         html.push_str(self.html.get(done..).ok_or(OpError::Invalid("page"))?);
-        self.rewritten(html)
+        Ok(html)
     }
 
     fn rewritten(&self, html: String) -> Result<Page, OpError> {
@@ -200,15 +204,20 @@ impl Page {
 
     /// The page with another picture wherever it shows `old`.
     pub fn with_picture(&self, old: Id, new: Id) -> Result<Page, OpError> {
-        let pictures = self.found()?.pictures.iter();
-        let same = pictures.filter(|picture| picture.media == old.0);
-        let places: Vec<_> = same
-            .map(|picture| (picture.at.clone(), format!("media:{new}")))
-            .collect();
-        if places.is_empty() {
+        if !self.found()?.pictures.iter().any(|one| one.media == old.0) {
             return Err(OpError::MissingAsset(old));
         }
-        self.replaced(places)
+        self.rewritten(self.with_addresses(&mut |media| {
+            let media = if media == old { new } else { media };
+            format!("media:{media}")
+        })?)
+    }
+
+    /// The text with other addresses for its pictures, for example to go on elsewhere.
+    pub fn with_addresses(&self, address: &mut dyn FnMut(Id) -> String) -> Result<String, OpError> {
+        let pictures = self.found()?.pictures.iter();
+        let places = pictures.map(|picture| (picture.at.clone(), address(Id(picture.media))));
+        self.edited(places.collect())
     }
 
     /// What can be changed by name, with what it stands at: the texts with `data-control`, the CSS
@@ -230,7 +239,9 @@ impl Page {
                 Place::Variable(variable) => {
                     let now = variable.value.trim();
                     match (variable.kind, now.parse::<f64>()) {
-                        (ValueKind::Color, _) => (ControlKind::Color {}, now.into()),
+                        (ValueKind::Color, _) if now.parse::<Rgba>().is_ok() => {
+                            (ControlKind::Color {}, now.into())
+                        }
                         (ValueKind::Number, Ok(number)) => (ANY_NUMBER, number.into()),
                         _ => (text, now.into()),
                     }

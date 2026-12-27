@@ -130,7 +130,13 @@ pub const ACTIONS: &[&str] = &[
     "import_vector",
     "save_vector",
     "paste_svg",
+    "pages",
     "add_page",
+    "add_ready_page",
+    "import_page",
+    "paste_page",
+    "page_words_at",
+    "save_page",
     "set_page",
     "set_page_element",
     "cancel_import",
@@ -1134,6 +1140,19 @@ impl EditorState {
             ),
             "paste_svg" => self.paste_svg(a.str("text")?),
             "add_page" => self.add_page(a.str("html")?, None, false, a.opt_ticks("start")?),
+            "pages" => Ok(self.pages()),
+            "add_ready_page" => self.add_ready_page(a.str("page")?, a.opt_ticks("start")?),
+            "import_page" => self.import_page(
+                &a.path("path")?,
+                a.opt_str("credit")?.unwrap_or_default(),
+                a.opt_ticks("start")?,
+            ),
+            "paste_page" => self.paste_page(a.str("text")?),
+            "page_words_at" => {
+                let name = self.page_words_at(a.opt_id("clip")?, a.point("x", "y")?)?;
+                Ok(Outcome::data(json!({ "name": name })))
+            }
+            "save_page" => self.save_page(a.opt_id("clip")?, &a.path("path")?),
             "set_page" => self.set_page(a.opt_id("clip")?, a.str("html")?),
             "set_page_element" => {
                 self.set_page_element(a.opt_id("clip")?, a.str("element")?, a.str("html")?)

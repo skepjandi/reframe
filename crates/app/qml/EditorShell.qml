@@ -75,6 +75,7 @@ FocusScope {
         { id: "draw", icon: "square-pen", label: qsTr("Draw") },
         { id: "templates", icon: "layout-list", label: qsTr("Templates") },
         { id: "charts", icon: "chart-spline", label: qsTr("Charts") },
+        { id: "pages", icon: "panel-top", label: qsTr("HTML scenes") },
         { id: "effects", icon: "sparkles", label: qsTr("Effects") },
         { id: "transitions", icon: "split", label: qsTr("Transitions") },
         { id: "animations", icon: "wand-sparkles", label: qsTr("Animations") },
@@ -94,7 +95,7 @@ FocusScope {
         { id: "media", icon: "folder", label: qsTr("Media"), tools: ["media", "generate"] },
         { id: "audio", icon: "audio-lines", label: qsTr("Audio"), tools: ["audio"] },
         { id: "text", icon: "type", label: qsTr("Text"), tools: ["text"] },
-        { id: "graphics", icon: "package", label: qsTr("Graphics"), tools: ["library", "stickers", "draw", "templates", "charts"] },
+        { id: "graphics", icon: "package", label: qsTr("Graphics"), tools: ["library", "stickers", "draw", "templates", "charts", "pages"] },
         { id: "effects-group", icon: "sparkles", label: qsTr("Effects"), tools: ["effects", "transitions", "animations", "filters", "mask", "chroma"] },
         { id: "colour-group", icon: "palette", label: qsTr("Colour"), tools: ["color", "adjust"] },
         { id: "captions", icon: "captions", label: qsTr("Captions"), tools: ["captions"] },
@@ -260,6 +261,8 @@ FocusScope {
             list.push({ action: "reverse", label: qsTr("Play backwards"), icon: "rewind", checked: selectedClip.reversed === true })
         if (kind === "graphic" && !many)
             list.push({ action: "save_vector", label: qsTr("Save as SVG"), icon: "download" })
+        if (kind === "page" && !many)
+            list.push({ action: "save_page", label: qsTr("Save as HTML"), icon: "download" })
         if ((kind === "text" || kind === "sticker") && !many)
             list.push({ action: "follow_motion", label: qsTr("Track the motion under it"), icon: "crosshair" })
         if (kind === "compound" && !many)

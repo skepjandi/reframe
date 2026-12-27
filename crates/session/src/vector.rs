@@ -232,9 +232,10 @@ impl EditorState {
 }
 
 pub(crate) fn keep(picture: &[u8]) -> std::io::Result<tempfile::TempPath> {
-    let ending = match picture.starts_with(&[0xff, 0xd8]) {
-        true => ".jpg",
-        false => ".png",
+    let ending = match picture {
+        _ if picture.starts_with(&[0xff, 0xd8]) => ".jpg",
+        _ if picture.starts_with(b"RIFF") => ".webp",
+        _ => ".png",
     };
     let mut file = tempfile::Builder::new()
         .prefix("graphic-")

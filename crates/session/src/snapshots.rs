@@ -62,7 +62,11 @@ pub(crate) fn graphic_on_canvas(
     frame: [f64; 2],
 ) -> Affine {
     let canvas = (canvas[0], canvas[1]);
-    let own = matches!(&clip.kind, ClipKind::Graphic(graphic) if graphic.fit == Fit::Own);
+    let own = match &clip.kind {
+        ClipKind::Graphic(graphic) => graphic.fit == Fit::Own,
+        ClipKind::Page(page) => page.fit == Fit::Own,
+        _ => false,
+    };
     let shown = reframe_render::convert::resolve(clip, at);
     let stage = Stage {
         canvas,

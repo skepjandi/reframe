@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="size" content="1920x1080">
+<title>Table</title>
+<style>
+:root { --background: #f4f1ea; --text: #1d2a26; --accent: #1f7a5c; --line: #cfcabd; }
+* { box-sizing: border-box; margin: 0; }
+html { font-size: calc(0.16vw + 0.72vh); }
+body { width: 100vw; height: 100vh; overflow: hidden; display: flex; flex-direction: column; gap: 4rem; padding: 8rem; background: var(--background); color: var(--text); font-family: Inter, sans-serif; overflow-wrap: anywhere; }
+body > :first-child { margin-top: auto; }
+body > :last-child { margin-bottom: auto; }
+@keyframes rise { from { opacity: 0; transform: translateY(3rem); } to { opacity: 1; transform: none; } }
+h1 { font: 600 7.5rem/1.1 "Space Grotesk", sans-serif; animation: rise 0.6s ease-out both; }
+table { width: 100%; border-spacing: 0; font-size: 4.2rem; line-height: 1.25; animation: rise 0.6s ease-out 0.15s both; }
+th { padding: 1.6rem 0; text-align: left; font-size: 3rem; font-weight: 600; color: var(--accent); border-bottom: 0.4rem solid var(--accent); }
+td { padding: 2.4rem 0; border-bottom: 0.15rem solid var(--line); }
+th + th, td + td { padding-left: 3rem; text-align: right; font-variant-numeric: tabular-nums; }
+tbody tr { animation: rise 0.5s ease-out both; }
+tbody tr:nth-child(1) { animation-delay: 0.3s; }
+tbody tr:nth-child(2) { animation-delay: 0.45s; }
+tbody tr:nth-child(3) { animation-delay: 0.6s; }
+tbody tr:nth-child(4) { animation-delay: 0.75s; }
+</style>
+</head>
+<body>
+<h1 id="title" data-control="Title">Visitors this year</h1>
+<table>
+<thead><tr><th data-control="Column 1">Quarter</th><th data-control="Column 2">Visitors</th><th data-control="Column 3">Change</th></tr></thead>
+<tbody>
+<tr><td data-control="Row 1">Spring</td><td data-control="Row 1, value">12,400</td><td data-control="Row 1, change">+4%</td></tr>
+<tr><td data-control="Row 2">Summer</td><td data-control="Row 2, value">18,900</td><td data-control="Row 2, change">+52%</td></tr>
+<tr><td data-control="Row 3">Autumn</td><td data-control="Row 3, value">15,100</td><td data-control="Row 3, change">-20%</td></tr>
+<tr><td data-control="Row 4">Winter</td><td data-control="Row 4, value">16,700</td><td data-control="Row 4, change">+11%</td></tr>
+</tbody>
+</table>
+</body>
+</html>

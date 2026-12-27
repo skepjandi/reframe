@@ -35,6 +35,8 @@ FocusScope {
             input.text = String(follows)
     }
 
+    function selectAll() { input.selectAll() }
+
     activeFocusOnTab: true
     onActiveFocusChanged: if (activeFocus) input.forceActiveFocus()
     implicitHeight: Theme.controlHeight

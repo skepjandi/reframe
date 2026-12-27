@@ -52,6 +52,18 @@ const ENTITIES: &[(&str, char)] = &[
     ("darr", '↓'),
 ];
 
+/// Whether an attribute is allowed on an element. `is_drawing` is for `<svg>` and what is in it.
+pub fn is_attribute(written: &str, element: &str, is_drawing: bool) -> bool {
+    let small = written.to_ascii_lowercase();
+    let mut own = lists::OWN_ATTRIBUTES.iter();
+    let own = own.find(|(name, _)| *name == element);
+    lists::ATTRIBUTES.contains(&small.as_str())
+        || own.is_some_and(|(_, names)| names.contains(&small.as_str()))
+        || small.starts_with("data-")
+        || small.starts_with("aria-")
+        || (is_drawing && lists::SVG_ATTRIBUTES.contains(&written))
+}
+
 pub fn is_control(sign: char) -> bool {
     sign.is_control() && !matches!(sign, '\n' | '\r' | '\t')
 }
@@ -514,15 +526,7 @@ impl<'a> Reader<'a, '_> {
         for one in attributes {
             let written = one.name;
             let small = written.to_ascii_lowercase();
-            let own = lists::OWN_ATTRIBUTES
-                .iter()
-                .find(|(element, _)| *element == name);
-            let is_known = lists::ATTRIBUTES.contains(&small.as_str())
-                || own.is_some_and(|(_, names)| names.contains(&small.as_str()))
-                || small.starts_with("data-")
-                || small.starts_with("aria-")
-                || (is_drawing && lists::SVG_ATTRIBUTES.contains(&written));
-            if !is_known {
+            if !is_attribute(written, name, is_drawing) {
                 let reason = match small.starts_with("on") {
                     true => ": nothing in a page can run".to_owned(),
                     false => why(&small),

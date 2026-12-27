@@ -79,7 +79,7 @@ enum Block {
     Step,
 }
 
-fn read(css: &str, offset: usize) -> Vec<Part> {
+pub fn read(css: &str, offset: usize) -> Vec<Part> {
     parts(&mut Parser::new(css), offset, 0)
 }
 

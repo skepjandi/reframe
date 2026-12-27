@@ -4,10 +4,12 @@
 //! refuses everything else, with the line. It is stricter than a browser, so that whoever draws the
 //! page cannot read it differently.
 
+pub mod clean;
 mod lists;
 mod style;
 mod tags;
 mod time;
+mod tree;
 
 use std::collections::BTreeSet;
 use std::fmt;
