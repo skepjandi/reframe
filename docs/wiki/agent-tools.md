@@ -265,6 +265,7 @@ Effect: edit.
 | `edits` | list of object, optional |  |
 | `html` | string, optional | The whole page, with `<meta name="size" content="1920x1080">` |
 | `label` | string | A few words for the user |
+| `to_graphic` | boolean, optional | Makes layers of it, for `edit_graphic` |
 
 ## `smart_edit`
 

@@ -2,7 +2,7 @@
 //! file and out to one.
 
 mod foreign;
-mod layers;
+pub(crate) mod layers;
 mod motion;
 pub mod ready;
 
@@ -14,7 +14,7 @@ use base64::engine::general_purpose::STANDARD;
 use reframe_core::graphic::affine::Affine;
 use reframe_core::graphic::{Fit, Source};
 use reframe_core::page::Page;
-use reframe_core::{AssetKind, ClipKind, Id, Operation, Ticks, TrackKind};
+use reframe_core::{AssetKind, ClipKind, Id, Operation, TICKS_PER_SECOND, Ticks, TrackKind};
 use reframe_html::clean::{Unclean, clean};
 use reframe_render::{Placed, RenderOptions, Renderer};
 use serde_json::json;
@@ -29,6 +29,15 @@ use crate::vector::keep;
 
 pub(crate) use foreign::ENDINGS;
 use foreign::{Beside, MAX_PICTURE_BYTES};
+
+/// Time to read what has arrived, after which a page stands still.
+const READING: Ticks = Ticks(3 * TICKS_PER_SECOND);
+
+/// How long a scene shows that a person adds.
+fn long_enough(page: &Page) -> Ticks {
+    let moves = page.length().unwrap_or_default();
+    Ticks(moves.0 + READING.0).max(STILL_DURATION)
+}
 
 fn holds(element: &Placed, at: [f64; 2]) -> bool {
     let [a, b, c, d, e, f] = element.transform;
@@ -114,7 +123,8 @@ impl EditorState {
         });
         let mut page = Page::new(html.map_err(|error| AppError::invalid(error.to_string()))?);
         page.source = Some(source);
-        let mut made = self.place_page(plan, page, start, None)?;
+        let duration = long_enough(&page);
+        let mut made = self.place_page(plan, page, start, Some(duration))?;
         made.data = json!({ "notes": notes });
         Ok(made)
     }
@@ -132,7 +142,9 @@ impl EditorState {
     pub fn add_ready_page(&mut self, id: &str, start: Option<Ticks>) -> Result<Outcome> {
         let page = ready::ready(id);
         let page = page.ok_or_else(|| AppError::missing("there is no such page"))?;
-        self.add_page(page.html, None, false, start, None)
+        let page = Page::new(page.html);
+        let duration = long_enough(&page);
+        self.place_page(Plan::new(self), page, start, Some(duration))
     }
 
     /// Writes a page as a file that opens in a browser, with its pictures in it. `data.notes` says

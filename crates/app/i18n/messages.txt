@@ -72,14 +72,20 @@ SKILL.md is not text
 a %1 chart shows parts of a whole, so %2 cannot be in it; a bar chart takes numbers below zero
 a LUT is applied to a clip's color settings, it is not placed on the timeline
 a batch has at most %1 rows and %2 columns
+a box is no longer cut to its shape
 a brand kit has at most %1 bytes
 a chart has at most %1 rows and %2 columns of numbers
 a chart has no setting %1; it has %2
 a clip cannot start before 0
 a clip could not be %1; switch that off or run it again, then export
 a clip is still being %1; export again when that is done
+a dashed line on one side is now a plain one
+a drawing in the page may look different
+a filter on a box is missing
 a font is chosen in the settings of a text, it is not placed on the timeline
 a gradient needs two colours
+a gradient that repeats is missing
+a gradient, shadow or corner no longer changes
 a layer has no %1
 a look has no place of its own
 a mark cannot be hidden in part
@@ -87,12 +93,15 @@ a note has 1 to %1 letters on one line
 a path cannot have more points than this
 a path goes on from one of its ends
 a path has 2 to %1 points
+a pattern made of gradients looks different
+a picture behind a box is missing
 a picture in it is damaged
 a place is not in the picture
 a project already exists in %1
 a project in no folder has no versions
 a quote is not closed
 a reversed or speed-ramped clip cannot be listened to
+a shadow inside a box is missing
 a smart tool is already running
 a speed curve replaces the constant rate; the rate must be 1
 a sticker is an image or a video
@@ -101,6 +110,7 @@ a stroke needs points
 a table for a chart has at most %1 bytes
 a template has at most %1 bytes
 a template needs a name
+a text has only one of its shadows
 a time is in ticks
 a transcription is already running
 a voice-over is already recording
@@ -108,6 +118,7 @@ add this file to hear it
 an asset with path %1 already exists
 an export is already running
 an operation batch holds at most %1 operations and nests %2 deep
+an outline around a box is missing
 argument %1 must be %2
 asset %1 does not exist
 asset %1 has no poster
@@ -235,6 +246,7 @@ line %1: a data row needs exactly three numbers
 line %1: size %2 outside %3..=%4
 line %1: table size declared twice
 line %1: unknown or malformed keyword `%2`
+lines of a text no longer all have the same length
 looking for moments
 malformed peak data: %1
 mark what is to be filled first
@@ -381,6 +393,7 @@ sign-in failed: %1
 size mismatch: expected %1 bytes, found %2
 size mismatch: expected %1x%2, got %3x%4
 slow motion applies to a clip at its recorded speed
+something slanted now stands straight
 sound longer than two hours cannot be analysed
 speech recognition needs a processor with AVX2 (Intel since 2013, AMD since 2015)
 speed %1 is outside 1/100 to 100 or too precise
@@ -631,6 +644,7 @@ there is nothing to recover
 there is nothing to see in what is selected
 there is nothing to show in this page
 there is too much in this page
+there is too much in this page to make layers of it
 these clips are not linked
 these files are there already: %1
 these models are installed already

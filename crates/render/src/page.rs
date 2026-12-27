@@ -71,6 +71,22 @@ pub struct Boxes {
     pub elements: Vec<Placed>,
 }
 
+/// A box with these styles and nothing in it, for looks that a graphic cannot have: its picture, and the
+/// size of that in pixels of the page. `None` when it cannot be drawn.
+pub fn page_box(styles: &str, size: [f64; 2]) -> Option<(Frame, [f64; 2])> {
+    let sides = size.map(|side| side.ceil().clamp(16.0, 4096.0));
+    let [w, h] = sides;
+    let html = format!(
+        "<meta name=\"size\" content=\"{w}x{h}\"><style>body {{ margin: 0 }} div {{ box-sizing: border-box; \
+         width: {}px; height: {}px; {styles} }}</style><div></div>",
+        size[0], size[1]
+    );
+    // Twice as large, for when it is enlarged.
+    let mut stage = Stage::new(&html, None, 2.0, Props::default()).ok()?;
+    let frame = stage.frame(0.0).ok()?;
+    Some((Frame::clone(&frame), sides))
+}
+
 /// What a page is made of.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Layers {

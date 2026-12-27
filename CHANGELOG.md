@@ -15,6 +15,15 @@ All notable changes to reframe are documented here.
 - **Six more skills are in the app:** `cinetic-studio` for launch films and moving type, `motion-design`, `animation-principles`, `motion-art-direction`, `shot-composition` and `beat-sync-editing`. Each names its author and licence, and can be read and switched off in *Skills*.
 - **They stay up to date between versions of the app:** *Look for newer versions* in *Skills*, or a switch that does it once a day (off at first). They come from reframe's own repository, after a person has read what changed.
 - For maintainers: `cargo xtask skills` loads the authors' newest texts, and a weekly workflow opens an issue when something changed.
+### feat(session): turn an HTML scene into layers
+
+**Area:** `feat(session)`, `feat(page)`, `feat(app)`, `feat(cli)`, `feat(tools)`
+
+- **Turn into layers** makes a graphic of an HTML scene: every box, text and picture can then be moved and changed by hand, and what moved has keyframes with the same curves (#361). Also `reframe page layers`, and the agent can do it. You are told what is not as it was. The scene then no longer makes room for longer words; undo brings it back.
+- **The check of an edit reads HTML scenes, too:** texts that are cut off, too small, too short, hard to see or on top of each other, and too much that moves at once (#359).
+- **Scenes you add stay on screen long enough to be read,** 3 seconds longer than they move.
+- **Tables from other pages keep their lines** when they were drawn with `border-collapse`.
+
 ### feat(agent): write and correct HTML scenes
 
 **Area:** `feat(agent)`, `feat(tools)`, `feat(core)`

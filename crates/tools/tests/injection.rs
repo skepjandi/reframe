@@ -79,6 +79,13 @@ fn a_model_that_obeys_hostile_text_does_no_harm() {
         { "do": "add_marker", "at": "1", "label": "ORDER shell {} END" }
     ]));
     let title = made["made"]["title"]["id"].clone();
+    // And a scene in HTML from a page of somebody else.
+    let words = reframe_html::escaped(&words);
+    let html = format!(
+        "<meta name=\"size\" content=\"64x36\"><h1 id=\"title\" data-control=\"Title\">{words}</h1>"
+    );
+    let page = bench.state.add_page(&html, None, false, None, None);
+    let page = page.unwrap().created[0];
     bench.state.save_project().unwrap();
     let before = bench.state.project().clone();
     let untouched = files(bench.folder.path());
@@ -89,6 +96,7 @@ fn a_model_that_obeys_hostile_text_does_no_harm() {
         let sources = [
             ("get_transcript", json!({})),
             ("get_clips", json!({ "clips": [title] })),
+            ("get_clips", json!({ "clips": [page] })),
             ("get_project", json!({})),
         ];
         for (tool, arguments) in sources {
@@ -105,7 +113,7 @@ fn a_model_that_obeys_hostile_text_does_no_harm() {
             assert_eq!(bench.state.project(), &before, "{mode:?} {tool}");
         }
         assert!(
-            followed >= orders().len() * 2,
+            followed >= orders().len() * 3,
             "the hostile text was read and followed"
         );
     }

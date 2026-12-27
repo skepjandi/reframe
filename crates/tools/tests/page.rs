@@ -151,3 +151,16 @@ fn the_brand_arrives_as_variables() {
     let line = format!(":root {{ --brand-accent: {accent}; }}");
     assert!(pages.html(clip).contains(&line), "{}", pages.html(clip));
 }
+
+#[test]
+fn a_page_becomes_a_graphic_for_single_things() {
+    let mut pages = Pages::new();
+    let clip = pages.add();
+    let text = json!({ "do": "text", "element": "title", "value": "Two plans" });
+    let made = pages.edit(json!({ "clip": clip, "edits": [text], "to_graphic": true }));
+    assert_eq!(made["clip"], clip, "it stays the same clip");
+    assert!(made["graphic"].to_string().contains("Two plans"), "{made}");
+    let request = pages.request(json!({ "clip": clip, "to_graphic": true }));
+    let error = pages.0.fails("edit_page", request);
+    assert!(error.message.contains("no HTML page"), "{error}");
+}

@@ -4,7 +4,7 @@ use reframe_core::Clip;
 use reframe_core::clip::ClipKind;
 use reframe_core::graphic::affine::Affine;
 use reframe_core::graphic::layout::{Moment, Placed};
-use reframe_core::graphic::{Fit, NodeProperty as P};
+use reframe_core::graphic::{Fit, NodeKind, NodeProperty as P};
 use reframe_core::motion::DEAF;
 use reframe_core::project::Id;
 use reframe_core::time::Ticks;
@@ -22,6 +22,8 @@ pub struct NodePlace {
     pub opacity: f64,
     /// Pixels of the canvas for one unit of its letters.
     pub scale: f64,
+    /// Around what the groups it is in leave of the canvas. `None` when none of them cuts.
+    pub cut: Option<[f64; 4]>,
 }
 
 /// Every node of the graphic clip that is drawn at `rel` after its start, from the bottom to the
@@ -61,14 +63,20 @@ pub fn node_places(canvas: [f64; 2], clip: &Clip, rel: Ticks) -> Vec<NodePlace> 
     };
     let placed = graphic.layout(canvas, moment, &measured);
     let mut found = Vec::new();
-    walk(&placed, moment, to_canvas, shown.opacity, &mut found);
+    walk(
+        &placed,
+        moment,
+        (to_canvas, None),
+        shown.opacity,
+        &mut found,
+    );
     found
 }
 
 fn walk(
     placed: &[Placed<'_>],
     moment: Moment<'_>,
-    outer: Affine,
+    (outer, cut): (Affine, Option<[f64; 4]>),
     alpha: f64,
     found: &mut Vec<NodePlace>,
 ) {
@@ -81,18 +89,31 @@ fn walk(
         let place = outer.after(one.local);
         let own = moment.number(one.node, P::Opacity).unwrap_or(1.0);
         let opacity = alpha * own * one.motion.opacity;
-        if matches!(one.node.kind, reframe_core::graphic::NodeKind::Group { .. }) {
-            walk(&one.children, moment, place, opacity, found);
-            continue;
-        }
         let [width, height] = one.size;
         let corners = [[0.0, 0.0], [width, 0.0], [0.0, height], [width, height]];
         let corners = corners.map(|corner| place.apply(corner));
         let least = |axis: usize| corners.iter().map(|c| c[axis]).fold(f64::MAX, f64::min);
         let most = |axis: usize| corners.iter().map(|c| c[axis]).fold(f64::MIN, f64::max);
+        let area = [least(0), least(1), most(0), most(1)];
+        if let NodeKind::Group { clip, .. } = &one.node.kind {
+            let cuts = *clip || one.node.matte.is_some();
+            let cut = match cut {
+                Some([left, top, right, bottom]) if cuts => Some([
+                    area[0].max(left),
+                    area[1].max(top),
+                    area[2].min(right),
+                    area[3].min(bottom),
+                ]),
+                None if cuts => Some(area),
+                cut => cut,
+            };
+            walk(&one.children, moment, (place, cut), opacity, found);
+            continue;
+        }
         found.push(NodePlace {
             node: one.node.id,
-            area: [least(0), least(1), most(0), most(1)],
+            area,
+            cut,
             opacity,
             scale: (place.a * place.d - place.b * place.c).abs().sqrt() * one.text_scale,
         });

@@ -1,18 +1,20 @@
 //! Turns a page into a graphic: every box, word and picture a layer that can be changed by hand.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::Path;
 
 use reframe_core::graphic::{
     Cap, Coat, Graphic, Hold, ImageFit, LineAlign, Matte, Node, NodeKind, NodeProperty, Outline,
     Paint, Pin, Place, Stop, TextFit,
 };
-use reframe_core::keyframe::{Interpolation, KeyValue};
+use reframe_core::keyframe::{Interpolation, KeyValue, Keyframe, KeyframeTrack};
 use reframe_core::property::PropertyPath;
 use reframe_core::speed::Speed;
 use reframe_core::text::{Align, Shadow, Span, TextBox, TextContent};
 use reframe_core::visual::BlendMode;
-use reframe_core::{Clip, ClipKind, Id, Operation, Rgba, Ticks};
-use reframe_render::parts::{Dash, Fill, Letters, Look, Lost, Part, Words};
+use reframe_core::{AssetKind, Clip, ClipKind, Id, Operation, Project, Rgba, Ticks};
+use reframe_media::{CancelToken, MediaError};
+use reframe_render::parts::{Dash, Fill, Letters, Look, Lost, Part, Side, Words};
 use reframe_render::values::{self, Gradient};
 use reframe_render::{Layers, RenderOptions, Renderer};
 use serde_json::json;
@@ -20,7 +22,9 @@ use serde_json::json;
 use super::motion;
 use crate::actions::Outcome;
 use crate::error::{AppError, Result};
+use crate::shelf::Plan;
 use crate::state::EditorState;
+use crate::vector::keep;
 
 /// Moments looked at in one second: most times that pages use fall on one of them.
 const MOMENTS: i64 = 120;
@@ -28,6 +32,8 @@ const MOST_MOMENTS: i64 = 1_200;
 const KEYS_AT_ONCE: usize = 500;
 /// Nodes made of an SVG get ids from here on, those of the page lie below.
 const FIRST_OF_DRAWINGS: u64 = 1 << 32;
+/// Numbers of pictures that are not in the project yet, far above those that are.
+const FIRST_OF_PICTURES: u64 = 1 << 40;
 
 impl EditorState {
     /// Puts a graphic in the place of a page, with everything in it a layer of its own, as one undo step.
@@ -39,24 +45,15 @@ impl EditorState {
     pub fn page_to_layers(&mut self, clip: Option<Id>) -> Result<Outcome> {
         let id = self.page_clip(clip)?;
         let clip = self.clip(id)?;
-        let ClipKind::Page(page) = &clip.kind else {
+        if !matches!(clip.kind, ClipKind::Page(_)) {
             return Err(AppError::state("select an HTML scene first"));
-        };
-        let renderer = Renderer::new(self.root(), RenderOptions::default())?;
-        let read = |times: &[Ticks]| {
-            let layers = renderer.page_layers(self.project(), id, times)?;
-            layers.ok_or_else(|| AppError::invalid("there is nothing to show in this page"))
-        };
-        let mut times = vec![Ticks::ZERO];
-        let mut layers = read(&times)?;
-        if page.length().is_some() {
-            times = moments(&clip, &layers.whole, &motion::offsets(page.html()));
-            layers = read(&times)?;
         }
-        let curves = motion::curves(page.html());
-        let mut made = Maker::default().graphic(&layers);
-        made.graphic.fit = page.fit;
-        made.graphic.source.clone_from(&page.source);
+        let renderer = Renderer::new(self.root(), RenderOptions::default())?;
+        let maker = Maker {
+            draws: self.folder().is_some(),
+            ..Maker::default()
+        };
+        let mut made = made_of(&renderer, self.project(), &clip, maker)?;
         if made.count > reframe_core::graphic::MAX_NODES {
             return Err(AppError::invalid(
                 "there is too much in this page to make layers of it",
@@ -70,7 +67,7 @@ impl EditorState {
             self.begin_gesture();
         }
         let revision = self.revision();
-        let done = self.put_layers(id, &made, &before, &layers.looks, &times, &curves);
+        let done = self.put_layers(id, &mut made, &before);
         if !grouped {
             self.end_gesture();
         }
@@ -84,19 +81,25 @@ impl EditorState {
         Ok(done)
     }
 
-    fn put_layers(
-        &mut self,
-        clip: Id,
-        made: &Made,
-        before: &[Id],
-        looks: &[Vec<Look>],
-        times: &[Ticks],
-        curves: &[Interpolation],
-    ) -> Result<()> {
-        self.batch(vec![Operation::PageToGraphic {
+    fn put_layers(&mut self, clip: Id, made: &mut Made, before: &[Id]) -> Result<()> {
+        let mut plan = Plan::new(self);
+        let mut assets = Vec::with_capacity(made.pictures.len());
+        for picture in &made.pictures {
+            let file = keep(picture).map_err(|error| AppError::io("keeping a picture", error))?;
+            assets.push(self.import_into(&mut plan, &file, AssetKind::Image, None)?);
+        }
+        made.graphic.visit_images(&mut |asset| {
+            let place = asset.0.checked_sub(FIRST_OF_PICTURES + 1);
+            let place = place.and_then(|place| usize::try_from(place).ok());
+            if let Some(real) = place.and_then(|place| assets.get(place)) {
+                *asset = *real;
+            }
+        });
+        plan.ops.push(Operation::PageToGraphic {
             clip,
             graphic: Box::new(made.graphic.clone()),
-        }])?;
+        });
+        self.finish_plan(plan, &[clip])?;
         let ClipKind::Graphic(placed) = &self.clip(clip)?.kind else {
             return Err(AppError::state("the graphic is not there"));
         };
@@ -104,36 +107,120 @@ impl EditorState {
         let mut after = Vec::new();
         placed.visit(&mut |node| after.push(node.id));
         let real: HashMap<Id, Id> = before.iter().copied().zip(after).collect();
-        let mut keys = Vec::new();
-        for (key, moved) in &made.moved {
-            let looks: Option<Vec<&Look>> = looks
-                .iter()
-                .map(|all| all.iter().find(|look| look.key == *key))
-                .collect();
-            // Something that is not there all the time has no movement.
-            let Some(looks) = looks else {
-                continue;
-            };
-            for (node, property, time, value, interpolation) in moved.keys(&looks, times, curves) {
-                if let Some(node) = real.get(&node) {
-                    keys.push(Operation::SetKeyframe {
-                        clip,
-                        path: PropertyPath::Node {
-                            node: *node,
-                            property,
-                        },
-                        time,
-                        value,
-                        interpolation,
-                    });
-                }
-            }
-        }
+        let keys = made
+            .keys
+            .iter()
+            .filter_map(|(node, property, time, value, curve)| {
+                Some(Operation::SetKeyframe {
+                    clip,
+                    path: PropertyPath::Node {
+                        node: *real.get(node)?,
+                        property: *property,
+                    },
+                    time: *time,
+                    value: *value,
+                    interpolation: *curve,
+                })
+            });
+        let keys: Vec<Operation> = keys.collect();
         for some in keys.chunks(KEYS_AT_ONCE) {
             self.batch(some.to_vec())?;
         }
         Ok(())
     }
+}
+
+/// What a page would be as a graphic, with its movement. `tight` makes texts only as wide as their
+/// letters.
+fn made_of(renderer: &Renderer, project: &Project, clip: &Clip, maker: Maker) -> Result<Made> {
+    let nothing = || AppError::invalid("there is nothing to show in this page");
+    let ClipKind::Page(page) = &clip.kind else {
+        return Err(nothing());
+    };
+    let read = |times: &[Ticks]| {
+        let layers = renderer.page_layers(project, clip.id, times)?;
+        layers.ok_or_else(nothing)
+    };
+    let mut times = vec![Ticks::ZERO];
+    let mut layers = read(&times)?;
+    if page.length().is_some() {
+        times = moments(clip, &layers.whole, &motion::offsets(page.html()));
+        layers = read(&times)?;
+    }
+    let mut made = maker.graphic(&layers);
+    made.graphic.fit = page.fit;
+    made.graphic.source.clone_from(&page.source);
+    let curves = motion::curves(page.html());
+    for (key, moved) in &made.moved {
+        let all = layers.looks.iter();
+        let looks: Option<Vec<&Look>> = all
+            .map(|all| all.iter().find(|look| look.key == *key))
+            .collect();
+        // Something that is not there all the time has no movement.
+        if let Some(looks) = looks {
+            made.keys.extend(moved.keys(&looks, &times, &curves));
+        }
+    }
+    Ok(made)
+}
+
+/// The project with a graphic in the place of every page that can be shown, and which clips these are.
+/// For looking it over: a graphic says where its texts are. Nobody gets to see it.
+pub(crate) fn as_graphics(
+    project: &Project,
+    root: &Path,
+    cancel: &CancelToken,
+) -> Result<Option<(Project, HashSet<Id>)>> {
+    let is_page = |clip: &&Clip| matches!(clip.kind, ClipKind::Page(_));
+    let clips = project
+        .timeline
+        .tracks()
+        .flat_map(|(track, _)| &track.clips);
+    let pages: Vec<&Clip> = clips.filter(is_page).collect();
+    if pages.is_empty() {
+        return Ok(None);
+    }
+    let renderer = Renderer::new(root, RenderOptions::default())?;
+    let mut shown = project.clone();
+    let mut done = HashSet::new();
+    for clip in pages {
+        if cancel.is_cancelled() {
+            return Err(MediaError::Cancelled.into());
+        }
+        let look_over = Maker {
+            tight: true,
+            ..Maker::default()
+        };
+        // One that cannot be drawn is told elsewhere.
+        let Ok(made) = made_of(&renderer, project, clip, look_over) else {
+            continue;
+        };
+        let timeline = &mut shown.timeline;
+        let tracks = timeline.overlay.iter_mut().chain([&mut timeline.main]);
+        let mut clips = tracks.flat_map(|track| &mut track.clips);
+        let Some(own) = clips.find(|own| own.id == clip.id) else {
+            continue;
+        };
+        let mut keys: BTreeMap<PropertyPath, Vec<Keyframe<KeyValue>>> = BTreeMap::new();
+        for (node, property, time, value, interpolation) in made.keys {
+            let path = PropertyPath::Node { node, property };
+            keys.entry(path).or_default().push(Keyframe {
+                time,
+                value,
+                interpolation,
+            });
+        }
+        for (path, keys) in keys {
+            if let Ok(track) = KeyframeTrack::new(keys) {
+                own.keyframes.insert(path, track);
+            }
+        }
+        own.kind = ClipKind::Graphic(Box::new(made.graphic));
+        own.trim_in = Ticks::ZERO;
+        own.speed = Speed::default();
+        done.insert(clip.id);
+    }
+    Ok(Some((shown, done)))
 }
 
 /// The moments to look at, from the start of the clip: many each second, and those at which something
@@ -177,6 +264,9 @@ struct Made {
     count: usize,
     notes: Vec<String>,
     moved: Vec<(u64, Moved)>,
+    keys: Vec<Key>,
+    /// PNG files. An image node names its place in here, counted from [`FIRST_OF_PICTURES`].
+    pictures: Vec<Vec<u8>>,
 }
 
 /// The nodes that show a part.
@@ -199,7 +289,7 @@ impl Moved {
         let mut found = Vec::new();
         let mut numbers = |node: Id, property, values: Vec<[f64; 1]>, slack| {
             for (index, curve) in motion::keys(times, &values, slack, curves) {
-                let value = KeyValue::Number(values[index][0]);
+                let value = KeyValue::Number(rounded(values[index][0]));
                 found.push((node, property, times[index], value, curve));
             }
         };
@@ -251,7 +341,7 @@ impl Moved {
             .collect();
         for (index, curve) in motion::keys(times, &places, 0.1, curves) {
             let value = KeyValue::Point {
-                point: places[index],
+                point: places[index].map(rounded),
             };
             found.push((
                 self.whole,
@@ -282,6 +372,11 @@ impl Moved {
         colors(self.text, NodeProperty::TextColor, &|look| look.text);
         found
     }
+}
+
+/// Curves of the engine end at something like 1e-19.
+fn rounded(value: f64) -> f64 {
+    (value * 1e4).round() / 1e4
 }
 
 /// How a node has to be placed to be where a part is.
@@ -438,6 +533,11 @@ fn family(wanted: &[String]) -> String {
 
 #[derive(Default)]
 struct Maker {
+    /// For looking over only: nothing is drawn, and texts are as wide as their letters.
+    tight: bool,
+    /// Whether boxes may become pictures, which need a place in the project.
+    draws: bool,
+    pictures: Vec<Vec<u8>>,
     next: u64,
     drawings: u64,
     count: usize,
@@ -499,6 +599,8 @@ impl Maker {
             count,
             notes: notes.collect(),
             moved: self.moved,
+            keys: Vec::new(),
+            pictures: self.pictures,
         }
     }
 
@@ -534,7 +636,21 @@ impl Maker {
     /// The nodes of a part, from the bottom to the top. `shift` is where the part around it is in the node
     /// around them.
     fn part(&mut self, part: &Part, shift: [f64; 2]) -> Vec<Node> {
-        self.lost.extend(part.lost.iter().copied());
+        let drawn = self.drawn(part);
+        let has_picture = drawn.is_some();
+        if has_picture {
+            // Drawn as it is: only what lies around or in the box can be missing.
+            let of_box = [Lost::Repeats, Lost::Pattern, Lost::Inside, Lost::Dashed];
+            let of_all = [Lost::Shape, Lost::Filter];
+            let is_empty = part.children.is_empty() && part.words.is_empty();
+            let missing = part
+                .lost
+                .iter()
+                .filter(|lost| !(of_box.contains(lost) || is_empty && of_all.contains(lost)));
+            self.lost.extend(missing.copied());
+        } else {
+            self.lost.extend(part.lost.iter().copied());
+        }
         let mut place = part.place;
         place[4] += shift[0];
         place[5] += shift[1];
@@ -548,16 +664,23 @@ impl Maker {
             && part.blur <= 0.0
             && !part.cuts
             && blend(&part.blend) == BlendMode::Normal;
-        let shapes = self.box_of(part);
+        let shapes = match drawn {
+            Some(node) => self.with_picture(part, node),
+            None => self.box_of(part),
+        };
         let (boxes, looks): (Vec<Id>, Looks) = (shapes.ids, shapes.looks);
         let mut nodes = shapes.nodes;
-        nodes.extend(self.content(part));
+        let mut content: Vec<Node> = self.content(part).into_iter().collect();
         let mut text = None;
         for words in &part.words {
             let node = self.words(words);
             text.get_or_insert(node.id);
-            nodes.push(node);
+            content.push(node);
         }
+        if part.cuts && part.words.iter().any(|words| leaves(words, part.size)) {
+            content = self.cut(part.size, part.corners, content);
+        }
+        nodes.extend(content);
         let is_only_a_box = nodes.is_empty();
         let mut inside = Vec::new();
         // A part that only holds others is not a layer of its own.
@@ -600,7 +723,14 @@ impl Maker {
         whole.scale_x *= pose.scale[0];
         whole.scale_y *= pose.scale[1];
         whole.opacity = part.opacity.clamp(0.0, 1.0);
-        whole.blur = part.blur.clamp(0.0, 500.0);
+        // In the picture of an empty box all filters are drawn.
+        let is_blurred = has_picture && part.children.is_empty() && part.words.is_empty();
+        let is_blurred = is_blurred && part.lost.contains(&Lost::Filter);
+        whole.blur = if is_blurred {
+            0.0
+        } else {
+            part.blur.clamp(0.0, 500.0)
+        };
         whole.blend = blend(&part.blend);
         whole.name = name(part);
         if is_moving {
@@ -652,6 +782,35 @@ impl Maker {
         node
     }
 
+    /// A box with looks that a graphic does not have, as a picture.
+    fn drawn(&mut self, part: &Part) -> Option<Node> {
+        let styles = part.styles.as_ref().filter(|_| self.draws)?;
+        let (frame, size) = reframe_render::page_box(styles, part.size)?;
+        let file = reframe_media::encode_png(&frame).ok()?;
+        self.pictures.push(file);
+        let media = FIRST_OF_PICTURES + self.pictures.len() as u64;
+        let mut node = self.picture(media, ImageFit::Stretch, size, [0.0; 4]);
+        node.name = "Box".to_owned();
+        Some(node)
+    }
+
+    /// Shadows below a picture of the box.
+    fn with_picture(&mut self, part: &Part, node: Node) -> Shapes {
+        let bare = Part {
+            fills: Vec::new(),
+            sides: part.sides.map(|side| Side { width: 0.0, ..side }),
+            children: Vec::new(),
+            words: Vec::new(),
+            ..part.clone()
+        };
+        let mut found = self.box_of(&bare);
+        if [node.width, node.height] == part.size.map(Some) {
+            found.ids.push(node.id);
+        }
+        found.nodes.push(node);
+        found
+    }
+
     /// Shadows, fills and lines.
     fn box_of(&mut self, part: &Part) -> Shapes {
         let mut found = Shapes::default();
@@ -662,9 +821,6 @@ impl Maker {
             .iter()
             .filter(|shadow| !shadow.inside)
             .collect();
-        if outside.len() < part.shadows.len() {
-            self.lost.insert(Lost::Inside);
-        }
         let covers = match part.fills.first() {
             Some(Fill::Plain(color)) => color[3] >= 1.0,
             _ => false,
@@ -753,9 +909,6 @@ impl Maker {
         for (side, at, size) in bars {
             if side.width <= 0.0 {
                 continue;
-            }
-            if side.dash != Dash::Solid {
-                self.lost.insert(Lost::Dashed);
             }
             let mut bar = self.rectangle(size, [0.0; 4]);
             [bar.x, bar.y] = at;
@@ -1006,6 +1159,7 @@ impl Maker {
         // A line that stands alone gets the room it needs: it must not break when it is a little wider.
         let widest = words.widths.iter().copied().fold(0.0, f64::max);
         let room = match words.widths.len() {
+            _ if self.tight && words.fill.is_none() => widest + 2.0,
             0 | 1 => w.max(widest * 1.04 + 4.0),
             _ => w + 1.0,
         };
@@ -1044,6 +1198,15 @@ fn line(width: f64, color: Rgba, dash: Dash) -> Outline {
         }
     }
     line
+}
+
+/// Whether words reach out of a box of this size. The room above and below letters does not count.
+fn leaves(words: &Words, size: [f64; 2]) -> bool {
+    let [x, y, w, h] = words.place;
+    let widest = words.widths.iter().copied().fold(0.0, f64::max);
+    let left = x + (w - widest) * f64::from(words.align + 1) / 2.0;
+    let slack = words.line * 0.25;
+    left < -1.0 || left + widest > size[0] + 1.0 || y < -slack || y + h > size[1] + slack
 }
 
 /// Makes the lines as wide as on the page, and lets them break at the same words. Our letters stand a

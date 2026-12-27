@@ -1,6 +1,6 @@
 # HTML Pages
 
-> **Status: in progress.** The check (`reframe-html`), the clip ([Project Format](./project-format.md#pages)), the drawing (`reframe-page`) changing by hand (`PagePanel.qml`, `reframe_session::page`) and by the agent (`edit_page`) work. Turning one into layers ([#361](https://github.com/skepjandi/reframe/issues/361)) follows. Why Blitz draws them, and what it cannot do: [HTML Trial](./html-trial.md).
+> **Status: done.** The check (`reframe-html`), the clip ([Project Format](./project-format.md#pages)), the drawing (`reframe-page`), changing by hand (`PagePanel.qml`, `reframe_session::page`) and by the agent (`edit_page`), looking it over, and turning one into layers. Why Blitz draws them, and what it cannot do: [HTML Trial](./html-trial.md).
 
 A scene can be a page of HTML and CSS. It is data: no script runs, nothing is loaded from the network, and only the pictures of the project can be used.
 
@@ -31,6 +31,24 @@ The crate draws nothing and knows neither the engine nor the project.
 2. `check` reads the result. What it refuses is taken out, as little as possible (a line, a rule, an attribute), until it refuses nothing. So what is allowed stands in one place only. `@layer` and `@supports` are opened, because browsers of today would read what is in them.
 
 `EditorState::import_page` opens an `.html` file, a folder with one, or a ZIP file. Pictures (PNG, JPEG, WebP) and styles beside the page come along, but nothing from outside of its folder and nothing from the internet; `data:` pictures in the page do too. Page and pictures are one undo step. `save_page` writes one `.html` file with the pictures in it, which opens in a browser and comes in again as it was.
+
+## Looked over
+
+The [check of an edit](./edit-checks.md) treats a page like a graphic: for the check alone it becomes one (`page::layers::as_graphics`, see below), and the same rules look for texts that are cut off, too small, too short, hard to see or on top of each other. "At rest" is the longest time in which no keyframe moves a text; one that never stands still, as in a news ticker, is left out. Two things are only told about pages: words that the box around them cuts off (`overflow: hidden`), and more than five things that begin to move at once. Findings name the clip and quote the words.
+
+## Turned into layers
+
+`EditorState::page_to_layers` (*Turn into layers*, `reframe page layers`, `to_graphic` of `edit_page`) puts a graphic in the place of the page, as one undo step. The clip keeps its place, length, effects and links.
+
+1. `crates/page/src/parts.rs` reads the page as the engine laid it out, in the order in which it is painted: boxes with fills, lines, corners and shadows, words with their looks and lines, pictures, drawings. Looks come as text (`getComputedStyle`), so no type of the engine leaves the crate.
+2. `crates/session/src/page/layers.rs` makes nodes of them. A box that only holds others is no layer. Names come from `data-control`, `id`, `aria-label` or `alt`, else from the words.
+3. Movement is read by looking at the page 120 times a second, and at every moment at which an animation begins, ends or has a step. `motion.rs` finds as few keyframes as possible, with the curves that the page uses.
+
+**Our letters are not as wide as the engine's** (it uses the optical sizes of a font), so letters are spaced to give lines of the same width, and lines break where they broke.
+
+**What a graphic cannot have** (patterns, shadows inside a box, dashed lines on one side; filters and `clip-path` on an empty box) is drawn: the styles of the box make a page of their own, whose picture joins the project. This needs a project with a folder. **Told as lost:** filters and `clip-path` around other things, outlines, slanted boxes, a second shadow of a text, and gradients, shadows and corners that change. A test turns all pages of the trial and the ready ones into layers and compares the pictures: at most 2 % of the pixels may look different.
+
+**The price:** nothing makes room for longer words any more. The panel says so before.
 
 ## Limits
 
@@ -81,9 +99,10 @@ The end of the last animation: delay and duration times rounds. An endless one c
 
 - **The same time gives the same picture,** whatever was drawn before. The engine cannot go back in time, so an earlier time starts with a fresh document. The renderer keeps the last 12 stages.
 - **The same bytes on every computer.** The renderer places letters differently on Apple's systems. It does not do that for turned letters, so every page is turned by a millionth of a millionth. No copy of the engine is needed.
-- **The time is that of the clip:** trim, speed, reverse and freeze work as with a video. After the last animation the page stands still.
+- **The time is that of the clip:** trim, speed, reverse and freeze work as with a video. After the last animation the page stands still. A scene that a person adds shows for 3 seconds longer than it moves, at least 5, so that it can be read.
 - **`canvas`** lays the page out again for the shape of the project, the shorter sides matching. **`own`** keeps the shape of the page.
 - **Sharp when enlarged:** drawn at the size it is shown at, in steps, as graphics are.
+- **Lines of tables** need `border-spacing: 0`. With `border-collapse: collapse` only the upper line of the first cell counts, so `clean` rewrites it.
 - **Where things are:** `Stage::boxes(seconds)` gives each element with an `id`, a `data-control` or words of its own: its place with all CSS transforms, what `overflow` leaves of it, and size, colour and opacity of the words, in the order in which they are drawn. `Renderer::page_boxes` does the same for a clip at a time of the timeline.
 - **Only given pictures and fonts.** Neither a script engine nor a network crate is in the tree; a test reads `Cargo.lock`. Of a video or an animated picture the first frame is shown.
 

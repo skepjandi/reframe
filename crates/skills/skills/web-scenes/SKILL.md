@@ -8,7 +8,7 @@ metadata:
 
 # Scenes in HTML and CSS
 
-1. **Choose.** `edit_page` when text flows: tables, lists, cards, code, a screen of an app. `edit_graphic` when shapes matter: logos, arrows, paths, letters that move one by one, masks, devices in 3D, and whatever the user wants to move by hand.
+1. **Choose.** `edit_page` when text flows: tables, lists, cards, code, a screen of an app. `edit_graphic` when shapes matter: logos, arrows, paths, letters that move one by one, masks, devices in 3D, and whatever the user wants to move by hand. `to_graphic` of `edit_page` makes layers of a finished page when somebody wants to move single things; it then no longer lays itself out.
 2. **Begin.** `<meta name="size" content="1920x1080">` in the shape of the video. `html { font-size: calc(0.16vw + 0.72vh) }` and every size in `rem`: then it fills 16:9, 9:16 and 1:1 alike. `body { width: 100vw; height: 100vh; overflow: hidden; padding: 8rem }`, places with flex or grid, and `flex-wrap: wrap` for what stands side by side.
 3. **Fill the frame.** A title is 7 to 9rem, text 3.6 to 5rem, nothing below 2.6rem. Two fonts at most, from `list_catalog` `fonts`. No emoji: nothing draws them.
 4. **Name things.** An `id` for every part you may change later, `data-control="Name"` on words for the user, and colours as variables on `:root`. With a brand kit use `var(--brand-background)`, `-surface`, `-text`, `-muted`, `-accent`, `--font-heading` and `--font-body`.

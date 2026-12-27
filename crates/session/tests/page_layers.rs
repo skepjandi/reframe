@@ -32,13 +32,15 @@ fn with(html: &str) -> (EditorState, Id) {
     (state, clip)
 }
 
-fn pictures(state: &EditorState, clip: Id) -> Vec<Frame> {
+fn pictures(state: &EditorState, clip: Id, moves: bool) -> Vec<Frame> {
     // Not smaller: a page is laid out in whole pixels of the picture.
     let renderer = Renderer::new(state.root(), RenderOptions::default()).unwrap();
     let length = state.project().timeline.clip(clip).unwrap().duration;
     let at = |share: f64| Ticks((length.0 as f64 * share) as i64);
     let frame = |share| renderer.render_frame(state.project(), at(share)).unwrap();
-    [0.12, 0.4, 0.98].map(frame).into()
+    // On the way, and at rest.
+    let moments: &[f64] = if moves { &[0.3, 0.98] } else { &[0.5] };
+    moments.iter().map(|share| frame(*share)).collect()
 }
 
 /// How far apart two pictures are on average, from 0 to 1, and the share of pixels that anybody would see
@@ -90,9 +92,15 @@ fn save(name: &str, pictures: &[Frame]) {
 /// The share of odd pixels, for every page that is not nearly the same.
 fn compared(name: &str, html: &str) -> f64 {
     let (mut state, clip) = with(html);
-    let before = pictures(&state, clip);
+    let ClipKind::Page(page) = &state.project().timeline.clip(clip).unwrap().kind else {
+        panic!("a page");
+    };
+    let moves = page.length().is_some();
+    let before = pictures(&state, clip, moves);
+    let start = std::time::Instant::now();
     let told = must(&mut state, "page_to_layers", json!({}));
-    let after = pictures(&state, clip);
+    let took = start.elapsed().as_millis();
+    let after = pictures(&state, clip, moves);
     save(&format!("{name}-a"), &before);
     save(&format!("{name}-b"), &after);
     let far: Vec<(f64, f64)> = before
@@ -113,27 +121,7 @@ fn compared(name: &str, html: &str) -> f64 {
         .iter()
         .map(|(mean, odd)| format!("{mean:.4}/{odd:.4}"))
         .collect();
-    println!("{name}: {} keys {keys} {told}", numbers.join(" "));
-    if std::env::var_os("REFRAME_PICTURES").is_some() {
-        let shown = state.project().timeline.clip(clip).unwrap();
-        if let ClipKind::Graphic(graphic) = &shown.kind {
-            let names: Vec<_> = graphic
-                .nodes
-                .iter()
-                .map(|n| (n.name.clone(), n.x, n.y))
-                .collect();
-            println!("  order {names:?}");
-        }
-        for (path, track) in &shown.keyframes {
-            if track.len() > 6 {
-                let keys = track.keys().iter().take(12);
-                let keys: Vec<_> = keys
-                    .map(|k| (k.time.as_secs_f64(), k.value, k.interpolation))
-                    .collect();
-                println!("  {path}: {} {keys:?}", track.len());
-            }
-        }
-    }
+    println!("{name}: {} keys {keys} {took} ms {told}", numbers.join(" "));
     must(&mut state, "undo", json!({}));
     let kind = &state.project().timeline.clip(clip).unwrap().kind;
     assert!(matches!(kind, ClipKind::Page(_)), "one step back");
@@ -237,4 +225,34 @@ fn only_a_page_becomes_layers() {
         !call(&mut state, "page_to_layers", json!({})).ok,
         "it is one no more"
     );
+}
+
+/// What a graphic cannot have is drawn, and becomes a picture of the project.
+#[test]
+fn a_box_with_other_looks_becomes_a_picture() {
+    let page = PAGE.replace(
+        "background: #ffffff;",
+        "background: repeating-linear-gradient(90deg, #ffffff 0px, #ffffff 20px, #dddddd 20px, #dddddd 40px);",
+    );
+    let page = page.replace("box-shadow:", "box-shadow: inset 0 0 30px #0000ff,");
+    let folder = tempfile::tempdir().unwrap();
+    let (mut state, clip) = with(&page);
+    must(
+        &mut state,
+        "save_project_as",
+        json!({ "folder": folder.path().join("p") }),
+    );
+    let before = pictures(&state, clip, true);
+    let told = must(&mut state, "page_to_layers", json!({}));
+    assert_eq!(told["notes"], json!([]), "nothing is lost");
+    let after = pictures(&state, clip, true);
+    save("pattern-a", &before);
+    save("pattern-b", &after);
+    for (before, after) in before.iter().zip(&after) {
+        let (mean, odd) = apart(before, after);
+        assert!(odd < 0.01, "{mean} {odd}");
+    }
+    assert_eq!(state.project().assets.len(), 1);
+    must(&mut state, "undo", json!({}));
+    assert_eq!(state.project().assets.len(), 0, "one step back");
 }

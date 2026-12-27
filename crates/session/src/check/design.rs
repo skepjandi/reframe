@@ -187,6 +187,7 @@ impl StillCheck {
             words: HashMap::new(),
             findings: Vec::new(),
             unchecked: Vec::new(),
+            pages: std::collections::HashSet::new(),
         };
         text::read(&mut bench, &self.root, self.cutout.as_ref(), cancel)?;
         // Nothing comes or goes in a still.

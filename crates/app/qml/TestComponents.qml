@@ -81,7 +81,7 @@ QtObject {
             t.setClass(size)
             var panel = t.make('PagePanel { width: 340; height: 900; property var log: []; pictures: [{ id: 7, name: "a.png" }, { id: 8, name: "b.png" }];'
                                + ' pages: [{ id: "table", name: "Table", description: "Rows" }];'
-                               + ' onAddRequested: id => log.push(id); onControlEdited: (name, value) => log.push([name, value]); onCodeEdited: text => log.push(text) }')
+                               + ' onAddRequested: id => log.push(id); onControlEdited: (name, value) => log.push([name, value]); onCodeEdited: text => log.push(text); onLayersRequested: log.push("layers") }')
             panel.show("1", told)
             t.settle()
             var field = findByName(panel, "Title")
@@ -94,6 +94,9 @@ QtObject {
             t.same(photo.model.map(function (one) { return one.value }), [7, 8], size + ": a scene always shows one of the pictures")
             photo.picked(1, 8)
             t.same(panel.log, [["Title", "Good morning"], ["Accent", "#00FF00FF"], ["Photo", 8]], size + ": words, colour and picture are changed by name")
+            panel.log = []
+            findByName(panel, "Turn into layers").activated()
+            t.same(panel.log, ["layers"], size + ": a scene can be turned into layers")
             panel.log = []
             findByName(panel, "Add Table").activated()
             findByName(panel, "Code").activated()

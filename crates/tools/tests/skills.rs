@@ -56,6 +56,10 @@ fn every_name_in_a_skill_exists() {
         let named: Vec<&str> = text.split('`').skip(1).step_by(2).collect();
         assert!(named.len() > 3, "{} names no tools", skill.name);
         for name in named {
+            // This one also quotes HTML and CSS, where no name has a `_`.
+            if skill.name == "web-scenes" && !name.contains('_') {
+                continue;
+            }
             assert!(known.contains(name), "{}: there is no {name}", skill.name);
         }
     }

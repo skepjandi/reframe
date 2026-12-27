@@ -21,6 +21,8 @@ const LOOKS: i64 = 150;
 const CROWD: usize = 5;
 /// What begins within this time looks as if it began together.
 const TOGETHER: i64 = TICKS_PER_SECOND * 3 / 20;
+/// Less apart than this nobody sees that one came after the other.
+const AT_ONCE: i64 = TICKS_PER_SECOND / 25;
 /// A part is seen from here on.
 const SEEN: f64 = 0.5;
 /// So much of the smaller of two texts may be covered.
@@ -37,6 +39,17 @@ const MOVES: [&str; 10] = [
     "grow",
     "spin",
     "path",
+];
+
+/// What a page changes when it moves something.
+const MOVING: [NodeProperty; 7] = [
+    NodeProperty::Position,
+    NodeProperty::Rotation,
+    NodeProperty::ScaleX,
+    NodeProperty::ScaleY,
+    NodeProperty::Width,
+    NodeProperty::Height,
+    NodeProperty::Opacity,
 ];
 
 /// Something that is drawn, and everything it is in; `None` is the clip.
@@ -77,6 +90,54 @@ pub fn rest(clip: &Clip, times: &[(Ticks, Ticks)], chain: &[Option<Id>]) -> (Tic
     rest
 }
 
+/// The longest time in which it is seen and no keyframe moves or fades it, for a page that was turned into a graphic.
+/// `None` when it never stands still.
+pub fn still(clip: &Clip, chain: &[Option<Id>]) -> Option<(Ticks, Ticks)> {
+    let mut moves: Vec<(Ticks, Ticks)> =
+        changes(clip, |node| chain.contains(&Some(node))).collect();
+    moves.sort();
+    let mut free = Ticks::ZERO;
+    let mut gaps = Vec::new();
+    for (from, to) in moves {
+        if from > free {
+            gaps.push((free, from));
+        }
+        free = free.max(to);
+    }
+    if clip.duration > free {
+        gaps.push((free, clip.duration));
+    }
+    let is_seen = |(from, to): &(Ticks, Ticks)| {
+        let middle = Ticks(from.0 + (to.0 - from.0) / 2);
+        chain.iter().flatten().all(|node| {
+            let path = PropertyPath::Node {
+                node: *node,
+                property: NodeProperty::Opacity,
+            };
+            let now = clip.keyframes.get(&path);
+            let now = now.and_then(|track| track.sample(middle)?.number());
+            now.is_none_or(|opacity| opacity > 0.05)
+        })
+    };
+    // Of two that are as long, the later one: it has arrived by then.
+    gaps.into_iter()
+        .filter(is_seen)
+        .max_by_key(|(from, to)| to.0 - from.0)
+}
+
+/// From when to when keyframes move, size or fade a node.
+fn changes(clip: &Clip, wanted: impl Fn(Id) -> bool) -> impl Iterator<Item = (Ticks, Ticks)> {
+    let tracks = clip.keyframes.iter().filter(move |(path, _)| match path {
+        PropertyPath::Node { node, property } => MOVING.contains(property) && wanted(*node),
+        _ => false,
+    });
+    tracks.flat_map(|(_, track)| {
+        let pairs = track.keys().windows(2);
+        let pairs = pairs.filter(|pair| pair[0].value != pair[1].value);
+        pairs.map(|pair| (pair[0].time, pair[1].time))
+    })
+}
+
 /// Whether a camera moves over what is in the clip, or over the clip.
 pub fn is_filmed(clip: &Clip) -> bool {
     let by_hand = |path: &PropertyPath| matches!(path, PropertyPath::Camera(_));
@@ -103,6 +164,9 @@ pub fn watch(bench: &mut Bench, cancel: &CancelToken) -> Result<()> {
         if let ClipKind::Graphic(graphic) = &clip.kind {
             stop(cancel)?;
             let times = clip.animation_times();
+            if bench.pages.contains(&clip.id) {
+                at_once(bench, clip, graphic);
+            }
             stops_dead(bench, clip, graphic);
             begins(bench, clip, graphic, &times);
             elsewhere(bench, clip, graphic);
@@ -213,6 +277,35 @@ fn begins(bench: &mut Bench, clip: &Clip, graphic: &Graphic, times: &[(Ticks, Ti
     }
 }
 
+/// Many things of a page that begin at once.
+fn at_once(bench: &mut Bench, clip: &Clip, graphic: &Graphic) {
+    let mut starts = Vec::new();
+    graphic.visit(&mut |node| {
+        let first = changes(clip, |id| id == node.id)
+            .map(|(from, _)| from)
+            .min();
+        starts.extend(first);
+    });
+    starts.sort();
+    for (index, from) in starts.iter().enumerate() {
+        let near = starts[index..].iter();
+        // Lines that come one after the other are one thing, however fast.
+        let count = near.take_while(|other| other.0 - from.0 < AT_ONCE).count();
+        if count > CROWD {
+            let message =
+                format!("{count} things begin to move at once; nobody knows where to look");
+            let to = Ticks(from.0 + TOGETHER);
+            bench.add(
+                Code::TooMuchAtOnce,
+                span(clip, *from, to),
+                &[clip.id],
+                message,
+            );
+            return;
+        }
+    }
+}
+
 /// Keyframes that never pass the place the part was given.
 fn elsewhere(bench: &mut Bench, clip: &Clip, graphic: &Graphic) {
     let near = (graphic.width.min(graphic.height)) * 0.01;
@@ -274,7 +367,16 @@ fn on_the_way(
     let parts = leaves(graphic);
     let rests: HashMap<Id, (Ticks, Ticks)> = parts
         .iter()
-        .map(|leaf| (leaf.node.id, rest(clip, times, &leaf.chain)))
+        .map(|leaf| {
+            let still = bench
+                .pages
+                .contains(&clip.id)
+                .then(|| still(clip, &leaf.chain));
+            let resting = still
+                .flatten()
+                .unwrap_or_else(|| rest(clip, times, &leaf.chain));
+            (leaf.node.id, resting)
+        })
         .collect();
     let of: HashMap<Id, &Leaf<'_>> = parts.iter().map(|leaf| (leaf.node.id, leaf)).collect();
     let is_text = |id: Id| {

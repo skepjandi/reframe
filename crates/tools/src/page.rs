@@ -40,7 +40,7 @@ pub struct EditPage {
     /// The whole page, with `<meta name="size" content="1920x1080">`
     pub html: Option<String>,
     pub edits: Option<Vec<PageEdit>>,
-    /// Makes a graphic of the page in `clip`, for `edit_graphic`. It no longer lays itself out
+    /// Makes layers of it, for `edit_graphic`
     pub to_graphic: Option<bool>,
 }
 

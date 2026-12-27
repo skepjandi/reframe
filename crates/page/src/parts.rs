@@ -146,6 +146,8 @@ pub struct Part {
     pub drawing: Option<(String, [f64; 4])>,
     /// Its animations: when each begins, how long one round takes, and how many there are.
     pub runs: Vec<[f64; 3]>,
+    /// The styles of the box when some of its looks are lost: it can then be drawn on its own.
+    pub styles: Option<String>,
     /// Looks that are not in here.
     pub lost: Vec<Lost>,
     pub children: Vec<Part>,
@@ -278,6 +280,8 @@ impl Reader<'_> {
         let at = Vec2::new(f64::from(layout.location.x), f64::from(layout.location.y));
         let place = before * Affine::translate(at) * own;
         let is_hidden = !looks.is("visibility", "visible");
+        let root = self.document.try_root_element().map(|root| root.id);
+        let is_page = Some(node.id) == root || node.parent == root;
         let mut part = Part {
             key: key(node.id),
             name: String::new(),
@@ -288,7 +292,7 @@ impl Reader<'_> {
             blend: looks.text("mix-blend-mode"),
             blur: 0.0,
             // On the page itself it cuts at the edge, where nothing is seen anyway.
-            cuts: depth > 1 && !looks.is("overflow-x", "visible"),
+            cuts: !is_page && !looks.is("overflow-x", "visible"),
             corners: [0.0; 4],
             is_round: false,
             fills: Vec::new(),
@@ -302,6 +306,7 @@ impl Reader<'_> {
             picture: None,
             drawing: None,
             runs: runs(&looks),
+            styles: None,
             lost: Vec::new(),
             children: Vec::new(),
         };
@@ -326,6 +331,7 @@ impl Reader<'_> {
             self.content(node, &looks, content, &mut part);
         }
         self.children(node, &mut part, depth);
+        part.styles = styles(&looks, &part);
         Some(part)
     }
 
@@ -435,6 +441,16 @@ impl Reader<'_> {
                 _ => {}
             }
         }
+        if part.shadows.iter().any(|shadow| shadow.inside) {
+            part.lost.push(Lost::Inside);
+        }
+        let dashed = part
+            .sides
+            .iter()
+            .any(|side| side.width > 0.0 && side.dash != Dash::Solid);
+        if dashed && part.sides.iter().any(|side| *side != part.sides[0]) {
+            part.lost.push(Lost::Dashed);
+        }
         if !looks.is("clip-path", "none") {
             part.lost.push(Lost::Shape);
         }
@@ -529,7 +545,7 @@ impl Reader<'_> {
             }
         }
         pieces.sort_by_key(|(range, _)| range.start);
-        let letters = |within: Range<usize>, shown: &str, skipped: usize| {
+        let letters = |within: Range<usize>, shown: &str| {
             let count = |to: usize| {
                 text.get(within.start..to)
                     .map_or(0, |part| part.chars().count())
@@ -541,8 +557,7 @@ impl Reader<'_> {
                 if from >= to {
                     continue;
                 }
-                let at = count(from).saturating_sub(skipped).min(all)
-                    ..count(to).saturating_sub(skipped).min(all);
+                let at = count(from).min(all)..count(to).min(all);
                 if at.is_empty() {
                     continue;
                 }
@@ -596,7 +611,7 @@ impl Reader<'_> {
                 breaks: starts
                     .map(|start| text.get(..start).map_or(0, |part| part.chars().count()))
                     .collect(),
-                letters: letters(0..text.len(), shown, 0),
+                letters: letters(0..text.len(), shown),
                 shadow,
                 fill,
             });
@@ -634,14 +649,11 @@ impl Reader<'_> {
                     .all(|item| matches!(item, PositionedLayoutItem::GlyphRun(_)));
             for (range, left, right) in stretches {
                 let whole = text.get(range.clone()).unwrap_or_default();
-                let shown = whole.trim();
+                // Spaces before them are shown, as in lines of code.
+                let shown = whole.trim_end();
                 if shown.is_empty() {
                     continue;
                 }
-                let skipped = whole
-                    .chars()
-                    .take_while(|sign| sign.is_whitespace())
-                    .count();
                 part.words.push(Words {
                     text: shown.to_owned(),
                     place: match is_whole {
@@ -653,7 +665,7 @@ impl Reader<'_> {
                     baseline: baseline(&line) - top,
                     widths: vec![if is_whole { width(&line) } else { right - left }],
                     breaks: Vec::new(),
-                    letters: letters(range, shown, skipped),
+                    letters: letters(range, shown),
                     shadow,
                     fill: fill.clone(),
                 });
@@ -784,6 +796,58 @@ impl Reader<'_> {
             }
         }
     }
+}
+
+/// What a box looks like without anything in it, for a page of its own.
+fn styles(looks: &Looks<'_>, part: &Part) -> Option<String> {
+    let of_box = [Lost::Repeats, Lost::Pattern, Lost::Inside, Lost::Dashed];
+    // These change what is in the box, too.
+    let of_all = [Lost::Shape, Lost::Filter];
+    let is_empty = part.children.is_empty()
+        && part.words.is_empty()
+        && part.picture.is_none()
+        && part.drawing.is_none();
+    let has = |these: &[Lost]| part.lost.iter().any(|lost| these.contains(lost));
+    if !has(&of_box) && !(is_empty && has(&of_all)) {
+        return None;
+    }
+    let mut names = vec![
+        "background-color".to_owned(),
+        "background-image".to_owned(),
+        "background-size".to_owned(),
+        "background-position".to_owned(),
+        "background-repeat".to_owned(),
+    ];
+    for side in ["top", "right", "bottom", "left"] {
+        names.extend(["width", "style", "color"].map(|what| format!("border-{side}-{what}")));
+    }
+    for corner in ["top-left", "top-right", "bottom-right", "bottom-left"] {
+        names.push(format!("border-{corner}-radius"));
+    }
+    if is_empty {
+        names.extend(["clip-path".to_owned(), "filter".to_owned()]);
+    }
+    let lines = names.into_iter().filter_map(|name| {
+        let value = looks.text(&name);
+        (!value.is_empty() && value != "none").then(|| format!("{name}: {value};"))
+    });
+    let mut css: Vec<String> = lines.collect();
+    // Those outside of the box reach over the edge of the picture. They are layers of their own.
+    let shadows = part
+        .shadows
+        .iter()
+        .filter(|shadow| shadow.inside)
+        .map(|shadow| {
+            let [r, g, b] = [0, 1, 2].map(|part| (shadow.color[part] * 255.0).round());
+            let ([x, y], alpha) = (shadow.offset, shadow.color[3]);
+            let (blur, spread) = (shadow.blur, shadow.spread);
+            format!("inset {x}px {y}px {blur}px {spread}px rgba({r}, {g}, {b}, {alpha})")
+        });
+    let shadows: Vec<String> = shadows.collect();
+    if !shadows.is_empty() {
+        css.push(format!("box-shadow: {};", shadows.join(", ")));
+    }
+    Some(css.join(" "))
 }
 
 fn runs(looks: &Looks<'_>) -> Vec<[f64; 3]> {

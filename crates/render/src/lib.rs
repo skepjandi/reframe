@@ -48,7 +48,7 @@ pub use graphic::{
 };
 pub use kind::kind_of;
 pub use options::RenderOptions;
-pub use page::{Boxes, Layers};
+pub use page::{Boxes, Layers, page_box};
 pub use pool::{BUDGET, Budget};
 pub use reframe_page::{Placed, parts, values};
 #[cfg(feature = "neural")]
