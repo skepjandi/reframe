@@ -264,6 +264,45 @@ source_url = "https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX/resol
 attribution = "SAM 2.1 Hiera tiny (c) Meta Platforms, Apache License 2.0; ONNX export in half precision by onnx-community."
 runtime = "tract-onnx"
 
+[[model]]
+id = "ppocr6-small-words"
+name = "PP-OCRv6 small, words"
+feature = "read"
+file = "ppocrv6-small-rec.onnx"
+size = 21159378
+sha256 = "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634"
+license = "Apache-2.0"
+license_url = "https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/main/LICENSE"
+source_url = "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/b8f84f0b80c529de40b4fbb3544b84fa7233a513/inference.onnx"
+attribution = "PP-OCRv6 small (c) PaddlePaddle Authors, Apache License 2.0; the unchanged file."
+runtime = "tract-onnx"
+
+[[model]]
+id = "ppocr6-small-letters"
+name = "PP-OCRv6 small, letters"
+feature = "read"
+file = "ppocrv6-small-rec.yml"
+size = 150579
+sha256 = "ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1"
+license = "Apache-2.0"
+license_url = "https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/main/LICENSE"
+source_url = "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/b8f84f0b80c529de40b4fbb3544b84fa7233a513/inference.yml"
+attribution = "PP-OCRv6 small (c) PaddlePaddle Authors, Apache License 2.0; the unchanged file."
+runtime = "tract-onnx"
+
+[[model]]
+id = "ppocr6-small-lines"
+name = "PP-OCRv6 small, lines"
+feature = "read"
+file = "ppocrv6-small-det.onnx"
+size = 9880512
+sha256 = "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e"
+license = "Apache-2.0"
+license_url = "https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/main/LICENSE"
+source_url = "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx/resolve/28fe5895c24fd108c19eb3e8479f4ab385fbfc62/inference.onnx"
+attribution = "PP-OCRv6 small (c) PaddlePaddle Authors, Apache License 2.0; the unchanged file."
+runtime = "tract-onnx"
+
 [[set]]
 id = "kokoro"
 name = "Kokoro"
@@ -285,7 +324,15 @@ feature = "choose"
 memory = 2_000_000_000
 models = ["sam2-1-tiny-picture", "sam2-1-tiny-choice", "sam2-1-tiny-picture-graph", "sam2-1-tiny-choice-graph"]
 
+[[set]]
+id = "ppocr6-small"
+name = "PP-OCRv6 small"
+feature = "read"
+memory = 2_000_000_000
+models = ["ppocr6-small-lines", "ppocr6-small-words", "ppocr6-small-letters"]
+
 # Components compiled into the binary that carry their own notice (shown on the About screen).
+
 [[notice]]
 name = "RNNoise weights (via nnnoiseless)"
 feature = "denoise"

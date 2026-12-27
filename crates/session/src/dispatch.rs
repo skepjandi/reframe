@@ -41,7 +41,7 @@ use crate::drawing::{
 };
 use crate::error::{AppError, Result};
 use crate::export_job::{ExportSettings, available_colors};
-use crate::pick::Then;
+use crate::pick::{FlatRequest, Then};
 use crate::registries::brief_aspect;
 use crate::schema::ActionResult;
 use crate::selection::SelectMode;
@@ -764,6 +764,21 @@ impl EditorState {
                 clip: clip()?,
                 preset: a.opt_str("preset")?.unwrap_or("push_in").to_owned(),
             },
+            "take_apart" => {
+                let (clip, node) = self.flat_here()?;
+                let lines = a.get("lines").filter(|lines| !lines.is_null());
+                let lines = lines.map(|lines| serde_json::from_value(lines.clone()));
+                SmartRequest::Flat(Box::new(FlatRequest {
+                    clip,
+                    node,
+                    look: a.flag("look", false)?,
+                    lines: lines
+                        .transpose()
+                        .map_err(|_| bad("lines", "lines with text and corners"))?,
+                    shapes: a.flag("shapes", true)?,
+                    by_agent: false,
+                }))
+            }
             "find_shorts" => SmartRequest::FindShorts {
                 asset: a.id("asset")?,
             },

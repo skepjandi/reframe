@@ -20,6 +20,9 @@ MODELS=(
   "vision_encoder_fp16.onnx_data|a4dd3759e9b6a476d991fb3493787992e78777e51462695e1bede71ae258103e|https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX/resolve/b9034919d2d898944252ac8984061e0efa48ed21/onnx/vision_encoder_fp16.onnx_data"
   "prompt_encoder_mask_decoder_fp16.onnx|00ac7200451f246e8307aa1a1648113f47dc45625738406403a0e6b86c69fc55|https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX/resolve/b9034919d2d898944252ac8984061e0efa48ed21/onnx/prompt_encoder_mask_decoder_fp16.onnx"
   "prompt_encoder_mask_decoder_fp16.onnx_data|027b457a53f5bd76bb401c59555448451d04b4eab6d2f6a6758406b40133ee2c|https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX/resolve/b9034919d2d898944252ac8984061e0efa48ed21/onnx/prompt_encoder_mask_decoder_fp16.onnx_data"
+  "ppocrv6-small-det.onnx|d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e|https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx/resolve/28fe5895c24fd108c19eb3e8479f4ab385fbfc62/inference.onnx"
+  "ppocrv6-small-rec.onnx|5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634|https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/b8f84f0b80c529de40b4fbb3544b84fa7233a513/inference.onnx"
+  "ppocrv6-small-rec.yml|ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1|https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/b8f84f0b80c529de40b4fbb3544b84fa7233a513/inference.yml"
   # Small ONNX test model (onnx/models, Apache-2.0) for the generic runtime smoke test.
   "mnist-8.onnx|2f06e72de813a8635c9bc0397ac447a601bdbfa7df4bebc278723b958831c9bf|https://github.com/onnx/models/raw/main/validated/vision/classification/mnist/model/mnist-8.onnx"
 )

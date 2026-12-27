@@ -272,6 +272,7 @@ no still is for %1
 no stroke is being drawn
 no style was copied
 no such background
+no text and no plain shapes were found in it
 no track %1 in the project
 no voice-over is recording
 no way to change a gradient: %1
@@ -385,6 +386,7 @@ stop or cancel the voice-over before switching projects
 stop the download first
 strip too wide
 table has %1 rows, expected %2
+take the picture out of its row or column first
 that caption file is too large
 that clip cannot be timed
 that clip has no picture to match
@@ -461,6 +463,7 @@ the model file %1 could not be read: %2
 the model made nothing usable on this device
 the model sent an empty answer
 the model that finds things is not installed
+the model that reads text is not installed
 the node cannot be changed: %1
 the numbers of the ease are out of range
 the old download

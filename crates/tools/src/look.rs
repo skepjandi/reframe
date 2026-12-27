@@ -116,7 +116,7 @@ pub struct Look {
     pub from: Option<Time>,
     pub to: Option<Time>,
     pub count: Option<usize>,
-    /// Or one picture of every shot in this part, with its times and what is wrong with it: black, dark, frozen, blurred. On the timeline, one of every clip on the main track
+    /// Or one picture of every shot in this part, with its times and what is wrong with it: black, dark, frozen, blurred. On the timeline, one of every clip
     pub per_shot: Option<bool>,
     /// Look closer at a part of the picture
     pub area: Option<Area>,

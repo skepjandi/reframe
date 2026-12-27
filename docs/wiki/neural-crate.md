@@ -42,6 +42,9 @@ The crate never downloads. The session collects a download at `part_path` and ha
 | `sam2-1-tiny-picture-graph` | choose | `vision_encoder_fp16.onnx` | 314,925 | Apache-2.0 | tract-onnx |
 | `sam2-1-tiny-choice` | choose | `prompt_encoder_mask_decoder_fp16.onnx_data` | 10,454,016 | Apache-2.0 | tract-onnx |
 | `sam2-1-tiny-choice-graph` | choose | `prompt_encoder_mask_decoder_fp16.onnx` | 229,799 | Apache-2.0 | tract-onnx |
+| `ppocr6-small-lines` | read | `ppocrv6-small-det.onnx` | 9,880,512 | Apache-2.0 | tract-onnx |
+| `ppocr6-small-words` | read | `ppocrv6-small-rec.onnx` | 21,159,378 | Apache-2.0 | tract-onnx |
+| `ppocr6-small-letters` | read | `ppocrv6-small-rec.yml` | 150,579 | Apache-2.0 | (the letters of the one above) |
 | notice: RNNoise weights | denoise | compiled in | - | BSD-3-Clause | nnnoiseless |
 
 The models for `speak` and `paint` are two `[[set]]` entries, `kokoro` and `flux-2-klein`: files that only work together, with the memory they need (`ModelSet::fits`).
@@ -54,6 +57,7 @@ SHA-256 values are in `models.toml`; those for whisper tiny/base and the Silero 
 - **Voice activity.** `SileroVad` returns one probability per 512-sample (32 ms) chunk; `spans_from_probabilities` follows Silero's reference hysteresis (threshold 0.5, negative threshold 0.35, 250 ms minimum speech, 100 ms minimum silence, 30 ms padding). For model-free detection see the energy detector in [`reframe-ai`](./ai-crate.md).
 - **Matting.** `U2NetpMatte` follows rembg's recipe: RGB bilinearly resized to 320x320, divided by the image maximum, mean/std normalised, first network output min-max normalised and resized back to an 8-bit mask. `apply_alpha` multiplies a frame's straight alpha, `refine` is a contrast ramp for edge halos, and `TemporalSmoother` is an exponential filter for video that restarts at size changes or `reset()`.
 - **Choosing** (`choose.rs`). `Chooser` is SAM 2.1 (tiny) in two halves: `look` reads a picture once in a square of 1024, `choose` answers for points and a frame with a square of 256 cells, above zero for the thing. The four files are one download; each graph finds its numbers beside it, so their names must stay. What becomes of an answer is in `crates/session/src/pick/` ([Stills](./stills.md#choosing-a-thing)).
+- **Reading** (`read.rs`). `TextReader` is PP-OCRv6 (small): one network marks the lines in a copy with 1280 pixels, and each line, turned upright, is read by the other at a height of 48 pixels. 50 languages in Latin, Chinese and Japanese letters. The numbers are those of onnxruntime within 3e-5 (2026-12-27).
 - **Denoise.** RNNoise through `nnnoiseless` at 48 kHz (resampled in and out), mono output, same duration. **Weights-provenance caveat:** upstream `xiph/rnnoise` issue #284 reports that the weight licence and training-data provenance are undocumented; distributions treat the weights as BSD-3 or CC0 but this is not confirmed. Hence it is opt-in only and shown as a notice on the About screen. The classical denoiser in `reframe-ai` is the default. Measured on a synthetic fixture: fan-like low-pass noise is reduced about 30x in RMS, while stationary full-band white noise is barely reduced (0.115 to 0.103 RMS), so it is a speech-in-ambient-noise tool, not a general one.
 
 ## Runtime decision (by evidence)

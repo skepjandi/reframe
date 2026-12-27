@@ -38,7 +38,7 @@ pub struct Export {
     pub loudness: Option<f64>,
     /// No canvas background. For `webm-vp9`, `mov-prores4444`, `mkv-ffv1`, `gif` and `webp`
     pub transparent: Option<bool>,
-    /// The stills instead of the video, all under this name. When one breaks a rule, nothing is written
+    /// The stills instead of the video. When one breaks a rule, nothing is written
     pub stills: Option<bool>,
 }
 

@@ -25,6 +25,7 @@ Not verified: a real request to a service, pictures and speech on Windows, Linux
 **Area:** `feat(graphics)`, `feat(app)`, `feat(agent)`
 
 - **Choose a thing** in a photo by pressing on it: add more, take away, or draw a frame around it. It becomes a layer of its own in its exact place, with the gap behind it closed, or it is hidden, kept alone, or changed in light and colour (#321).
+- **Take a flat picture apart:** an old flyer becomes editable text in the nearest font, plain shapes, and what is left. You see and correct the words first. Needs a download of 31 MB; the agent does it with `take_apart`.
 - Works on this device after a download of 78 MB that reframe asks about. The original file stays, and one step back undoes it.
 - The agent does the same with `pick_thing`.
 
