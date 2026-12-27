@@ -362,6 +362,10 @@ impl EditorState {
                 let words = graphic.first_words().unwrap_or("Graphic");
                 ("graphic", words.chars().take(40).collect())
             }
+            ClipKind::Page(page) => {
+                let words = page.first_words().unwrap_or("Page");
+                ("page", words.chars().take(40).collect())
+            }
         };
         let has_audio = match &clip.kind {
             ClipKind::Media { .. } => {
@@ -887,6 +891,9 @@ impl EditorState {
                 ClipKind::Graphic(graphic) if graphic.fit == Fit::Own => {
                     (graphic.width, graphic.height)
                 }
+                ClipKind::Page(page) if page.fit == Fit::Own => page
+                    .size()
+                    .map_or(canvas, |[w, h]| (f64::from(w), f64::from(h))),
                 _ => clip
                     .asset()
                     .and_then(|id| self.assets.get(id))
@@ -896,6 +903,7 @@ impl EditorState {
             natural_size: match &clip.kind {
                 ClipKind::Text(_) | ClipKind::Sticker { .. } => true,
                 ClipKind::Graphic(graphic) => graphic.fit == Fit::Own,
+                ClipKind::Page(page) => page.fit == Fit::Own,
                 _ => false,
             },
             transform,
@@ -952,12 +960,7 @@ impl EditorState {
                 .timeline
                 .tracks()
                 .flat_map(|(t, _)| t.clips.iter())
-                .filter(|c| match &c.kind {
-                    ClipKind::Graphic(graphic) => {
-                        graphic.assets().contains(&id) || graphic.luts().contains(&id)
-                    }
-                    _ => c.asset() == Some(id),
-                })
+                .filter(|clip| clip.uses(id))
                 .count()
         };
         AssetsJson {

@@ -1553,6 +1553,12 @@ fn every_action_errors_typed() {
         ("copy_as", json!({ "format": "svg" }).to_string()),
         ("still_to_video", String::new()),
         ("paste_svg", json!({ "text": "" }).to_string()),
+        ("add_page", json!({ "html": "<script>" }).to_string()),
+        ("set_page", json!({ "html": "<p>" }).to_string()),
+        (
+            "set_page_element",
+            json!({ "element": "title", "html": "" }).to_string(),
+        ),
         ("brush_stroke", json!({ "points": [[1, 1, 1]] }).to_string()),
         ("take_from", json!({ "x": 1, "y": 1 }).to_string()),
         ("clear_brush", String::new()),

@@ -29,6 +29,7 @@ pub mod measure;
 pub mod media;
 pub mod models;
 pub mod opened;
+pub mod page;
 mod photo;
 pub mod pick;
 pub mod pins;

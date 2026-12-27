@@ -10,8 +10,8 @@ use reframe_core::template::{template, template_ids};
 use reframe_session::audio_engine::silent_factory;
 use reframe_session::batch::table_for;
 use reframe_session::state::EditorState;
-use reframe_session::templates::{named_template, shown_controls};
-use serde_json::{Map, Value};
+use reframe_session::templates::named_template;
+use serde_json::Map;
 
 use super::render_cmd::{TimeArg, at, parse_time};
 
@@ -55,12 +55,12 @@ pub enum TemplateCommand {
     Table { folder: PathBuf },
 }
 
-fn parse_set(text: &str) -> Result<(String, String), String> {
+pub(super) fn parse_set(text: &str) -> Result<(String, String), String> {
     let (name, value) = text.split_once('=').ok_or("write it as NAME=VALUE")?;
     Ok((name.trim().to_owned(), value.to_owned()))
 }
 
-fn open(folder: &Path) -> Result<EditorState, String> {
+pub(super) fn open(folder: &Path) -> Result<EditorState, String> {
     let mut state = EditorState::with_audio(silent_factory());
     let opened = state.open_project(folder, false);
     if opened.map_err(|e| e.to_string())?.recoverable_ops > 0 {
@@ -69,20 +69,29 @@ fn open(folder: &Path) -> Result<EditorState, String> {
     Ok(state)
 }
 
-fn set(state: &mut EditorState, clip: Id, values: &[(String, String)]) -> Result<(), String> {
+pub(super) fn set(
+    state: &mut EditorState,
+    clip: Id,
+    values: &[(String, String)],
+) -> Result<(), String> {
     for (name, text) in values {
         let found = state.project().timeline.clip(clip);
-        let control = found.and_then(|clip| match &clip.kind {
-            ClipKind::Graphic(graphic) => graphic.control(name),
-            _ => None,
-        });
+        let controls = found.map(|clip| clip.kind.controls()).unwrap_or_default();
+        let mut controls = controls.into_iter().map(|(control, _)| control);
+        let control = controls.find(|control| control.name == *name);
         let control = control.ok_or_else(|| format!("clip {clip} has no control {name:?}"))?;
-        let value = reframe_session::batch::value_of(state.project(), control, text)
+        let value = reframe_session::batch::value_of(state.project(), &control, text)
             .map_err(|why| format!("{name}: {why}"))?;
         let done = state.set_control(Some(clip), name, value);
         done.map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+pub(super) fn print_controls(kind: &ClipKind) {
+    for (control, value) in kind.controls() {
+        println!("{} = {value}", control.name);
+    }
 }
 
 pub fn run(command: TemplateCommand) -> Result<(), String> {
@@ -139,18 +148,9 @@ pub fn run(command: TemplateCommand) -> Result<(), String> {
                 state.save_project().map_err(|e| e.to_string())?;
             }
             let found = state.project().timeline.clip(clip);
-            let Some(ClipKind::Graphic(graphic)) = found.map(|clip| &clip.kind) else {
-                return Err(format!("clip {clip} is not a graphic"));
-            };
-            if let Value::Array(controls) = shown_controls(graphic) {
-                for control in controls {
-                    println!(
-                        "{} = {}",
-                        control["name"].as_str().unwrap_or(""),
-                        control["value"]
-                    );
-                }
-            }
+            let kind = found.map(|clip| &clip.kind);
+            let kind = kind.filter(|kind| matches!(kind, ClipKind::Graphic(_)));
+            print_controls(kind.ok_or_else(|| format!("clip {clip} is not a graphic"))?);
             Ok(())
         }
         TemplateCommand::Save { folder, clip, out } => {

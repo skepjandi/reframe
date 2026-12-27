@@ -15,6 +15,22 @@ All notable changes to reframe are documented here.
 - **Six more skills are in the app:** `cinetic-studio` for launch films and moving type, `motion-design`, `animation-principles`, `motion-art-direction`, `shot-composition` and `beat-sync-editing`. Each names its author and licence, and can be read and switched off in *Skills*.
 - **They stay up to date between versions of the app:** *Look for newer versions* in *Skills*, or a switch that does it once a day (off at first). They come from reframe's own repository, after a person has read what changed.
 - For maintainers: `cargo xtask skills` loads the authors' newest texts, and a weekly workflow opens an issue when something changed.
+### fix(assistant): a message on D-Bus could cut the app off from the keyring on Linux
+
+**Area:** `fix(assistant)`
+
+- `zbus` 6.9.0 fixes RUSTSEC-2026-0724. Only Linux was affected: another program could have ended the connection that keeps your keys in the keyring until the next start.
+### feat(core): scenes in HTML and CSS in the project
+
+**Area:** `feat(core)`, `feat(session)`, `feat(cli)`
+
+- **A page is a clip like any other:** move, trim, split, change the speed, undo. The page is kept as plain HTML in the project file (#357).
+- **Texts with `data-control` and CSS variables can be changed by name,** also with a table that makes one video per row. The value is written into the HTML and nothing else changes.
+- `reframe page add`, `set` and `show`; `reframe template table` lists the names of pages too.
+- A project with a page that is refused opens and says why, and the pictures of that page stay in the project.
+
+Not built yet: pages are not drawn, neither in the player nor in the exported video.
+
 ### feat(app): change a picture by saying what to change
 
 **Area:** `feat(app)`, `feat(session)`, `feat(assistant)`

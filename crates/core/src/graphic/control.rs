@@ -196,6 +196,14 @@ impl Graphic {
         self.controls.iter().find(|control| control.name == name)
     }
 
+    /// Every control with what it stands at.
+    pub fn controls_now(&self) -> Vec<(Control, Value)> {
+        let controls = self.controls.iter();
+        controls
+            .map(|control| (control.clone(), self.control_value(control)))
+            .collect()
+    }
+
     /// What a control stands at: a text, a list of texts, a number, a colour, an asset or `null`, on
     /// or off, the name of a choice or `null` when what is there is none of them, or a table.
     pub fn control_value(&self, control: &Control) -> Value {

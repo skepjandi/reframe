@@ -73,7 +73,7 @@ fn files(state: &EditorState, args: &FindMedia) -> Vec<File> {
             kind,
             info: state.asset_info(asset.id)?.clone(),
             generated: asset.made.is_some(),
-            used: clips.filter(|clip| clip.asset() == Some(asset.id)).count(),
+            used: clips.filter(|clip| clip.uses(asset.id)).count(),
             captions: cues
                 .map(|cue| (cue.start, cue.end, cue.text.clone()))
                 .collect(),

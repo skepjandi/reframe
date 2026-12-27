@@ -52,7 +52,7 @@ impl Renderer {
             let mut picture = stack.beside(Raster::new(ctx.w, ctx.h)?);
             // The time inside a graphic is part of its movement, the time inside a video is not.
             let source = match clip.kind {
-                ClipKind::Graphic(_) => Ticks(rel_src.0 + moment - rel_vis.0),
+                ClipKind::Graphic(_) | ClipKind::Page(_) => Ticks(rel_src.0 + moment - rel_vis.0),
                 _ => rel_src,
             };
             let vis = Ticks(moment);

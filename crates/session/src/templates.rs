@@ -7,10 +7,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use reframe_core::clip::ClipKind;
-use reframe_core::graphic::Graphic;
 use reframe_core::graphic::control::{Control, ControlKind};
 use reframe_core::template::{MAX_TEMPLATE_BYTES, Template, template, template_ids};
-use reframe_core::{Clip, Id, Operation, Ticks};
+use reframe_core::{Id, Operation, Ticks};
 use serde_json::{Value, json};
 
 use crate::actions::Outcome;
@@ -33,12 +32,12 @@ fn to_text(template: &Template) -> Result<String> {
     serde_json::to_string_pretty(template).map_err(|e| AppError::invalid(e.to_string()))
 }
 
-/// The controls as a list for people and agents, with what they stand at.
-pub fn shown_controls(graphic: &Graphic) -> Value {
-    let shown = |control: &Control| {
+/// Controls as a list for people and agents, with what they stand at.
+pub fn shown_controls(controls: &[(Control, Value)]) -> Value {
+    let shown = |(control, value): &(Control, Value)| {
         let mut out = json!({
             "name": control.name,
-            "value": graphic.control_value(control),
+            "value": value,
             "fact": control.fact,
         });
         let kind = match &control.kind {
@@ -61,7 +60,7 @@ pub fn shown_controls(graphic: &Graphic) -> Value {
         out["kind"] = kind.into();
         out
     };
-    graphic.controls.iter().map(shown).collect()
+    controls.iter().map(shown).collect()
 }
 
 fn listed(id: &str, template: &Template, own: bool) -> Value {
@@ -71,15 +70,8 @@ fn listed(id: &str, template: &Template, own: bool) -> Value {
         "description": template.description,
         "own": own,
         "duration": template.duration.0,
-        "controls": shown_controls(&template.graphic),
+        "controls": shown_controls(&template.graphic.controls_now()),
     })
-}
-
-fn graphic_of(clip: &Clip) -> Option<&Graphic> {
-    match &clip.kind {
-        ClipKind::Graphic(graphic) => Some(graphic),
-        _ => None,
-    }
 }
 
 impl EditorState {
@@ -181,15 +173,18 @@ impl EditorState {
         Ok(self.selecting(made))
     }
 
-    /// The controls of a graphic clip. Nothing for another clip.
+    /// The controls of a graphic or a page, and why a page is not shown. Nothing for another clip.
     pub fn controls(&self, clip: Option<Id>) -> Result<Outcome> {
         let clip = self.clip(self.primary_or(clip)?)?;
-        let Some(graphic) = graphic_of(&clip) else {
-            return Ok(Outcome::none());
+        let problem = match &clip.kind {
+            ClipKind::Graphic(_) => None,
+            ClipKind::Page(page) => page.problem(),
+            _ => return Ok(Outcome::none()),
         };
         Ok(Outcome::data(json!({
             "clip": clip.id.0,
-            "controls": shown_controls(graphic),
+            "controls": shown_controls(&clip.kind.controls()),
+            "problem": problem,
         })))
     }
 

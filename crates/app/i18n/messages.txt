@@ -155,6 +155,7 @@ clip %1 has too many effects
 clip %1 is gone
 clip %1 is linked to or grouped with this one and held in place by the main track: move that clip instead, unlink it, or move this one alone
 clip %1 is not a graphic
+clip %1 is not a page
 clip %1 is on a track of the wrong kind for its content
 clip %1 names asset %2, which does not exist
 clip %1 received a cutout mask of %2x%3, expected %4x%5
@@ -364,6 +365,7 @@ select a picture to crop
 select a shape or a text first
 select a text in the graphic first
 select a text or sticker placed over the thing it should follow
+select an HTML scene first
 select combined shapes first
 select one layer to paint on first
 select one path or shape first
@@ -488,6 +490,8 @@ the old download
 the operation was cancelled
 the other job
 the output is too large
+the page has no element with the id %1
+the page is not shown: %1
 the patch does not match the project it is applied to
 the path has no points
 the picture could not be added

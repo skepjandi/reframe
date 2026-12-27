@@ -616,6 +616,7 @@ impl Project {
             timeline.tracks().any(|(track, _)| {
                 track.clips.iter().any(|clip| match &clip.kind {
                     ClipKind::Graphic(graphic) => graphic.needs_v8(),
+                    ClipKind::Page(_) => true,
                     ClipKind::Text(content) => content.needs_v8(),
                     ClipKind::Compound { timeline } => newer(timeline),
                     _ => false,
@@ -1010,7 +1011,7 @@ fn allowed_on_track(ctx: &Ctx<'_>, clip: &Clip, kind: TrackKind) -> Result<bool,
         }
         (ClipKind::Freeze { asset, .. }, TrackKind::Main | TrackKind::Overlay) => visual(*asset)?,
         (
-            ClipKind::Compound { .. } | ClipKind::Graphic(_),
+            ClipKind::Compound { .. } | ClipKind::Graphic(_) | ClipKind::Page(_),
             TrackKind::Main | TrackKind::Overlay,
         ) => true,
         (ClipKind::Sticker { asset }, TrackKind::Overlay) => visual(*asset)?,
@@ -1042,6 +1043,19 @@ fn validate_clip(
             field(id, check(*source_time >= Ticks::ZERO, "source_time"))?;
         }
         ClipKind::Compound { timeline } => validate_timeline(ctx, timeline, depth + 1)?,
+        ClipKind::Page(page) => {
+            field(id, page.validate())?;
+            // What a page that is not shown mentions may be anything.
+            let shown = page.problem().is_none();
+            for asset in page.assets().into_iter().filter(|_| shown) {
+                if ctx.asset_of(id, asset)?.kind != AssetKind::Image {
+                    return Err(ProjectError::WrongAssetKind {
+                        owner: id.0,
+                        asset: asset.0,
+                    });
+                }
+            }
+        }
         ClipKind::Graphic(graphic) => {
             graphic.validate().map_err(|(node, field)| {
                 let owner = if node.0 == 0 { id.0 } else { node.0 };
@@ -1084,7 +1098,10 @@ fn validate_timing_props(clip: &Clip) -> Result<(), ProjectError> {
     let id = clip.id;
     let speed_applies = matches!(
         clip.kind,
-        ClipKind::Media { .. } | ClipKind::Sticker { .. } | ClipKind::Compound { .. }
+        ClipKind::Media { .. }
+            | ClipKind::Sticker { .. }
+            | ClipKind::Compound { .. }
+            | ClipKind::Page(_)
     );
     if !speed_applies && !clip.speed.is_default() {
         return Err(ProjectError::InvalidField {

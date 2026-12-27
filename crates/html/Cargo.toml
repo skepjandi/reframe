@@ -1,0 +1,23 @@
+[package]
+name = "reframe-html"
+description = "What an HTML page in a project may contain. Reads and refuses; draws nothing. No network, no Qt"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "reframe_html"
+
+[dependencies]
+# The same reader of CSS as the engine's (Stylo), so both see the same tokens.
+cssparser = "0.38"
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

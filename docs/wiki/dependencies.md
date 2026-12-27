@@ -32,6 +32,7 @@
 | `pollster` | 1.0.3 | MIT/Apache-2.0 | 34.5M | 2026-11 | Waits for the two asynchronous calls that open a graphics card |
 | `candle-core`, `candle-nn` | 0.11.1 | MIT/Apache-2.0 | 5.8M, 4.7M | 2026-10 | Runs the models that make pictures and speech (`reframe-generate`), on Metal or the processor. By Hugging Face. Pre-1.0: only that crate uses it. Brings `gemm`, which needs `paste` (unmaintained, ignored in `deny.toml`). Why not another: [Generate Crate](./generate-crate.md#why-candle) |
 | `tokenizers` | 0.23 | Apache-2.0 | 25M | 2026-12 | Splits the words for the picture model. By Hugging Face, in the tree through candle anyway; with `fancy-regex`, so no C code |
+| `cssparser` | 0.38 | MPL-2.0 | 158M | 2026-09 | Splits the styles of HTML pages into tokens (`reframe-html`). By Servo; Firefox and Stylo use it, so the check and the engine read the same tokens |
 | `flate2` | 1 | MIT/Apache-2.0 | 322M | 2026-11 | Unpacks the dictionary for speech; already in the tree |
 | `sysinfo` | 0.38 | MIT | 75M | 2026-11 | How much memory the device has, before a large model is offered (`reframe-neural`), and how much is free while one works (`reframe-generate`); `system` and `apple-app-store` only. 0.40 needs a newer Rust |
 | `cxx` | 1.0.205 | MIT/Apache-2.0 | 13.5M | 2026-10 | Rust–C++ bridge (via `cxx-qt`) |

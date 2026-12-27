@@ -34,6 +34,7 @@ reframe has no server and no account, so the attack surface is **files the user 
 - **Decompression and parser bombs.** Probe before decode; refuse absurd dimensions, durations and stream counts; cap subtitle file size and cue count.
 - **Atomic writes.** `*.part` then rename; a crash leaves the previous file intact.
 - **Never execute.** Nothing from a project, template, pack or media file is run as code, interpreted as a command or fetched as a URL.
+- **HTML pages are data.** A page may contain only what `reframe-html` knows: no scripts, no addresses but the pictures of the project, limits on everything that costs time. It is checked wherever a page comes in ([HTML Pages](./html-pages.md)). The engine that will draw them (#358) comes without a script engine and without its network part.
 
 ## Network
 

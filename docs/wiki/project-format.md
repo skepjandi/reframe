@@ -95,9 +95,9 @@ Clip {
 
 Defaults are omitted from the file (`skip_serializing_if`), so a plain clip is `{id, kind, start, duration, trim_in}`.
 
-**Clip kinds** (`kind.type`): `media {asset}` (video, image or audio asset), `text {…TextContent}`, `sticker {asset}`, `effect` (adjustment layer: its effects, filter and adjustments apply to everything below), `compound {timeline}` (a nested timeline, nesting depth at most 4), `freeze {asset, source_time}`, `graphic {…Graphic}` (a vector scene, see [Graphic clips](#graphic-clips)).
+**Clip kinds** (`kind.type`): `media {asset}` (video, image or audio asset), `text {…TextContent}`, `sticker {asset}`, `effect` (adjustment layer: its effects, filter and adjustments apply to everything below), `compound {timeline}` (a nested timeline, nesting depth at most 4), `freeze {asset, source_time}`, `graphic {…Graphic}` (a vector scene, see [Graphic clips](#graphic-clips)), `page {html, fit?, source?}` (a scene in HTML and CSS, see [Pages](#pages)).
 
-**Track placement:** main and overlay tracks take video/image media, freeze, compound and graphic clips; overlay additionally takes text, sticker and effect clips; audio tracks take audio assets and video clips carrying `audio.extracted_from`.
+**Track placement:** main and overlay tracks take video/image media, freeze, compound, graphic and page clips; overlay additionally takes text, sticker and effect clips; audio tracks take audio assets and video clips carrying `audio.extracted_from`.
 
 **TextContent:** `text, font_family, size, color, fill?, weight, stroke{color,width}?, outlines[], shadow{color,dx,dy,blur}?, background{color,padding,corner_radius}?, align, letter_spacing, line_spacing, italic, underline, spans[], area?, max_lines?, balance, path?, preset?, char_animation{id,stagger}?`.
 
@@ -117,6 +117,15 @@ Defaults are omitted from the file (`skip_serializing_if`), so a plain clip is `
 **Keyframes.** `KeyframeTrack<T>` holds up to 4096 keys `{time, value, interpolation}` with strictly increasing times; `sample(t)` holds the first value before the first key and the last after the last, returns a key's value exactly at the key, and between keys applies the *earlier* key's interpolation ([Eases](#animations)). A `value` (`KeyValue`) is a number, `true`/`false`, `{"color": "#RRGGBBAA"}` or `{"point": [x, y]}`; every key must hold the kind its property takes (`PropertyPath::kind`). Colours blend in OKLab with premultiplied alpha, points by component, and a switch holds its value until the next key. The only points are the positions of nodes in [graphic clips](#graphic-clips). Animatable paths (`PropertyPath`, serialized as text): `opacity`, `transform.position_x|position_y|scale_x|scale_y|rotation|crop.left|crop.top|crop.right|crop.bottom`, `audio.volume`, `audio.pan`, `adjust.<param>`, `effect.<uid>.<param>`, `mask.<param>`, the switches `transform.flip_h|flip_v`, and the colour `text.color` (text clips only). `slice` and `shifted` re-base tracks for splits and trims.
 
 **Effects.** Effect ids are plain strings (`valid_identifier`); the engine and effect crates define them. Core checks syntax and finiteness always, and ranges/known ids when an `EffectRegistry` is supplied (`apply_with`, `Project::validate_with`; `StaticRegistry` is provided). At most 32 effects per clip, 64 params per effect.
+
+### Pages
+
+A `page` clip (v8) is a scene in HTML with CSS animations: `{html, fit?: canvas | own, source? {file, credit?}}`. **The text is the only truth.** Its size, its length and everything that can be changed by name are found in the text by the checker (`reframe-html`) and are in no field of their own. The text has at most 256 KB.
+
+- **Pictures** are `media:<id>` of the project's media and must be images of the project. What a page shows cannot be removed from the project.
+- **What can be changed by name** are the texts with `data-control="Name"`, the CSS variables on `:root` (`--title-color` is shown as "Title color") and the pictures, named by the `id` of the nearest element. `set_control` writes the new value into the text, at that place only. A value that would bring in anything else, such as a second declaration, is refused.
+- **Time.** A page has a time of its own, like a compound clip: `trim_in` and `speed` say which moment is shown, so a split goes on where it stopped. After the last animation it stands still; its length counts an endless animation once. Seconds in CSS become ticks in one place (`page::ticks`).
+- **Refused pages.** No operation brings one in. A project that has one all the same, from a newer version or changed by hand, opens and keeps it: the clip stays empty and `controls` and the message on opening say why, with the line. Media that its text mentions stays in the project.
 
 ### Graphic clips
 
@@ -422,6 +431,9 @@ Every change is an `Operation` (serde: `{"op": "snake_case_name", …fields}`), 
 | `add_template` | `track`, `start`, `duration?`, `template`, `values?` | see Templates |
 | `set_control` | `clip`, `name`, `value` | writes what the control points at |
 | `set_controls` | `clip`, `controls` | none makes it a plain graphic |
+| `set_page` | `clip`, `html`, `fit?` | another page in place of this one (v8) |
+| `set_page_element` | `clip`, `element`, `html` | HTML in the place of the element with this `id`; nothing takes it away |
+| `set_page_picture` | `clip`, `old`, `new` | another picture wherever the page shows `old` |
 | `batch` | `ops[]` | all or nothing, one undo step; at most 10,000 operations, 4 levels deep |
 | `restore` | `patch` | the inverse of everything else; also valid input |
 
@@ -456,6 +468,8 @@ Compound clips' inner clips are edited by ungrouping first.
 | `reframe ops apply <folder> <ops.json> [--dry-run]` | apply an operation (or an array, or `{"ops": […]}`) as one undo step; written only if all succeed |
 | `reframe captions import <folder> <file> [--format srt\|vtt\|lrc\|ass] [--replace]` | add cues |
 | `reframe captions export <folder> <file> [--format …]` | write cues (atomic) |
+| `reframe page add <folder> <file.html> [--at t] [--own] [--set NAME=VALUE]` | put a page on the timeline, for as long as it moves |
+| `reframe page set <folder> --clip <id> [--html file] [--element ID=file] [--set NAME=VALUE]` / `reframe page show <folder> --clip <id>` | change a page or an element of it, or list what can be changed by name; print its HTML |
 | `reframe smart <folder> beats <clip>` / `silence <clip> [--min-seconds n]` / `scenes <clip>` | mark the beats, the edges of silent stretches or the scene changes a clip plays, where they are on the timeline |
 | `reframe smart <folder> remove-silences <clip>` | cut the silent stretches out of a clip |
 | `reframe smart <folder> stabilize|deflicker|reframe|slowmo <clip>` / `colormatch <clip> <reference-asset>` | the same actions as the app's Smart panel (`reframe-session`): analyze a clip and apply validated smart-processing, crop-keyframe or adjustment operations |

@@ -18,8 +18,9 @@
 //!   again and keeps the values beside the project ([`crate::analysis`]).
 //!   `animation_in`, `animation_out` and `animation_loop` become the list `animations`.
 //!   The `bold` switch of text becomes `weight`.
-//! * v7 -> v8: version stamp only; v8 adds the optional `kind` of a project. A file without anything
-//!   of v8 says with `min_version` that v7 can read it.
+//! * v7 -> v8: version stamp only; v8 adds the optional `kind` of a project, `page` clips and more
+//!   that is left out when it is not used. A file without anything of v8 says with `min_version`
+//!   that v7 can read it.
 
 use serde_json::{Value, json};
 

@@ -709,3 +709,45 @@ fn skills_are_installed_only_after_a_yes() {
     assert_eq!(reframe(&["skill", "check", place]).status.code(), Some(2));
     assert_eq!(reframe(&["skill", "install"]).status.code(), Some(2));
 }
+
+#[cfg(feature = "render")]
+#[test]
+fn a_page_is_added_changed_and_printed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = tmp.path().join("p.reframe");
+    let folder = folder.to_str().unwrap();
+    assert!(reframe(&["new", folder]).status.success());
+    let html = "<!doctype html>\n<html>\n<head>\n<meta name=\"size\" content=\"1280x720\">\n\
+                <style>:root { --accent: #ffcc00; }</style>\n</head>\n<body>\n\
+                <h1 id=\"title\" data-control=\"Title\">One</h1>\n</body>\n</html>\n";
+    let file = tmp.path().join("page.html");
+    std::fs::write(&file, html).unwrap();
+    let file = file.to_str().unwrap();
+
+    let added = reframe(&[
+        "page",
+        "add",
+        folder,
+        file,
+        "--at",
+        "1.5",
+        "--set",
+        "Title=Two",
+    ]);
+    assert!(added.status.success(), "{added:?}");
+    let said = String::from_utf8(added.stdout).unwrap();
+    let clip = said.trim().strip_prefix("added clip ").unwrap();
+    let shown = reframe(&["page", "show", folder, "--clip", clip]);
+    let shown = String::from_utf8(shown.stdout).unwrap();
+    assert_eq!(shown, html.replace("One", "Two"));
+
+    let color = "Accent=#FF0000FF";
+    let changed = reframe(&["page", "set", folder, "--clip", clip, "--set", color]);
+    let said = String::from_utf8(changed.stdout).unwrap();
+    assert_eq!(said, "Title = \"Two\"\nAccent = \"#FF0000FF\"\n");
+
+    std::fs::write(file, html.replace("<body>", "<body><script></script>")).unwrap();
+    let refused = reframe(&["page", "set", folder, "--clip", clip, "--html", file]);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("line "));
+}

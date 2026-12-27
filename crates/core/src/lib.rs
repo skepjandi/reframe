@@ -36,6 +36,7 @@ pub mod motion;
 pub mod op;
 pub mod origin;
 pub mod otio;
+pub mod page;
 pub mod pin;
 pub mod placed;
 pub mod project;

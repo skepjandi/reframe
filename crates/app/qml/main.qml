@@ -1006,7 +1006,10 @@ ApplicationWindow {
         if (fonts.length > 0)
             shell.toasts.show((fonts.length === 1 ? qsTr("Missing font: %1. Another one is shown until you import it")
                                                     : qsTr("Missing fonts: %1. Others are shown until you import them")).arg(fonts.join(", ")), "info")
-        var skipped = unavailable.filter(function (part) { return part.what !== "font" }).length
+        var pages = unavailable.filter(function (part) { return part.what === "page" })
+        if (pages.length > 0)
+            shell.toasts.show(qsTr("An HTML scene is not shown: %1").arg(pages[0].id), "info")
+        var skipped = unavailable.filter(function (part) { return part.what !== "font" && part.what !== "page" }).length
         if (skipped > 0)
             shell.toasts.show(skipped === 1 ? qsTr("1 effect or animation needs a newer Reframe. Kept in the project, left out of the picture")
                               : qsTr("%n effects or animations need a newer Reframe. Kept in the project, left out of the picture", "", skipped), "info")
