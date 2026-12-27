@@ -3,16 +3,17 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use reframe_core::clip::Clip;
+use reframe_core::clip::{Clip, ClipKind};
 use reframe_core::graphic::Fit;
 use reframe_core::page::Page;
+use reframe_core::project::{Id, Project};
 use reframe_core::time::{TICKS_PER_SECOND, Ticks};
 use reframe_frame::Frame;
-use reframe_page::{MAX_SIDE, Props, Stage};
+use reframe_page::{MAX_SIDE, PageError, Placed, Props, Stage};
 
 use crate::error::{RenderError, Result};
 use crate::graphic::{MAX_PIXELS, zoom_step};
-use crate::renderer::{Ctx, Renderer};
+use crate::renderer::{Ctx, Quality, Renderer};
 use crate::source::{self, lock};
 
 /// Several frames are drawn at once, and several clips can be pages.
@@ -59,6 +60,27 @@ impl Stages {
     }
 }
 
+/// Where the parts of a page are.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Boxes {
+    /// What the page is laid out for. The places are in its pixels.
+    pub size: [u32; 2],
+    /// Pixels of the canvas for one of the page, before the clip is moved or scaled.
+    pub by: f64,
+    pub elements: Vec<Placed>,
+}
+
+fn seconds(at: Ticks) -> f64 {
+    at.0 as f64 / TICKS_PER_SECOND as f64
+}
+
+fn failed(clip: &Clip, source: PageError) -> RenderError {
+    RenderError::Page {
+        clip: clip.id.0,
+        source,
+    }
+}
+
 /// The size a page is laid out for on a canvas of another shape: the shorter sides match.
 fn laid_out(page: [u32; 2], canvas: [f64; 2]) -> [u32; 2] {
     let shorter = f64::from(page[0].min(page[1]));
@@ -78,12 +100,57 @@ impl Renderer {
         at: Ticks,
         zoom: f64,
     ) -> Result<Option<(Arc<Frame>, f64)>> {
+        let Some((key, mut stage, by)) = self.page_stage(ctx, clip, page, at, zoom)? else {
+            return Ok(None);
+        };
+        let width = f64::from(key.layout[0]) * by;
+        let frame = stage.frame(seconds(at));
+        lock(&self.state).pages.put(key, stage);
+        let frame = frame.map_err(|source| failed(clip, source))?;
+        let density = f64::from(frame.width()) / width;
+        Ok(Some((frame, density)))
+    }
+
+    /// Where the elements of a page are that have a name, at `t` on the timeline. `None` for another
+    /// clip, and for a page that is not allowed.
+    pub fn page_boxes(&self, project: &Project, clip: Id, t: Ticks) -> Result<Option<Boxes>> {
+        let found = project.timeline.clip(clip);
+        let clip = found.ok_or(RenderError::NoSuchClip(clip.0))?;
+        let ClipKind::Page(page) = &clip.kind else {
+            return Ok(None);
+        };
+        let quality = Quality {
+            scale: self.options.preview_scale,
+            use_proxies: self.options.use_proxies,
+        };
+        let ctx = self.ctx(project, quality, self.next_render());
+        let rel = Ticks(t.0.saturating_sub(clip.start.0).clamp(0, clip.duration.0));
+        let at = self.query_time(clip, rel)?;
+        let Some((key, mut stage, by)) = self.page_stage(&ctx, clip, page, at, 1.0)? else {
+            return Ok(None);
+        };
+        let size = key.layout;
+        let elements = stage.boxes(seconds(at));
+        lock(&self.state).pages.put(key, stage);
+        let elements = elements.map_err(|source| failed(clip, source))?;
+        Ok(Some(Boxes { size, by, elements }))
+    }
+
+    /// A stage for the page that is at `at` or before, and the pixels of the canvas for one of the
+    /// page.
+    fn page_stage(
+        &self,
+        ctx: &Ctx<'_>,
+        clip: &Clip,
+        page: &Page,
+        at: Ticks,
+        zoom: f64,
+    ) -> Result<Option<(Key, Stage, f64)>> {
         let Some(own) = page.size() else {
             return Ok(None);
         };
         let canvas = &ctx.project.canvas;
         let canvas = [f64::from(canvas.width), f64::from(canvas.height)];
-        // Canvas pixels for one of the page.
         let (layout, by) = match page.fit {
             Fit::Canvas => {
                 let layout = laid_out(own, canvas);
@@ -99,27 +166,19 @@ impl Renderer {
             layout,
             scale,
         };
-        let seconds = at.0 as f64 / TICKS_PER_SECOND as f64;
-        let failed = |source| RenderError::Page {
-            clip: clip.id.0,
-            source,
-        };
-        let kept = lock(&self.state).pages.take(&key, seconds);
-        let mut stage = match kept {
+        let kept = lock(&self.state).pages.take(&key, seconds(at));
+        let stage = match kept {
             Some(stage) => stage,
             None => {
                 let props = Props {
                     fonts: reframe_fx::text::own_fonts(),
                     pictures: self.page_pictures(ctx, clip, page)?,
                 };
-                Stage::new(page.html(), Some(layout), scale, props).map_err(failed)?
+                let stage = Stage::new(page.html(), Some(layout), scale, props);
+                stage.map_err(|source| failed(clip, source))?
             }
         };
-        let frame = stage.frame(seconds);
-        lock(&self.state).pages.put(key, stage);
-        let frame = frame.map_err(failed)?;
-        let density = f64::from(frame.width()) / (f64::from(layout[0]) * by);
-        Ok(Some((frame, density)))
+        Ok(Some((key, stage, by)))
     }
 
     /// Videos and animated pictures show their first one.

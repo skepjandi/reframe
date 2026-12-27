@@ -4,12 +4,13 @@
 //! A [`Stage`] shows one page in one size. Its engine works in a thread of its own: a page that
 //! makes it crash or never finish costs that thread and nothing else.
 
+mod boxes;
 mod engine;
 mod loading;
 mod painter;
 
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
 use reframe_frame::Frame;
@@ -50,10 +51,46 @@ pub struct Props {
     pub pictures: Vec<(u64, Arc<Frame>)>,
 }
 
+/// An element that has a name or words of its own, at one time. In pixels of the page.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Placed {
+    pub id: Option<String>,
+    /// Its `data-control`.
+    pub control: Option<String>,
+    /// Directly in it, not in elements inside, with one space between them. As they are written:
+    /// `text-transform` does not count.
+    pub words: String,
+    /// Left, top, width and height, before `transform` moves, turns or scales it.
+    pub rect: [f64; 4],
+    /// `x' = a x + c y + e`, `y' = b x + d y + f`: all CSS transforms of the element and of those
+    /// around it.
+    pub transform: [f64; 6],
+    /// Left, top, width and height of what `overflow` of the elements around leaves, as it is seen.
+    /// `None` when none of them cuts.
+    pub cut: Option<[f64; 4]>,
+    pub font_size: f64,
+    /// Of the words. See-through when a gradient fills them.
+    pub color: [u8; 4],
+    /// With those of the elements around.
+    pub opacity: f64,
+}
+
+impl Placed {
+    /// The corners as they are seen, clockwise from the left top one.
+    pub fn corners(&self) -> [[f64; 2]; 4] {
+        let [left, top, width, height] = self.rect;
+        let [a, b, c, d, e, f] = self.transform;
+        let (right, bottom) = (left + width, top + height);
+        [[left, top], [right, top], [right, bottom], [left, bottom]]
+            .map(|[x, y]| [a * x + c * y + e, b * x + d * y + f])
+    }
+}
+
+type Work = Box<dyn FnOnce(&mut engine::Engine) + Send>;
+
 /// One page in one size.
 pub struct Stage {
-    ask: Sender<f64>,
-    answer: Receiver<Result<Arc<Frame>>>,
+    ask: Sender<Work>,
     last: Option<(f64, Arc<Frame>)>,
     broken: Option<PageError>,
     /// Without an animation all pictures are the same.
@@ -72,15 +109,12 @@ impl Stage {
         let layout = layout.unwrap_or([page.width, page.height]);
         let longer = f64::from(layout[0].max(layout[1]).max(1));
         let scale = scale.clamp(1.0 / 64.0, MAX_SIDE / longer);
-        let (ask, asked) = channel();
-        let (answers, answer) = channel();
+        let (ask, asked) = channel::<Work>();
         let html = html.to_owned();
         let work = move || {
             let mut engine = engine::Engine::new(html, layout, scale, &props);
-            for seconds in asked {
-                if answers.send(engine.frame(seconds)).is_err() {
-                    return;
-                }
+            for work in asked {
+                work(&mut engine);
             }
         };
         let thread = std::thread::Builder::new()
@@ -89,7 +123,6 @@ impl Stage {
         thread.spawn(work).map_err(|_| PageError::Crashed)?;
         Ok(Stage {
             ask,
-            answer,
             last: None,
             broken: None,
             stands_still: page.seconds == 0.0,
@@ -109,33 +142,59 @@ impl Stage {
     /// [`PageError::TooMuch`] at this time. [`PageError::TooSlow`] and [`PageError::Crashed`], and
     /// the same again from then on.
     pub fn frame(&mut self, seconds: f64) -> Result<Arc<Frame>> {
-        let seconds = match self.stands_still {
-            true => 0.0,
-            false => seconds.clamp(0.0, reframe_html::MAX_SECONDS),
-        };
-        if let Some(error) = &self.broken {
-            return Err(error.clone());
-        }
+        let seconds = self.moment(seconds);
         if let Some((at, frame)) = &self.last
             && *at == seconds
+            && self.broken.is_none()
         {
             return Ok(Arc::clone(frame));
         }
-        let answer = match self.ask.send(seconds) {
-            Ok(()) => self.answer.recv_timeout(PATIENCE),
+        let frame = self.ask(move |engine| engine.frame(seconds))??;
+        self.last = Some((seconds, Arc::clone(&frame)));
+        Ok(frame)
+    }
+
+    /// The elements with a name or words at a time, in the order in which they are drawn. Those that
+    /// are not shown (`display: none`) and parts of an `<svg>` are left out.
+    ///
+    /// # Errors
+    /// [`PageError::TooSlow`] and [`PageError::Crashed`], and the same again from then on.
+    pub fn boxes(&mut self, seconds: f64) -> Result<Vec<Placed>> {
+        let seconds = self.moment(seconds);
+        self.ask(move |engine| engine.boxes(seconds))
+    }
+
+    fn moment(&self, seconds: f64) -> f64 {
+        match self.stands_still {
+            true => 0.0,
+            false => seconds.clamp(0.0, reframe_html::MAX_SECONDS),
+        }
+    }
+
+    fn ask<T: Send + 'static>(
+        &mut self,
+        work: impl FnOnce(&mut engine::Engine) -> T + Send + 'static,
+    ) -> Result<T> {
+        if let Some(error) = &self.broken {
+            return Err(error.clone());
+        }
+        let (answers, answer) = channel();
+        let work = Box::new(move |engine: &mut engine::Engine| {
+            // Nobody waits any more when it took too long.
+            let _ = answers.send(work(engine));
+        });
+        let answer = match self.ask.send(work) {
+            Ok(()) => answer.recv_timeout(PATIENCE),
             Err(_) => Err(RecvTimeoutError::Disconnected),
         };
-        let result = match answer {
-            Ok(result) => result,
+        answer.map_err(|error| {
             // The thread cannot be ended from here. It ends when it is done, as nobody asks again.
-            Err(RecvTimeoutError::Timeout) => Err(PageError::TooSlow),
-            Err(RecvTimeoutError::Disconnected) => Err(PageError::Crashed),
-        };
-        match &result {
-            Ok(frame) => self.last = Some((seconds, Arc::clone(frame))),
-            Err(PageError::TooMuch(_)) => {}
-            Err(error) => self.broken = Some(error.clone()),
-        }
-        result
+            let error = match error {
+                RecvTimeoutError::Timeout => PageError::TooSlow,
+                RecvTimeoutError::Disconnected => PageError::Crashed,
+            };
+            self.broken = Some(error.clone());
+            error
+        })
     }
 }

@@ -27,6 +27,8 @@ image = { version = "0.25", default-features = false, features = ["bmp"] }
 kurbo = "0.13"
 parley = { version = "=0.14.0", default-features = false, features = ["std"] }
 peniko = "0.6"
+# Styles of elements as Blitz has them: its version.
+stylo = { version = "=0.26.0", default-features = false }
 reframe-frame = { path = "../frame" }
 reframe-html = { path = "../html" }
 thiserror.workspace = true

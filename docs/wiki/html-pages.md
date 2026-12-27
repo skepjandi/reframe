@@ -75,6 +75,7 @@ The end of the last animation: delay and duration times rounds. An endless one c
 - **The time is that of the clip:** trim, speed, reverse and freeze work as with a video. After the last animation the page stands still.
 - **`canvas`** lays the page out again for the shape of the project, the shorter sides matching. **`own`** keeps the shape of the page.
 - **Sharp when enlarged:** drawn at the size it is shown at, in steps, as graphics are.
+- **Where things are:** `Stage::boxes(seconds)` gives each element with an `id`, a `data-control` or words of its own: its place with all CSS transforms, what `overflow` leaves of it, and size, colour and opacity of the words, in the order in which they are drawn. `Renderer::page_boxes` does the same for a clip at a time of the timeline.
 - **Only given pictures and fonts.** Neither a script engine nor a network crate is in the tree; a test reads `Cargo.lock`. Of a video or an animated picture the first frame is shown.
 
 ## Fonts and signs
