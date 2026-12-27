@@ -487,8 +487,12 @@ the old download
 the operation was cancelled
 the other job
 the output is too large
+the page could not be drawn
 the page has no element with the id %1
+the page has too many %1 at the same time
+the page is not allowed: %1
 the page is not shown: %1
+the page took too long to draw
 the patch does not match the project it is applied to
 the path has no points
 the picture could not be added

@@ -401,6 +401,7 @@ impl Renderer {
         let mut state = lock(&self.state);
         state.frames.clear();
         state.entered.clear();
+        state.pages.clear();
         drop(state);
         self.pool.close_idle();
     }
@@ -1369,7 +1370,20 @@ impl Renderer {
                     density,
                 }));
             }
-            ClipKind::Effect | ClipKind::Page(_) => (None, false),
+            ClipKind::Page(page) => {
+                let placed = self.shown(ctx, clip, rel_src, rel_src, false)?.transform;
+                let zoom = placed.scale_x.abs().max(placed.scale_y.abs());
+                let at = self.query_time(clip, rel_src)?;
+                let Some((frame, density)) = self.page_picture(ctx, clip, page, at, zoom)? else {
+                    return Ok(None);
+                };
+                return Ok(Some(Source {
+                    frame: source::entered(&self.state, frame)?,
+                    native: true,
+                    density,
+                }));
+            }
+            ClipKind::Effect => (None, false),
         };
         let Some(frame) = frame else {
             return Ok(None);

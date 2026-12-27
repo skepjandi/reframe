@@ -49,6 +49,8 @@ const SUITES: [Suite; 2] = [
             "graphic-title",
             "graphic-chart-500",
             "graphic-blurred-background",
+            "graphic-device",
+            "page-title",
             "preview-100",
             "preview-50",
             "preview-25",

@@ -20,7 +20,8 @@ const EFFECT_VERSION: u32 = 1;
 pub struct Unavailable {
     /// The clip on the timeline, or the compound clip that holds the part somewhere inside.
     pub clip: Id,
-    /// `"effect"`, `"filter"`, `"transition"`, `"animation"`, `"text animation"`, `"font"` or `"voice"`.
+    /// `"effect"`, `"filter"`, `"transition"`, `"animation"`, `"text animation"`, `"font"`, `"voice"`,
+    /// `"page"`, or `"sign"`: one that a page shows and no font has.
     pub what: &'static str,
     pub id: String,
 }
@@ -88,6 +89,15 @@ fn of_clip(clip: &Clip, shown: Id, found: &mut Vec<Unavailable>) {
         ClipKind::Page(page) => {
             if let Some(why) = page.problem() {
                 missing("page", &why, false);
+            }
+            // Installed fonts do not count: the page would look different on another device.
+            if let Ok(page) = page.checked() {
+                for family in &page.fonts {
+                    missing("font", family, reframe_fx::text::has_own_family(family));
+                }
+                for sign in reframe_fx::text::not_in_own_fonts(page.signs.iter().copied()) {
+                    missing("sign", &sign.to_string(), false);
+                }
             }
         }
         ClipKind::Graphic(graphic) => graphic.visit(&mut |node| match &node.kind {

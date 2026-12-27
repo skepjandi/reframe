@@ -1,6 +1,6 @@
 # HTML Pages
 
-> **Status: in progress.** The check (crate `reframe-html`) and the clip ([Project Format](./project-format.md#pages)) are implemented. The drawing ([#358](https://github.com/skepjandi/reframe/issues/358)) follows. Why Blitz draws them, and what it cannot do: [HTML Trial](./html-trial.md).
+> **Status: in progress.** The check (`reframe-html`), the clip ([Project Format](./project-format.md#pages)) and the drawing (`reframe-page`) work. Asking the agent for a page ([#359](https://github.com/skepjandi/reframe/issues/359)) and changing it by hand ([#360](https://github.com/skepjandi/reframe/issues/360)) follow. Why Blitz draws them, and what it cannot do: [HTML Trial](./html-trial.md).
 
 A scene can be a page of HTML and CSS. It is data: no script runs, nothing is loaded from the network, and only the pictures of the project can be used.
 
@@ -38,7 +38,23 @@ The crate draws nothing and knows neither the engine nor the project.
 | `blur()` | 200 px |
 | Length of the animations | 600 s |
 
-A custom property may use one other. With two, a few lines could grow to any length. The limits are chosen by thinking, not measured: that comes with the drawing.
+A custom property may use one other. With two, a few lines could grow to any length. 
+
+### While it is drawn
+
+The check cannot know how many elements a rule hits. So `reframe-page` counts while it draws, and stops with an error that says what there is too much of. Player and export then say the same.
+
+| In one frame | At most |
+|---|---:|
+| Elements with `filter`, and text shadows; inside of each other | 20; 2 |
+| Shadows of boxes | 200 |
+| See-through or mixed layers | 300 |
+| Dashes in lines | 50,000 |
+| Time for one frame | 20 s |
+
+Measured with 17 pages that pass the check and cost as much as possible, at 1080p on one of GitHub's Linux computers: the slowest takes 5.7 s for a frame and the largest 640 MB. Without these limits some took over 20 s and about 4 GB. Layout is cheap in all of them, under 1 s.
+
+A mistake inside of the engine ends its thread and becomes an error. **Not covered:** when the engine needs more stack or memory than there is, the app ends. No page did that within the limits.
 
 ## Not allowed because it is not drawn right yet
 
@@ -46,10 +62,29 @@ A custom property may use one other. With two, a few lines could grow to any len
 
 ## The length
 
-The end of the last animation: delay and duration times rounds. An endless one counts one round. Times may use `calc()` and custom properties that are numbers; the largest value of each counts. When a length cannot be told, the page is refused.
+The end of the last animation: delay and duration times rounds. An endless one counts one round. When a rule gives only a part of this, as `li:nth-child(4) { animation-delay: 1.5s }` does, the longest of the page stands in for the rest: a little too long is better than too short. Times may use `calc()` and custom properties that are numbers; the largest value of each counts. When a length cannot be told, the page is refused.
 
 `@media (prefers-reduced-motion)` is allowed because 11 of the 20 pages of the trial have it.
+
+## How it is drawn
+
+`crates/page` (`reframe-page`) is the only crate that knows Blitz. `Stage::new(html, layout, scale, props)` lays a page out, `Stage::frame(seconds)` gives the picture with a see-through background. It checks the page again, so nothing else can be drawn.
+
+- **The same time gives the same picture,** whatever was drawn before. The engine cannot go back in time, so an earlier time starts with a fresh document. The renderer keeps the last 12 stages.
+- **The same bytes on every computer.** The renderer places letters differently on Apple's systems. It does not do that for turned letters, so every page is turned by a millionth of a millionth. No copy of the engine is needed.
+- **The time is that of the clip:** trim, speed, reverse and freeze work as with a video. After the last animation the page stands still.
+- **`canvas`** lays the page out again for the shape of the project, the shorter sides matching. **`own`** keeps the shape of the page.
+- **Sharp when enlarged:** drawn at the size it is shown at, in steps, as graphics are.
+- **Only given pictures and fonts.** Neither a script engine nor a network crate is in the tree; a test reads `Cargo.lock`. Of a video or an animated picture the first frame is shown.
+
+## Fonts and signs
+
+A page uses the bundled fonts and those imported into the project, **never the installed ones**: it would look different on another device. A family that is missing, and a sign that no font has, are named when the project is opened (`unavailable`, `font` and `sign`), and boxes are drawn for such signs. The bundled fonts have no emoji. A font with colour emoji is 25 MB, which is too much for every download, so whoever wants them imports one.
 
 ## Tests
 
 `crates/html/tests/check.rs`: tables of pages that run, load, never finish or are read differently by a browser, each refused with a reason; the pages of the trial; and random pieces in any order. The nightly run tries 50 times as many.
+
+`crates/page/tests/draw.rs`: the 20 pages of the trial at three moments against `golden.txt` (equal in every byte on all platforms), any order, see-through parts, given pictures only, and pages that ask for too much. After a wanted change: `REFRAME_UPDATE=1 cargo test --release -p reframe-page`. `the_slowest_pages` measures the limits (`--ignored`, `REFRAME_PAGE=<number>` for one).
+
+`crates/render/tests/page.rs`: the clip over a picture, with trim and speed, in any order and on several threads, small previews, thumbnails, and exports with soft edges.

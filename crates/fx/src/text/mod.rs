@@ -27,6 +27,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use cosmic_text::fontdb::{self, Source};
+use cosmic_text::skrifa::{FontRef, MetadataProvider};
 use cosmic_text::{Align, FontSystem, SwashCache};
 use reframe_frame::Frame;
 
@@ -567,6 +568,58 @@ pub fn has_family(name: &str) -> bool {
         engine.load_installed();
     }
     engine.has_family(name)
+}
+
+/// A font file in memory.
+pub type FontData = Arc<dyn AsRef<[u8]> + Send + Sync>;
+
+/// The fonts of the app and those of the project, without the installed ones: they are the same on
+/// every device.
+pub fn own_fonts() -> Vec<FontData> {
+    let engine = shared();
+    let mut found: Vec<FontData> = Vec::new();
+    for face in engine.fonts.db().faces() {
+        // A file can have several faces.
+        if let Source::Binary(data) = &face.source
+            && !found.iter().any(|known| Arc::ptr_eq(known, data))
+        {
+            found.push(Arc::clone(data));
+        }
+    }
+    found
+}
+
+/// Those of `signs` that none of [`own_fonts`] can draw. Spaces and signs nobody sees do not count.
+pub fn not_in_own_fonts(signs: impl IntoIterator<Item = char>) -> Vec<char> {
+    let unseen = |sign: char| {
+        sign.is_whitespace()
+            || sign.is_control()
+            || matches!(sign, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}')
+            || matches!(sign, '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{e0000}'..='\u{e0fff}')
+    };
+    let mut missing: Vec<char> = signs.into_iter().filter(|sign| !unseen(*sign)).collect();
+    if missing.is_empty() {
+        return missing;
+    }
+    let engine = shared();
+    for face in engine.fonts.db().faces() {
+        if let Source::Binary(data) = &face.source
+            && let Ok(font) = FontRef::from_index(data.as_ref().as_ref(), face.index)
+        {
+            let signs = font.charmap();
+            missing.retain(|sign| signs.map(*sign).is_none());
+        }
+    }
+    missing
+}
+
+/// Whether [`own_fonts`] have this family.
+pub fn has_own_family(name: &str) -> bool {
+    shared().fonts.db().faces().any(|face| {
+        let mut names = face.families.iter();
+        matches!(face.source, Source::Binary(_))
+            && names.any(|(family, _)| family.eq_ignore_ascii_case(name))
+    })
 }
 
 /// Every font family [`render_text`] can draw with: the bundled fonts and the installed ones,

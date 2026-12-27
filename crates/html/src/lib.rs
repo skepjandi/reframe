@@ -9,6 +9,7 @@ mod style;
 mod tags;
 mod time;
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::ops::Range;
 
@@ -42,6 +43,10 @@ pub struct Page {
     /// Custom properties of `:root`.
     pub values: Vec<Value>,
     pub pictures: Vec<Picture>,
+    /// Families that the page asks for, without the general ones, each once.
+    pub fonts: Vec<String>,
+    /// Signs beyond ASCII that it shows, each once: not every font has them.
+    pub signs: BTreeSet<char>,
     /// Elements with an `id`.
     pub elements: Vec<Element>,
 }

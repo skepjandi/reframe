@@ -22,6 +22,7 @@ mod look;
 mod mix;
 mod motion_blur;
 pub mod options;
+mod page;
 mod pool;
 pub mod renderer;
 mod sound;

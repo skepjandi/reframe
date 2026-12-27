@@ -30,6 +30,8 @@ const CRATES: &[&str] = &[
     "generate",
     "outside",
     "skills",
+    "html",
+    "page",
 ];
 const NOT_TEXT: &str = "// not text";
 const TEXT_AGAIN: &str = "// text again";

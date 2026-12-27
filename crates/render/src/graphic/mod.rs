@@ -70,7 +70,7 @@ const REACH: f32 = 3.0;
 /// A blur is worked out at the smallest size at which it is still this many pixels wide.
 const FINE_BLUR: f32 = 4.0;
 /// The largest picture of a graphic, in pixels (8K).
-const MAX_PIXELS: f64 = 7680.0 * 4320.0;
+pub(crate) const MAX_PIXELS: f64 = 7680.0 * 4320.0;
 /// How many times the size of the picture all layers of one graphic may have together. What is
 /// beyond is drawn without blur, shadow and matte, so a hostile file cannot stall the app.
 const LAYER_ALLOWANCE: f64 = 64.0;
@@ -152,7 +152,7 @@ impl Area {
 
 /// The scale a graphic is drawn at for a clip that is enlarged `zoom` times: a few steps, so that
 /// a growing clip does not ask for a new picture on every frame.
-fn zoom_step(zoom: f64) -> f64 {
+pub(crate) fn zoom_step(zoom: f64) -> f64 {
     if !zoom.is_finite() || zoom <= 0.0 || (zoom - 1.0).abs() < 1e-6 {
         return 1.0;
     }

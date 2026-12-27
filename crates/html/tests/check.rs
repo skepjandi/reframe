@@ -106,6 +106,20 @@ fn the_length_is_when_the_last_animation_is_over() {
             2.5,
         ),
         (".a { animation: up var(--d) } :root { --d: 4s }", 4.0),
+        // The rest is in another rule.
+        (
+            "li { animation: up .6s both } li:nth-child(2) { animation-delay: .5s } li:nth-child(4) { animation-delay: 1.5s }",
+            2.1,
+        ),
+        (
+            ".a { animation: up 1s 2s } .b { animation-iteration-count: 3 }",
+            5.0,
+        ),
+        (
+            ".a { animation: up 1s 2s } .b { animation-duration: 4s }",
+            6.0,
+        ),
+        (".a { animation-delay: 2s }", 2.0),
         (
             ".a { animation: up 1s calc((var(--i, 0) + 1) / 2 * 1s) }",
             1.5,
@@ -121,6 +135,22 @@ fn the_length_is_when_the_last_animation_is_over() {
     refused(styled(".a { animation: up var(--who) }"), "cannot be told");
     refused(styled(".a { animation: up 599s 599s }"), "longer than");
     refused(styled(".a { animation: up 1s 700s }"), "too large");
+}
+
+#[test]
+fn the_fonts_it_wants_are_named() {
+    let page = styled(
+        ".a { font: 700 42px/1.2 'Space Grotesk', sans-serif } .b { font-family: Playfair Display, serif } .c { font-family: system-ui } .d { font: inherit } .e { font-family: 'Space Grotesk' }",
+    );
+    assert_eq!(page.unwrap().fonts, ["Space Grotesk", "Playfair Display"]);
+}
+
+#[test]
+fn the_signs_it_shows_are_named() {
+    let page = styled(".a::before { content: '→' } /* 漢 */").unwrap();
+    assert_eq!(page.signs.into_iter().collect::<String>(), "→");
+    let page = check("<meta name=\"size\" content=\"100x100\"><p title=\"é\">a → ü</p>");
+    assert_eq!(page.unwrap().signs.into_iter().collect::<String>(), "ü→");
 }
 
 #[test]

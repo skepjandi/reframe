@@ -432,6 +432,24 @@ pub const UNITS: &[&str] = &[
     "rem", "s", "turn", "vh", "vmax", "vmin", "vw",
 ];
 
+/// Names that stand for some font, or for the one that is used already.
+pub const GENERAL_FONTS: &[&str] = &[
+    "cursive",
+    "emoji",
+    "fantasy",
+    "inherit",
+    "initial",
+    "monospace",
+    "sans-serif",
+    "serif",
+    "system-ui",
+    "ui-monospace",
+    "ui-rounded",
+    "ui-sans-serif",
+    "ui-serif",
+    "unset",
+];
+
 /// What `@media` may ask for.
 pub const MEDIA: &[&str] = &[
     "height",

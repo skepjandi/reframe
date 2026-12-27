@@ -24,6 +24,7 @@ reframe-fx = { path = "../fx" }
 reframe-audio = { path = "../audio" }
 reframe-ai = { path = "../ai" }
 reframe-media = { path = "../media" }
+reframe-page = { path = "../page" }
 krilla = { version = "0.8.2", default-features = false, features = ["raster-images"] }
 rayon.workspace = true
 thiserror.workspace = true

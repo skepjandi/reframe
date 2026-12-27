@@ -64,6 +64,7 @@ The principle: business logic lives in a Rust core and each app is a shell that 
 | `ai` | Classical analysis: motion, scenes, beats, speech, reframing, colour ([AI Crate](./ai-crate.md)) | no |
 | `neural` | On-device models the user installs: transcription, cutout ([Neural Crate](./neural-crate.md)) | no |
 | `html` | What an HTML page in a project may contain; reads and refuses, draws nothing ([HTML Pages](./html-pages.md)) | no |
+| `page` | Draws HTML pages with Blitz; the only crate that knows it ([HTML Pages](./html-pages.md#how-it-is-drawn)) | no |
 | `generate` | Makes pictures and speech with models the user downloaded ([Generate Crate](./generate-crate.md)) | no |
 | `render` | Turns a project and a time into a picture or sound, for the preview and for export alike ([Render Crate](./render-crate.md)) | no |
 | `session` | The editor session: the open project, its named actions, snapshots, previews, exports and jobs ([App Session](./app-session.md)) | no |
