@@ -64,31 +64,33 @@ fn fonts(folder: &Path) -> Outcome<FontContext> {
         let data = Blob::new(Arc::new(fs::read(file)?) as _);
         context.collection.register_fonts(data, None);
     }
-    for (generic, names) in [
-        (
-            GenericFamily::SansSerif,
-            ["Inter", "Noto Sans", "Noto Sans Arabic"],
-        ),
-        (
-            GenericFamily::SystemUi,
-            ["Inter", "Noto Sans", "Noto Sans Arabic"],
-        ),
-        (
-            GenericFamily::Serif,
-            ["Playfair Display", "Noto Sans", "Noto Sans Arabic"],
-        ),
-        (
-            GenericFamily::Monospace,
-            ["JetBrains Mono", "Noto Sans", "Noto Sans Arabic"],
-        ),
-        (
-            GenericFamily::Cursive,
-            ["Caveat", "Noto Sans", "Noto Sans Arabic"],
-        ),
-    ] {
-        let ids = names.map(|name| context.collection.family_id(name));
-        let ids = ids.into_iter().flatten();
+    let mut find = |names: &[&str]| -> Vec<_> {
+        let ids = names.iter().map(|name| context.collection.family_id(name));
+        ids.flatten().collect()
+    };
+    let behind = find(&[
+        "Noto Sans",
+        "Noto Sans Arabic",
+        "Noto Color Emoji",
+        "Noto Sans Symbols 2",
+    ]);
+    let generics = [
+        (GenericFamily::SansSerif, find(&["Inter"])),
+        (GenericFamily::SystemUi, find(&["Inter"])),
+        (GenericFamily::Serif, find(&["Playfair Display"])),
+        (GenericFamily::Monospace, find(&["JetBrains Mono"])),
+        (GenericFamily::Cursive, find(&["Caveat"])),
+        (GenericFamily::Emoji, find(&["Noto Color Emoji"])),
+    ];
+    for (generic, first) in generics {
+        let ids = first.into_iter().chain(behind.iter().copied());
         context.collection.append_generic_families(generic, ids);
+    }
+    // For pages that name a font and nothing behind it.
+    for script in ["Latn", "Arab", "Zyyy", "Zinh"] {
+        context
+            .collection
+            .set_fallbacks(script, behind.iter().copied());
     }
     Ok(context)
 }

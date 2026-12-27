@@ -1,0 +1,14 @@
+# The same program without drawing, to know what Blitz itself weighs.
+[package]
+name = "baseline"
+version = "0.0.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+
+[dependencies]
+data-url = "0.3"
+png = "0.18"
+serde_json = "1"
+sha2 = "0.11"
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }

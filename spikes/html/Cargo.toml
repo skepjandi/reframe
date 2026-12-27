@@ -1,5 +1,6 @@
 # A trial for #354, not a part of the app: a workspace of its own, so the app's dependencies stay as they are.
 [workspace]
+members = ["baseline"]
 
 [package]
 name = "html-trial"
