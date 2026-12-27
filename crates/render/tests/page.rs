@@ -291,3 +291,19 @@ fn it_has_thumbnails() {
     // The first is of a quarter of a second, when the box still moves.
     assert!(small[0] != small[11]);
 }
+
+#[test]
+fn parts_can_be_found_at_a_time_of_the_timeline() {
+    let moving = MOVING.replace("<div>", "<div id=\"box\">");
+    let (mut fixture, clip) = over_red(page("200x100", &moving));
+    fixture.clip_mut(clip).start = at(10);
+    let found = fixture
+        .renderer()
+        .page_boxes(&fixture.project, clip, at(15));
+    let found = found.unwrap().unwrap();
+    assert_eq!((found.size, found.by), ([200, 100], 1.0));
+    assert_eq!(found.elements[0].corners()[0], [40.0, 0.0]);
+    let red = fixture.project.timeline.main.clips[0].id;
+    let none = fixture.renderer().page_boxes(&fixture.project, red, at(0));
+    assert_eq!(none.unwrap(), None);
+}

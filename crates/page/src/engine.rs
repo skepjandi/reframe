@@ -14,7 +14,7 @@ use reframe_frame::Frame;
 
 use crate::loading::Given;
 use crate::painter::{Smooth, Work};
-use crate::{PageError, Props, Result};
+use crate::{PageError, Placed, Props, Result, boxes};
 
 pub struct Engine {
     html: String,
@@ -64,12 +64,25 @@ impl Engine {
         document
     }
 
-    pub fn frame(&mut self, seconds: f64) -> Result<Arc<Frame>> {
+    /// The document at a time.
+    fn at(&mut self, seconds: f64) -> HtmlDocument {
         let (mut document, _) = match self.shown.take() {
             Some((document, at)) if at <= seconds => (document, at),
             _ => (self.open(), 0.0),
         };
         document.resolve_frame(Timestamp::from_duration(Duration::from_secs_f64(seconds)));
+        document
+    }
+
+    pub fn boxes(&mut self, seconds: f64) -> Vec<Placed> {
+        let document = self.at(seconds);
+        let found = boxes::boxes(&document, self.scale);
+        self.shown = Some((document, seconds));
+        found
+    }
+
+    pub fn frame(&mut self, seconds: f64) -> Result<Arc<Frame>> {
+        let mut document = self.at(seconds);
         let (width, height) = self.size;
         let (mut pixels, mut work) = (Vec::new(), Work::default());
         // It draws over what was there before.

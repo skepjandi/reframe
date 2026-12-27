@@ -481,3 +481,97 @@ fn the_slowest_pages() {
         std::thread::sleep(Duration::from_secs(1));
     }
 }
+
+/// The named elements are blue, and the blue pixels have to be where the boxes say.
+#[test]
+fn the_boxes_are_where_the_elements_are_drawn() {
+    let blue = "background:#00f;position:absolute;width:40px;height:20px";
+    for (what, inside) in [
+        ("plain", format!("<div id=\"a\" style=\"{blue};left:30px;top:10px\"></div>")),
+        ("turned", format!("<div id=\"a\" style=\"{blue};left:60px;top:40px;transform:rotate(90deg) scale(.5)\"></div>")),
+        ("in a moved one", format!("<div style=\"transform:translate(20px,10px) scale(2);transform-origin:0 0;position:absolute;left:10px\"><div id=\"a\" style=\"{blue};left:5px;top:5px\"></div></div>")),
+        ("in a row", "<div style=\"display:flex;justify-content:flex-end;padding:8px\"><div id=\"a\" style=\"background:#00f;width:50px;height:30px\"></div></div>".to_owned()),
+        ("moving", format!("<style>@keyframes go{{to{{transform:translateX(100px)}}}}</style><div id=\"a\" style=\"{blue};animation:go 2s linear both\"></div>")),
+    ] {
+        for scale in [1.0, 2.0] {
+            let mut stage = Stage::new(&small(&inside), None, scale, props()).unwrap();
+            let boxes = stage.boxes(1.0).unwrap();
+            assert_eq!(boxes.len(), 1, "{what}");
+            assert_eq!(boxes[0].id.as_deref(), Some("a"));
+            let corners = boxes[0].corners();
+            let frame = stage.frame(1.0).unwrap();
+            for axis in 0..2 {
+                let side = [frame.width(), frame.height()][axis];
+                let is_blue = |at: &u32| {
+                    let other = [frame.height(), frame.width()][axis];
+                    (0..other).any(|b| {
+                        let (x, y) = if axis == 0 { (*at, b) } else { (b, *at) };
+                        frame.pixel(x, y).unwrap()[3] > 127
+                    })
+                };
+                let first = (0..side).find(is_blue).unwrap();
+                let last = (0..side).rev().find(is_blue).unwrap() + 1;
+                let from = corners.map(|corner| corner[axis]).into_iter().fold(f64::MAX, f64::min);
+                let to = corners.map(|corner| corner[axis]).into_iter().fold(f64::MIN, f64::max);
+                assert!((from * scale - f64::from(first)).abs() <= 1.0, "{what}: {from} {first}");
+                assert!((to * scale - f64::from(last)).abs() <= 1.0, "{what}: {to} {last}");
+            }
+        }
+    }
+}
+
+#[test]
+fn boxes_are_for_names_and_words_that_are_shown() {
+    let html = small(
+        "<h1 id=\"title\" data-control=\"Headline\">Hello\n you</h1><p style=\"margin:0\">one <b>two</b></p><p style=\"display:none\"><b id=\"inside\">x</b></p><svg id=\"drawing\" width=\"20\" height=\"10\"><rect id=\"part\" width=\"5\" height=\"5\"/></svg><div><div></div></div>",
+    );
+    let mut stage = Stage::new(&html, None, 1.0, props()).unwrap();
+    let boxes = stage.boxes(0.0).unwrap();
+    let words: Vec<_> = boxes.iter().map(|one| one.words.as_str()).collect();
+    assert_eq!(words, ["Hello you", "one", "two", ""]);
+    assert_eq!(boxes[0].id.as_deref(), Some("title"));
+    assert_eq!(boxes[0].control.as_deref(), Some("Headline"));
+    assert_eq!(boxes[3].id.as_deref(), Some("drawing"));
+    let [left, top, width, height] = boxes[2].rect;
+    assert!(left > 10.0 && top > boxes[0].rect[1] && width > 10.0 && height > 5.0);
+    assert!(width < boxes[1].rect[2]);
+    // Boxes are drawn at whole pixels.
+    let [x, y] = boxes[2].corners()[0];
+    assert!((x - left).abs() < 1.0 && (y - top).abs() < 1.0);
+}
+
+#[test]
+fn boxes_say_how_words_look_at_that_time() {
+    let html = small(
+        "<style>@keyframes in{from{opacity:0;font-size:10px}to{opacity:1;font-size:30px}}</style><div style=\"opacity:.5\"><p style=\"color:#ff000080;animation:in 2s linear both\">a</p></div>",
+    );
+    let mut stage = Stage::new(&html, None, 2.0, props()).unwrap();
+    let boxes = stage.boxes(1.0).unwrap();
+    assert_eq!((boxes.len(), boxes[0].color), (1, [255, 0, 0, 128]));
+    assert!(
+        (boxes[0].opacity - 0.25).abs() < 1e-3,
+        "{}",
+        boxes[0].opacity
+    );
+    assert!(
+        (boxes[0].font_size - 20.0).abs() < 1e-3,
+        "{}",
+        boxes[0].font_size
+    );
+}
+
+#[test]
+fn boxes_say_what_is_cut_and_come_in_the_order_they_are_drawn() {
+    let at = "position:absolute;left:0;top:0;width:60px;height:60px";
+    let html = small(&format!(
+        "<div id=\"above\" style=\"{at};z-index:2\"></div><div id=\"window\" style=\"{at};overflow:hidden;border:5px solid red;box-sizing:border-box;transform:translate(10px,0)\"><div style=\"{at};overflow:clip;height:20px\"><i id=\"cut\" style=\"{at};left:30px\"></i></div></div><div id=\"below\" style=\"{at};z-index:-1\"></div>",
+    ));
+    for scale in [1.0, 2.0] {
+        let mut stage = Stage::new(&html, None, scale, props()).unwrap();
+        let boxes = stage.boxes(0.0).unwrap();
+        let ids: Vec<_> = boxes.iter().flat_map(|one| one.id.as_deref()).collect();
+        assert_eq!(ids, ["below", "window", "cut", "above"]);
+        let cuts: Vec<_> = boxes.iter().map(|one| one.cut).collect();
+        assert_eq!(cuts, [None, None, Some([15.0, 5.0, 50.0, 20.0]), None]);
+    }
+}

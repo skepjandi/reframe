@@ -5374,6 +5374,7 @@ dependencies = [
  "peniko",
  "reframe-frame",
  "reframe-html",
+ "stylo",
  "thiserror 2.0.21",
 ]
 
