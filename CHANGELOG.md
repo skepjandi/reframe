@@ -8,6 +8,12 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### fix(assistant): a message on D-Bus could cut the app off from the keyring on Linux
+
+**Area:** `fix(assistant)`
+
+- `zbus` 6.9.0 fixes RUSTSEC-2026-0724. Only Linux was affected: another program could have ended the connection that keeps your keys in the keyring until the next start.
+
 ### feat(app): change a picture by saying what to change
 
 **Area:** `feat(app)`, `feat(session)`, `feat(assistant)`
