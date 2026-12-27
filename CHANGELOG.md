@@ -13,6 +13,16 @@ All notable changes to reframe are documented here.
 **Area:** `fix(assistant)`
 
 - `zbus` 6.9.0 fixes RUSTSEC-2026-0724. Only Linux was affected: another program could have ended the connection that keeps your keys in the keyring until the next start.
+### feat(core): scenes in HTML and CSS in the project
+
+**Area:** `feat(core)`, `feat(session)`, `feat(cli)`
+
+- **A page is a clip like any other:** move, trim, split, change the speed, undo. The page is kept as plain HTML in the project file (#357).
+- **Texts with `data-control` and CSS variables can be changed by name,** also with a table that makes one video per row. The value is written into the HTML and nothing else changes.
+- `reframe page add`, `set` and `show`; `reframe template table` lists the names of pages too.
+- A project with a page that is refused opens and says why, and the pictures of that page stay in the project.
+
+Not built yet: pages are not drawn, neither in the player nor in the exported video.
 
 ### feat(app): change a picture by saying what to change
 

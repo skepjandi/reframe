@@ -23,6 +23,8 @@ mod check_cmd;
 #[cfg(feature = "agent")]
 mod eval;
 #[cfg(feature = "render")]
+mod page_cmd;
+#[cfg(feature = "render")]
 mod render_cmd;
 mod skill_cmd;
 #[cfg(feature = "render")]
@@ -224,6 +226,12 @@ enum Command {
         /// Print progress to stderr.
         #[arg(long)]
         progress: bool,
+    },
+    /// Scenes in HTML and CSS.
+    #[cfg(feature = "render")]
+    Page {
+        #[command(subcommand)]
+        command: page_cmd::PageCommand,
     },
     /// Graphics from templates, and what of them is meant to be changed.
     #[cfg(feature = "render")]
@@ -503,6 +511,8 @@ fn run(command: Command) -> Result<(), String> {
         } => check_cmd::run(&folder, duration, shape, loudness, still, json),
         #[cfg(feature = "render")]
         Command::Smart { folder, command } => smart_cmd::run(&folder, command),
+        #[cfg(feature = "render")]
+        Command::Page { command } => page_cmd::run(command),
         #[cfg(feature = "render")]
         Command::Template { command } => template_cmd::run(command),
         Command::Recover { folder, discard } => recover(&folder, discard),

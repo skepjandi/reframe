@@ -99,6 +99,9 @@ pub(crate) fn adopt_graphic(
 }
 
 pub(crate) fn set_control(clip: &mut Clip, name: &str, value: &Value) -> Result<(), OpError> {
+    if let ClipKind::Page(_) = &clip.kind {
+        return crate::page::change(clip, |page| page.with_control(name, value));
+    }
     graphic_of(clip)?.set_control(name, value)?;
     tidy(clip);
     Ok(())

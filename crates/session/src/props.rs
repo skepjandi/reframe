@@ -1266,7 +1266,10 @@ fn defs_for(project: &Project, clip: &Clip) -> Vec<(String, String, Vec<Def>)> {
     }
     if matches!(
         clip.kind,
-        ClipKind::Media { .. } | ClipKind::Freeze { .. } | ClipKind::Compound { .. }
+        ClipKind::Media { .. }
+            | ClipKind::Freeze { .. }
+            | ClipKind::Compound { .. }
+            | ClipKind::Page(_)
     ) {
         let speed = vec![
             num("speed", "Speed", (0.01, 100.0), 0.01, 1.0, Some("x")),
@@ -1285,7 +1288,11 @@ fn defs_for(project: &Project, clip: &Clip) -> Vec<(String, String, Vec<Def>)> {
     }
     if !matches!(
         clip.kind,
-        ClipKind::Text(_) | ClipKind::Sticker { .. } | ClipKind::Effect | ClipKind::Graphic(_)
+        ClipKind::Text(_)
+            | ClipKind::Sticker { .. }
+            | ClipKind::Effect
+            | ClipKind::Graphic(_)
+            | ClipKind::Page(_)
     ) && !matches!(clip.kind, ClipKind::Freeze { .. })
     {
         let fade_max = ticks_to_secs(clip.duration);

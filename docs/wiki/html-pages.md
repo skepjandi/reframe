@@ -1,6 +1,6 @@
 # HTML Pages
 
-> **Status: in progress.** The check is implemented (crate `reframe-html`). The clip ([#357](https://github.com/skepjandi/reframe/issues/357)) and the drawing ([#358](https://github.com/skepjandi/reframe/issues/358)) follow. Why Blitz draws them, and what it cannot do: [HTML Trial](./html-trial.md).
+> **Status: in progress.** The check (crate `reframe-html`) and the clip ([Project Format](./project-format.md#pages)) are implemented. The drawing ([#358](https://github.com/skepjandi/reframe/issues/358)) follows. Why Blitz draws them, and what it cannot do: [HTML Trial](./html-trial.md).
 
 A scene can be a page of HTML and CSS. It is data: no script runs, nothing is loaded from the network, and only the pictures of the project can be used.
 

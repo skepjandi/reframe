@@ -102,6 +102,13 @@ pub struct Source {
 /// The most letters of each text in [`Source`].
 pub const MAX_SOURCE_CHARS: usize = 500;
 
+impl Source {
+    pub(crate) fn validate(&self) -> FieldResult {
+        let short = |text: &String| text.chars().count() <= MAX_SOURCE_CHARS;
+        check(short(&self.file) && short(&self.credit), "source")
+    }
+}
+
 /// What one side of a node holds on to when its parent is wider or narrower than designed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -908,10 +915,8 @@ impl Graphic {
     pub(crate) fn validate(&self) -> NodeResult {
         let side = |v: f64| in_range(v, 1.0, MAX_SIDE);
         check(side(self.width) && side(self.height), "graphic.size").map_err(|f| (Id(0), f))?;
-        let short = |text: &String| text.chars().count() <= MAX_SOURCE_CHARS;
-        let source = self.source.as_ref();
-        let named = source.is_none_or(|source| short(&source.file) && short(&source.credit));
-        check(named, "graphic.source").map_err(|f| (Id(0), f))?;
+        let source = self.source.as_ref().map_or(Ok(()), Source::validate);
+        source.map_err(|f| (Id(0), f))?;
         self.camera.validate().map_err(|f| (Id(0), f))?;
         self.validate_controls().map_err(|f| (Id(0), f))?;
         let mut seen = Seen::default();

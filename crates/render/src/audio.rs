@@ -331,6 +331,7 @@ impl Renderer {
             | ClipKind::Sticker { .. }
             | ClipKind::Effect
             | ClipKind::Graphic(_)
+            | ClipKind::Page(_)
             | ClipKind::Freeze { .. } => {
                 return Ok(None);
             }

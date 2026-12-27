@@ -121,6 +121,7 @@ fn collect(timeline: &Timeline, found: &mut BTreeSet<Id>) {
             found.extend(clip.lut);
             match &clip.kind {
                 ClipKind::Compound { timeline } => collect(timeline, found),
+                ClipKind::Page(page) => found.extend(page.assets()),
                 ClipKind::Graphic(graphic) => {
                     found.extend(graphic.assets());
                     found.extend(graphic.luts());

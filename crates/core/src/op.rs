@@ -103,6 +103,12 @@ pub enum OpError {
     MissingEffect { clip: Id, uid: Id },
     #[error("clip {0} is not a graphic")]
     NotAGraphic(Id),
+    #[error("clip {0} is not a page")]
+    NotAPage(Id),
+    #[error("the page is not shown: {0}")]
+    BadPage(String),
+    #[error("the page has no element with the id {0:?}")]
+    MissingElement(String),
     #[error("the graphic has no node {0}")]
     MissingNode(Id),
     #[error("node {0} is not a group")]
@@ -696,7 +702,28 @@ pub enum Operation {
         #[serde(default)]
         values: BTreeMap<String, serde_json::Value>,
     },
-    /// Changes what a control of a graphic points at, and nothing else.
+    /// Puts another page in the place of this one. The clip keeps its place, its length and its
+    /// looks.
+    SetPage {
+        clip: Id,
+        html: String,
+        #[serde(default)]
+        fit: Option<Fit>,
+    },
+    /// Puts HTML in the place of one element of a page, by its `id`. Nothing takes it away.
+    SetPageElement {
+        clip: Id,
+        element: String,
+        html: String,
+    },
+    /// Shows another picture wherever a page shows `old`.
+    SetPagePicture {
+        clip: Id,
+        old: Id,
+        new: Id,
+    },
+    /// Changes what a control of a graphic points at, or a text or CSS variable of a page, and
+    /// nothing else.
     SetControl {
         clip: Id,
         name: String,

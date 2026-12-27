@@ -105,7 +105,9 @@ pub fn to_draw(project: &Project, draw: Draw) -> Vec<Id> {
         .flat_map(|track| &track.clips);
     let needs = |clip: &&Clip| match clip.kind {
         ClipKind::Effect => false,
-        ClipKind::Text(_) | ClipKind::Graphic(_) | ClipKind::Sticker { .. } => true,
+        ClipKind::Text(_) | ClipKind::Graphic(_) | ClipKind::Page(_) | ClipKind::Sticker { .. } => {
+            true
+        }
         _ => draw == Draw::Effects && losses(clip, Half::Picture).next().is_some(),
     };
     let alone = |clip: &&Clip| clip.transition_in.is_none() && clip.transition_out.is_none();
@@ -419,7 +421,7 @@ impl Writer<'_> {
                 self.lose(Loss::Text, clip);
                 placeholder(&text_name(&content.text))
             }
-            ClipKind::Graphic(_) => {
+            ClipKind::Graphic(_) | ClipKind::Page(_) => {
                 self.lose(Loss::Graphics, clip);
                 placeholder("Graphic")
             }

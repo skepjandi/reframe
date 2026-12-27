@@ -8,9 +8,11 @@ use crate::analysis::AnalysisKey;
 use crate::audio::AudioProps;
 use crate::effects::EffectInstance;
 use crate::extensions::Extensions;
+use crate::graphic::control::Control;
 use crate::graphic::{Graphic, refresh_nodes};
 use crate::keyframe::{KeyValue, KeyframeTrack};
 use crate::motion::{Animation, Cut};
+use crate::page::Page;
 use crate::project::{Id, Timeline};
 use crate::property::PropertyPath;
 use crate::speed::{Speed, SpeedError, TimeMap};
@@ -46,6 +48,32 @@ pub enum ClipKind {
     },
     /// A small vector scene, drawn on the device.
     Graphic(Box<Graphic>),
+    /// A scene in HTML and CSS, drawn on the device.
+    Page(Box<Page>),
+}
+
+impl ClipKind {
+    /// What can be changed by name, with what it stands at.
+    pub fn controls(&self) -> Vec<(Control, serde_json::Value)> {
+        match self {
+            ClipKind::Graphic(graphic) => graphic.controls_now(),
+            ClipKind::Page(page) => page.controls(),
+            _ => Vec::new(),
+        }
+    }
+}
+
+impl Clip {
+    /// Whether the clip shows or plays this file, or takes its colours from it.
+    pub fn uses(&self, asset: Id) -> bool {
+        match &self.kind {
+            ClipKind::Graphic(graphic) => {
+                graphic.assets().contains(&asset) || graphic.luts().contains(&asset)
+            }
+            ClipKind::Page(page) => page.assets().contains(&asset),
+            _ => self.asset() == Some(asset),
+        }
+    }
 }
 
 /// Holds the picture still against a shaking camera.
@@ -259,7 +287,8 @@ impl Clip {
             ClipKind::Text(_)
             | ClipKind::Effect
             | ClipKind::Compound { .. }
-            | ClipKind::Graphic(_) => None,
+            | ClipKind::Graphic(_)
+            | ClipKind::Page(_) => None,
         }
     }
 
