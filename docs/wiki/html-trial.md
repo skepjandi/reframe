@@ -4,6 +4,8 @@
 
 **Answer: go, with the renderer `vello_cpu` and under the conditions below.** Two limits are not clearly met: size, and speed of one page on Windows. No real phone was used.
 
+The owner decided on 2026-12-27 to build it (#356 to #361) and to accept both.
+
 The program, its 20 pages and all numbers are on the branch `spike/render-html`: [program](https://github.com/skepjandi/reframe/blob/da497248e434edecd9cb6bf7e18e0e146cb4f4f1/spikes/html), [pages beside Chrome](https://github.com/skepjandi/reframe/blob/da497248e434edecd9cb6bf7e18e0e146cb4f4f1/spikes/html/result/pages.jpg) (Chrome left, Blitz right), [first round](https://github.com/skepjandi/reframe/blob/da497248e434edecd9cb6bf7e18e0e146cb4f4f1/spikes/html/result/round1.md), [second round](https://github.com/skepjandi/reframe/blob/da497248e434edecd9cb6bf7e18e0e146cb4f4f1/spikes/html/result/round2.md).
 
 ## What was tried
