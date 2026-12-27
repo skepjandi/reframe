@@ -1059,6 +1059,7 @@ impl Renderer {
                 })
             }
             ClipKind::Graphic(graphic) => self.graphic_holds_still(project, clip, graphic),
+            ClipKind::Page(page) => page.length().is_none(),
             ClipKind::Effect | ClipKind::Compound { .. } => false,
         }
     }
@@ -1368,7 +1369,7 @@ impl Renderer {
                     density,
                 }));
             }
-            ClipKind::Effect => (None, false),
+            ClipKind::Effect | ClipKind::Page(_) => (None, false),
         };
         let Some(frame) = frame else {
             return Ok(None);

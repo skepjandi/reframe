@@ -130,6 +130,9 @@ pub const ACTIONS: &[&str] = &[
     "import_vector",
     "save_vector",
     "paste_svg",
+    "add_page",
+    "set_page",
+    "set_page_element",
     "cancel_import",
     "remove_asset",
     "asset_waveform",
@@ -1130,6 +1133,11 @@ impl EditorState {
                 a.opt_ticks("start")?,
             ),
             "paste_svg" => self.paste_svg(a.str("text")?),
+            "add_page" => self.add_page(a.str("html")?, None, false, a.opt_ticks("start")?),
+            "set_page" => self.set_page(a.opt_id("clip")?, a.str("html")?),
+            "set_page_element" => {
+                self.set_page_element(a.opt_id("clip")?, a.str("element")?, a.str("html")?)
+            }
             "save_vector" => self.save_vector(a.id("clip")?, &a.path("path")?),
             "cancel_import" => {
                 self.cancel_import()?;

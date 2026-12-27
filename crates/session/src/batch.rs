@@ -5,8 +5,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
-use reframe_core::clip::ClipKind;
-use reframe_core::graphic::Graphic;
 use reframe_core::graphic::chart::{TableError, read_cells, read_number};
 use reframe_core::graphic::control::{Control, ControlKind};
 use reframe_core::{AssetKind, Id, Operation, Project, Rgba, apply};
@@ -82,32 +80,28 @@ impl Report {
     }
 }
 
-fn graphics(project: &Project) -> impl Iterator<Item = (Id, &Graphic)> {
+/// Every column a table for this project can have, with what the controls stand at. A name that more
+/// than one clip has gets the number of its clip.
+fn fields(project: &Project) -> Vec<(String, Id, Control, Value)> {
     let timeline = &project.timeline;
     let tracks = std::iter::once(&timeline.main).chain(&timeline.overlay);
     let clips = tracks.flat_map(|track| &track.clips);
-    clips.filter_map(|clip| match &clip.kind {
-        ClipKind::Graphic(graphic) => Some((clip.id, &**graphic)),
-        _ => None,
-    })
-}
-
-/// Every column a table for this project can have, with what the controls stand at. A name that more
-/// than one graphic has gets the number of its clip.
-fn fields(project: &Project) -> Vec<(String, Id, &Graphic, &Control)> {
-    let mut count: BTreeMap<&str, usize> = BTreeMap::new();
-    let all = || graphics(project).flat_map(|(id, g)| g.controls.iter().map(move |c| (id, g, c)));
-    for (_, _, control) in all() {
-        *count.entry(&control.name).or_default() += 1;
-    }
-    let named = all().map(|(id, graphic, control)| {
-        let name = match count.get(control.name.as_str()) {
-            Some(1) => control.name.clone(),
-            _ => with_clip(&control.name, id),
-        };
-        (name, id, graphic, control)
+    let all = clips.flat_map(|clip| {
+        let controls = clip.kind.controls().into_iter();
+        controls.map(|(control, value)| (String::new(), clip.id, control, value))
     });
-    named.collect()
+    let mut all: Vec<(String, Id, Control, Value)> = all.collect();
+    let mut count: BTreeMap<String, usize> = BTreeMap::new();
+    for (_, _, control, _) in &all {
+        *count.entry(control.name.clone()).or_default() += 1;
+    }
+    for (name, id, control, _) in &mut all {
+        *name = match count.get(&control.name) {
+            Some(1) => control.name.clone(),
+            _ => with_clip(&control.name, *id),
+        };
+    }
+    all
 }
 
 fn with_clip(name: &str, clip: Id) -> String {
@@ -130,10 +124,10 @@ pub fn table_for(project: &Project) -> Result<String> {
             "nothing in the project can be changed by a table; add a template first",
         ));
     }
-    let shown = |graphic: &Graphic, control: &Control| match graphic.control_value(control) {
-        Value::String(text) => text,
+    let shown = |control: &Control, value: &Value| match value {
+        Value::String(text) => text.clone(),
         Value::Null => String::new(),
-        Value::Bool(on) => if on { "yes" } else { "no" }.to_owned(),
+        Value::Bool(on) => if *on { "yes" } else { "no" }.to_owned(),
         Value::Array(items) => {
             let lines: Vec<&str> = items.iter().filter_map(Value::as_str).collect();
             lines.join(" | ")
@@ -148,7 +142,7 @@ pub fn table_for(project: &Project) -> Result<String> {
     let head = fields.iter().map(|(name, ..)| cell(name));
     let row = fields
         .iter()
-        .map(|(_, _, g, control)| cell(&shown(g, control)));
+        .map(|(_, _, control, value)| cell(&shown(control, value)));
     let head: Vec<String> = std::iter::once(FILE.to_owned()).chain(head).collect();
     let row: Vec<String> = std::iter::once("first".to_owned()).chain(row).collect();
     Ok(format!("{}\n{}\n", head.join(","), row.join(",")))
@@ -243,11 +237,11 @@ impl Batch {
         let fields = fields(project);
         let columns = names.iter().map(|name| {
             let same = |other: &str| other.to_lowercase() == name.to_lowercase();
-            let of = fields.iter().filter(|(_, id, _, control)| {
+            let of = fields.iter().filter(|(_, id, control, _)| {
                 same(&control.name) || same(&with_clip(&control.name, *id))
             });
             let places: Places = of
-                .map(|(_, id, _, control)| (*id, (*control).clone()))
+                .map(|(_, id, control, _)| (*id, control.clone()))
                 .collect();
             match places.is_empty() {
                 false => Ok(Some(places)),

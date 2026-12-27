@@ -17,6 +17,7 @@ use crate::keyframe::{Interpolation, Keyframe, KeyframeTrack, MAX_KEYFRAMES};
 use crate::links::{self, Ties};
 use crate::motion::{edit as motions, to_keyframes};
 use crate::op::{Applied, Edge, MAX_BATCH, MAX_BATCH_DEPTH, OpError, Operation, TrackSwitch};
+use crate::page;
 use crate::project::{
     Asset, AssetKind, Id, Marker, Project, ProjectError, Timeline, Track, TrackKind,
 };
@@ -312,6 +313,9 @@ impl Run {
                 Ok(())
             }
             O::RemoveAsset { asset } => {
+                if page::Page::needed(&p.timeline, *asset) {
+                    return Err(OpError::Invalid("a page needs this file"));
+                }
                 let before = p.assets.len();
                 p.assets.retain(|a| a.id != *asset);
                 if p.assets.len() == before {
@@ -375,6 +379,9 @@ impl Run {
                 refuse_locked(p, *track)?;
                 let id = p.alloc_id();
                 let mut clip = Clip::new(id, kind.clone(), *start, *duration, *trim_in);
+                if let ClipKind::Page(page) = &clip.kind {
+                    page.accept()?;
+                }
                 if let ClipKind::Graphic(graphic) = &mut clip.kind {
                     nodes::adopt_graphic(graphic, &mut || p.alloc_id())?;
                 }
@@ -996,6 +1003,23 @@ impl Run {
             O::SetControl { clip, name, value } => {
                 with_clip_result(p, *clip, |c| nodes::set_control(c, name, value))
             }
+            O::SetPage { clip, html, fit } => with_clip_result(p, *clip, |c| {
+                page::change(c, |page| {
+                    let mut new = page.with_html(html)?;
+                    new.fit = fit.unwrap_or(page.fit);
+                    Ok(new)
+                })
+            }),
+            O::SetPageElement {
+                clip,
+                element,
+                html,
+            } => with_clip_result(p, *clip, |c| {
+                page::change(c, |page| page.with_element(element, html))
+            }),
+            O::SetPagePicture { clip, old, new } => with_clip_result(p, *clip, |c| {
+                page::change(c, |page| page.with_picture(*old, *new))
+            }),
             O::SetControls { clip, controls } => {
                 with_clip_result(p, *clip, |c| nodes::set_controls(c, controls))
             }

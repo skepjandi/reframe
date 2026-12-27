@@ -60,6 +60,7 @@ pub fn find(state: &EditorState, typed: &str) -> Vec<Thing> {
             (_, Some(asset)) => file(asset),
             (ClipKind::Text(content), _) => content.text.as_str(),
             (ClipKind::Graphic(_), _) => "graphic",
+            (ClipKind::Page(_), _) => "page",
             (ClipKind::Compound { .. }, _) => "compound",
             _ => "effect",
         };

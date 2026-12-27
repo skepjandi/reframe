@@ -128,6 +128,7 @@ Accessibility and IME pass; crash-safe autosave and recovery; Qt deployment per 
 
 | Date | Decision | Why |
 |------|----------|-----|
+| 2026-12-27 | Pages (HTML and CSS as clips) are part of project format **v8**; there is no v9 for them | #357 asked for 9, and for one bump if another change needs one too. The newest release, 1.1.3, writes v7, and v8 was never released, so v7 to v8 is that bump. 1.1.3 refuses a file with a page and says that a newer version is needed; a file without anything of v8 still opens in it. Builds from `main` between two releases may meet a page they do not know |
 | 2026-11-28 | Rust core, Qt 6 Quick shell through `cxx-qt` 0.10.0 pinned exactly; one QML codebase for all five platforms | The requirement. The sibling project OpenDesigner already ships this stack on desktop. — Alternatives: GPUI (desktop only), Flutter, Tauri/webview, per-platform native shells. — `cxx-qt` is pre-1.0 and not CI-tested on mobile (risk 2); the exit plan is a C ABI bridge |
 | 2026-11-28 | Time is `i64` ticks at **705,600,000 per second** | 705,600,000 makes 23.976, 24, 25, 29.97, 30, 59.94, 60 and 120 fps frames *and* 44.1 kHz and 48 kHz audio samples exact whole ticks (tests in `crates/core/src/time.rs`); a base of 120,000 makes 44.1 kHz samples fractional. — Rational timestamps (slower, still need a common base); floats (drift) |
 | 2026-11-28 | Timeline model is `main + overlay[] + audio[]` | Spine-and-overlays editing with typed track sets; makes "exactly one main track" unrepresentable to break |

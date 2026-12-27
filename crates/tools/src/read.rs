@@ -147,6 +147,7 @@ fn outline(state: &EditorState, clip: &Clip) -> Map<String, Value> {
             let words = graphic.first_words().map(short);
             ("graphic", words.unwrap_or_default())
         }
+        ClipKind::Page(page) => ("page", page.first_words().map(short).unwrap_or_default()),
     };
     out.insert("kind".into(), kind.into());
     if !name.is_empty() {
@@ -503,10 +504,17 @@ fn full(state: &EditorState, clip: &Clip) -> Value {
     if let ClipKind::Graphic(graphic) = &clip.kind {
         out.insert("graphic".into(), crate::graphic::parts(project, clip));
         out.insert("svg".into(), crate::graphic::as_svg(graphic));
-        if !graphic.controls.is_empty() {
-            let controls = reframe_session::templates::shown_controls(graphic);
-            out.insert("controls".into(), controls);
+    }
+    if let ClipKind::Page(page) = &clip.kind {
+        out.insert("html".into(), page.html().into());
+        if let Some(why) = page.problem() {
+            out.insert("not_shown".into(), why.into());
         }
+    }
+    let controls = clip.kind.controls();
+    if !controls.is_empty() {
+        let controls = reframe_session::templates::shown_controls(&controls);
+        out.insert("controls".into(), controls);
     }
     if matches!(clip.kind, ClipKind::Media { .. }) {
         let source = |time| clip.source_time_at(time).map(show);

@@ -1745,6 +1745,39 @@
             "height"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A scene in HTML and CSS, drawn on the device.",
+          "properties": {
+            "fit": {
+              "$ref": "#/$defs/Fit",
+              "description": "`canvas` lays it out again for the shape of the canvas, `own` keeps its shape, like a sticker."
+            },
+            "html": {
+              "description": "The whole page, with its CSS. Pictures are `media:<id>` of the project's media.",
+              "type": "string"
+            },
+            "source": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Source"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "const": "page",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "html"
+          ],
+          "type": "object"
         }
       ]
     },

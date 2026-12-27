@@ -14,7 +14,10 @@ use crate::time::Ticks;
 fn plays_source(clip: &Clip) -> bool {
     matches!(
         clip.kind,
-        ClipKind::Media { .. } | ClipKind::Sticker { .. } | ClipKind::Compound { .. }
+        ClipKind::Media { .. }
+            | ClipKind::Sticker { .. }
+            | ClipKind::Compound { .. }
+            | ClipKind::Page(_)
     )
 }
 
