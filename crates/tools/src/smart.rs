@@ -4,7 +4,7 @@
 use reframe_ai::planner::AutoCutConfig;
 use reframe_core::{ClipKind, Id, Ticks};
 use reframe_session::models::{CUTOUT_MODEL, model_missing};
-use reframe_session::pick::{Then, ThingRequest};
+use reframe_session::pick::{FlatRequest, Then, ThingRequest};
 use reframe_session::smart::SmartRequest;
 use reframe_session::smart_job::SmartState;
 use reframe_session::state::EditorState;
@@ -74,7 +74,7 @@ pub enum SmartKind {
     PickThing {
         clip: Ref,
         node: String,
-        /// `[x, y]` on it, in units of the graphic; one is often enough
+        /// `[x, y]` on it, in units of the graphic
         on: Option<Vec<Vec<f64>>>,
         /// Beside it
         off: Option<Vec<Vec<f64>>>,
@@ -83,6 +83,8 @@ pub enum SmartKind {
         then: ThingUse,
         name: Option<String>,
     },
+    /// Turn a flat picture of a graphic into text, shapes and the rest
+    TakeApart { clip: Ref, node: String },
     /// Make the colours of a clip like those of a media file
     MatchColor { clip: Ref, media: Ref },
     /// Find parts that would work as a short video; changes nothing
@@ -246,6 +248,23 @@ pub fn start(state: &mut EditorState, turn: &str, args: &SmartEdit) -> Result<Jo
                 ..request
             };
             ("pick_thing", SmartRequest::Thing(Box::new(request)))
+        }
+        SmartKind::TakeApart { clip: c, node } => {
+            let clip = clip(state, c)?;
+            let graphic = match state.project().clip(clip).map(|clip| &clip.kind) {
+                Some(ClipKind::Graphic(graphic)) => graphic,
+                _ => return Err(ToolError::invalid("that clip is no graphic").at("clip")),
+            };
+            let node = part(graphic, node).map_err(|error| error.at("node"))?.id;
+            let request = FlatRequest {
+                clip,
+                node,
+                look: false,
+                lines: None,
+                shapes: true,
+                by_agent: state.project().still_of(clip).is_some(),
+            };
+            ("take_apart", SmartRequest::Flat(Box::new(request)))
         }
         SmartKind::MatchColor {
             clip: c,

@@ -139,11 +139,11 @@ tools! {
     "listen" Listen(Listen) Read
         "Measure the sound of the timeline or of a media file: loudness, where there is speech and where not, and the beats of music."
     "check_edit" CheckEdit(CheckEdit) Read
-        "Look for mistakes that can be measured: gaps, black or frozen pictures, flashes, words cut through, distorted sound, music over speech, text that is too small, short, cut off or hard to see, wrong length or shape. Also numbers about pace, which are no verdict. With `still`, the layers of a design instead. Use it before you say that you are done; it does not judge the story or the taste."
+        "Look for mistakes that can be measured: gaps, black or frozen pictures, flashes, words cut through, distorted sound, music over speech, text that is too small, short, cut off or hard to see, wrong length or shape. Also numbers about pace. With `still`, the layers of a design. Use it before you say that you are done."
     "apply_edits" ApplyEdits(ApplyEdits) Edit
-        "Change the project. All edits happen in order or none does, and together they are one undo step. Clips are named by their numbers; `as` gives something new a name that later edits of the same batch use as `$name`. On a main track that closes gaps, every cut moves what comes after it, so give times as they are at that point of the batch, or work from the end to the start."
+        "Change the project. All edits happen in order or none does, and together they are one undo step. Clips are named by their numbers; `as` gives something new a name that later edits of the same batch use as `$name`. Where the main track closes gaps, a cut moves what comes after it: give times as they are at that point of the batch, or work from the end."
     "edit_graphic" EditGraphic(EditGraphic) Edit
-        "Draw and animate titles, lower thirds, shapes, diagrams and whole designs: write them as SVG, then change their parts by their ids. Name each part for what it is. Pictures of the project go in as `<image href=\"media:12\" …>`. The answer lists the parts from the bottom to the top; `get_clips` gives a graphic back as SVG. Then `look` and `check_edit`."
+        "Draw and animate titles, shapes, diagrams and whole designs: write SVG, then change parts by their ids. Name each for what it is. Pictures of the project go in as `<image href=\"media:12\" …>`. The answer lists the parts from the bottom to the top; `get_clips` gives a graphic back as SVG. Then `look` and `check_edit`."
     "smart_edit" SmartEdit(SmartEdit) Edit
         "Edits that need to watch or listen to the media first, and take a while: transcribe, remove pauses, cut to music, stabilize and more. One at a time."
     "history" History(History) Edit

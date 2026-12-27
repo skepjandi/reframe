@@ -320,6 +320,8 @@ pub struct EditorState {
     pub(crate) cutout: Option<Arc<dyn CutoutResolver>>,
     /// What finds the thing at a place in a picture, opened when it is first needed.
     pub(crate) finder: Option<Arc<dyn crate::pick::Finder>>,
+    /// What reads the text in a picture, opened when it is first needed.
+    pub(crate) reader: Option<Arc<dyn crate::pick::Reader>>,
     pub(crate) revision: u64,
     opened: u64,
     pub(crate) log: ChangeLog,
@@ -472,6 +474,7 @@ impl EditorState {
             use_proxies: false,
             cutout: None,
             finder: None,
+            reader: None,
             revision: 0,
             opened: 0,
             log: ChangeLog::default(),
@@ -2508,6 +2511,7 @@ impl EditorState {
         );
         let context = context.with_cutout(self.cutout_of(&request)?);
         let context = context.with_finder(self.finder_of(&request)?);
+        let context = context.with_reader(self.reader_of(&request)?);
         SmartJob::start(id, context, cancel, request, sink)
     }
 
@@ -2528,7 +2532,9 @@ impl EditorState {
         });
         match applied {
             Ok(outcome) => {
-                if self.job_turn.is_none() && self.smart_status.tool == "pick_thing" {
+                if self.job_turn.is_none()
+                    && ["pick_thing", "take_apart"].contains(&self.smart_status.tool.as_str())
+                {
                     self.select_layers(&outcome.created);
                 }
                 self.smart_status.state = SmartState::Finished;

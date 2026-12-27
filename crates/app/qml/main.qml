@@ -372,7 +372,10 @@ ApplicationWindow {
         if (state === "failed") {
             shell.toasts.show(Format.told(smartData.error) || qsTr("The tool failed"), "error")
         } else if (state === "finished") {
-            if (tool === "find_shorts") {
+            if (tool === "take_apart" && data.lines) {
+                flatDialog.found = data
+                flatDialog.open()
+            } else if (tool === "find_shorts") {
                 shorts = data.candidates || []
                 shell.toasts.show(shorts.length === 0 ? qsTr("No shorts found in that media")
                         : shorts.length === 1 ? qsTr("Found 1 short") : qsTr("Found %n shorts", "", shorts.length), "info")
@@ -383,6 +386,9 @@ ApplicationWindow {
                     beat_markers: qsTr("Added beat markers"), remove_silences: qsTr("Removed the silences"),
                     auto_cut: qsTr("Cut the videos to the music"),
                     pick_thing: qsTr("The thing is ready"),
+                    take_apart: (data.still_in_the_picture || []).length > 0
+                                ? qsTr("The picture is in layers. Not turned into text: %1").arg(data.still_in_the_picture.join(", "))
+                                : qsTr("The picture is in layers"),
                     living_photo: data.layers === 2 ? qsTr("The photo moves in two layers")
                                 : data.model ? qsTr("The photo moves")
                                 : qsTr("The photo moves. No clear subject was found in it")
@@ -2301,6 +2307,10 @@ ApplicationWindow {
             if (result.ok)
                 shell.toasts.show(result.data.notes.length > 0 ? qsTr("Saved. %1").arg(result.data.notes.map(Format.told).join(" ")) : qsTr("Saved"), "info")
         }
+    }
+    FlatDialog {
+        id: flatDialog
+        onConfirmed: (lines, shapes) => act("start_smart", { tool: "take_apart", lines: lines, shapes: shapes })
     }
     CheckDialog {
         id: checkDialog

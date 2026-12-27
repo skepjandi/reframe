@@ -1137,6 +1137,17 @@ QtObject {
         t.check(findByAccessibleName(tools, qsTr("Make it a layer")) === null, "nothing is done before it is found")
         t.clear()
 
+        var flat = t.make('FlatDialog { property var log: []; found: ({ file: "", size: [400, 200], lines: [{ text: "Jazz", sure: 0.99, corners: [[10, 10], [110, 10], [10, 50], [110, 50]] }, { text: "Bleu", sure: 0.4, corners: [[10, 90], [110, 90], [10, 130], [110, 130]] }] }); onConfirmed: (lines, shapes) => log.push([lines.map(function (own) { return own.text }), shapes]) }')
+        flat.open()
+        t.settle()
+        t.same(flat.words.map(function (own) { return own.wanted }), [true, false], "what was not read surely is not ticked")
+        flat.change(1, { text: "Blue", wanted: true })
+        flat.shapes = false
+        flat.accept()
+        t.same(flat.log, [[["Jazz", "Blue"], false]], "the corrected words are used")
+        t.pause(400)
+        t.clear()
+
         var list = t.make('GradientList { width: 280; gradient: ' + fade + '; property var log: []; onEdited: args => log.push(args) }')
         t.settle()
         t.near(list.room(), 0.3, 1e-9, "one more colour goes into the largest gap")

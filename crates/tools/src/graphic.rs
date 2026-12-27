@@ -39,7 +39,7 @@ pub struct EditGraphic {
     pub clip: Option<Ref>,
     pub at: Option<Time>,
     pub duration: Option<Time>,
-    /// A `viewBox` like the video covers it, another shape stands in the middle. The `id` of a part is its name here. On top of a graphic it needs the same `viewBox`
+    /// A `viewBox` like the video covers it, another stands in the middle; over a graphic it has to be the same. An `id` is the name of a part
     pub svg: Option<String>,
     pub edits: Option<Vec<GraphicEdit>>,
 }
@@ -147,14 +147,14 @@ pub enum GraphicEdit {
         node: String,
         name: Option<String>,
     },
-    /// Shows `node` only where the part `by` is, or where that is bright. Without `by` all of it again
+    /// Shows `node` only where `by` is, or where that is bright; without `by` all of it
     Mask {
         node: String,
         by: Option<String>,
         bright: Option<bool>,
         invert: Option<bool>,
     },
-    /// Lines parts up with each other, one with the whole graphic, or makes the gaps between them equal
+    /// Lines parts up, one with the whole graphic, or makes their gaps equal
     Align {
         nodes: Vec<String>,
         to: Side,
