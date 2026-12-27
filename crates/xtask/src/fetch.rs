@@ -1,5 +1,5 @@
-//! Checksum-pinned downloads. The only network access in the whole repository happens here, at
-//! build time, through `curl`, and every archive is verified against `vendor/ffmpeg.toml`.
+//! Checksum-pinned downloads: what a build needs from the network comes through here, with
+//! `curl`, and every archive is verified against `vendor/ffmpeg.toml`.
 
 use std::fmt::Write as _;
 use std::io::Read;

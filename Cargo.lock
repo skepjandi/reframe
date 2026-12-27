@@ -4308,6 +4308,7 @@ dependencies = [
  "jsonschema",
  "reframe-core",
  "reframe-fx",
+ "reframe-skills",
  "reframe-update",
  "serde",
  "serde_json",

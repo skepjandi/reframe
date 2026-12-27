@@ -6,7 +6,7 @@ mod common;
 use std::collections::BTreeSet;
 
 use common::Bench;
-use reframe_skills::Library;
+use reframe_skills::{Library, Source};
 use reframe_tools::catalogue;
 use serde_json::{Value, json};
 
@@ -46,7 +46,12 @@ fn every_name_in_a_skill_exists() {
 
     let library = Library::built_in();
     known.extend(library.all().iter().map(|skill| skill.name.clone()));
-    for skill in library.all() {
+    // Those that others wrote speak of other programs.
+    let ours = library
+        .all()
+        .iter()
+        .filter(|skill| skill.source == Source::BuiltIn);
+    for skill in ours {
         let text = library.open(skill).unwrap().text;
         let named: Vec<&str> = text.split('`').skip(1).step_by(2).collect();
         assert!(named.len() > 3, "{} names no tools", skill.name);

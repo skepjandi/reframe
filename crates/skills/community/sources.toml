@@ -1,0 +1,71 @@
+# Skills that others wrote and reframe brings along. `cargo xtask skills` loads their newest texts into this
+# folder and packs them into ../community.json; .github/workflows/skills.yml does it every week.
+#
+# To add one: it is under the MIT licence, somebody looks after it, and its advice is of use without its
+# scripts and without the program it was written for. Read every file: the agent will do what it says.
+
+[[skill]]
+name = "cinetic-studio"
+repository = "Leonxlnx/cinetic"
+folder = "skills/cinetic-studio"
+# Not taken: tools.md and graphic-tools.md explain its Python programs, and catalog.json lists music elsewhere.
+files = [
+  "references/directing.md",
+  "references/effects.md",
+  "references/launch.md",
+  "references/motion-design.md",
+  "references/type-and-vfx.md",
+]
+
+[[skill]]
+name = "motion-design"
+repository = "LottieFiles/motion-design-skill"
+folder = "skills/motion-design"
+files = [
+  "director/choreography.md",
+  "director/context-adaptation.md",
+  "director/core-philosophy.md",
+  "director/decision-framework.md",
+  "director/disney-principles.md",
+  "director/emotion-mapping.md",
+  "director/motion-personality.md",
+  "director/narrative-structure.md",
+  "patterns/ambient-continuous.md",
+  "patterns/entrance-exit.md",
+  "patterns/multi-element.md",
+  "patterns/state-feedback.md",
+  "reference/property-selection.md",
+  "reference/quality-checklist.md",
+  "reference/timing-easing-tables.md",
+  "reference/troubleshooting.md",
+]
+# These offer the user a service of the author.
+cut = ["## Rendered File Exports (Creator MCP)", "- [export-and-render.md]"]
+
+[[skill]]
+name = "animation-principles"
+repository = "iart-ai/motion-design-skills"
+folder = "skills/animation-principles"
+files = [
+  "references/easing-curves.md",
+  "references/easing-graph-editor.md",
+  "references/twelve-principles.md",
+]
+
+[[skill]]
+name = "motion-art-direction"
+repository = "iart-ai/motion-design-skills"
+folder = "skills/motion-art-direction"
+files = ["references/direction-playbook.md"]
+
+[[skill]]
+name = "shot-composition"
+repository = "iart-ai/motion-design-skills"
+folder = "skills/shot-composition"
+files = ["references/camera-and-grids.md"]
+
+[[skill]]
+name = "beat-sync-editing"
+repository = "iart-ai/motion-design-skills"
+folder = "skills/beat-sync-editing"
+files = ["references/editing-techniques.md"]

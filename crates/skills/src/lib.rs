@@ -7,6 +7,7 @@
 
 mod built_in;
 mod choices;
+mod community;
 mod document;
 mod folder;
 pub mod front;
@@ -16,6 +17,7 @@ mod library;
 mod mine;
 
 pub use choices::Choices;
+pub use community::{ADDRESS, Community, CommunityError, Entry, FORMAT, MAX_BYTES};
 pub use document::Document;
 pub use folder::{File, Pack, Refusal};
 pub use library::{Library, NotFound, Places, Refused, Skill, Source, State};

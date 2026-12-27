@@ -4,18 +4,23 @@ import QtQuick.Dialogs
 
 // The skills an agent can read: the list with a switch for each, the text of one, and the draft of a
 // new, imported or changed one. A skill that came with the project is read before it is trusted.
-// Properties: skills (the published JSON), problem, run (the assistant's action), canDraft.
+// Properties: skills (the published JSON), problem, run (the assistant's action), canDraft, keepsNew
+// (newer community skills are loaded by themselves).
 Modal {
     id: root
-    property var skills: ({ list: [], refused: [], busy: false, draft: null })
+    property var skills: ({ list: [], refused: [], busy: false, updating: false, updated: null, draft: null })
     property var problem: null
     property var run: function (action, args) { return ({ ok: false }) }
     property bool canDraft: false
+    property bool keepsNew: false
     // the one that is shown, with its text; null for the list
     property var shown: null
     readonly property var draft: skills.draft || null
     readonly property bool listing: draft === null && shown === null
     readonly property var sources: ({ "mine": qsTr("Yours"), "project": qsTr("From this project"), "built-in": qsTr("Part of reframe"), "shared": qsTr("Shared with other agents") })
+    function from(skill) {
+        return skill.origin ? qsTr("By %1 on GitHub").arg(skill.origin) : sources[skill.source]
+    }
 
     title: draft !== null ? (draft.edits ? qsTr("Change your skill") : qsTr("New skill")) : (shown !== null ? shown.name : qsTr("Skills"))
     acceptText: listing ? qsTr("Done") : (draft !== null ? qsTr("Save") : (shown.state === "untrusted" ? qsTr("Let the agent follow it") : qsTr("Back")))
@@ -82,7 +87,7 @@ Modal {
                     Txt { width: parent.width; text: row.modelData.name; textFormat: Text.PlainText; font.weight: Font.Medium }
                     Txt {
                         width: parent.width
-                        text: root.sources[row.modelData.source] + ". " + (row.untrusted ? qsTr("Read it before the agent does") : row.modelData.description)
+                        text: root.from(row.modelData) + ". " + (row.untrusted ? qsTr("Read it before the agent does") : row.modelData.description)
                         textFormat: Text.PlainText
                         muted: true
                         small: true
@@ -120,6 +125,29 @@ Modal {
                 elide: Text.ElideNone
             }
         }
+        Txt {
+            visible: root.listing
+            width: parent.width
+            text: qsTr("Skills by others are read by reframe's maintainers before they come here. Newer versions are loaded from reframe's page on GitHub; nothing about you or your project is sent.")
+            muted: true
+            wrapMode: Text.WordWrap
+            elide: Text.ElideNone
+        }
+        Toggle {
+            visible: root.listing
+            width: parent.width
+            text: qsTr("Look for newer versions once a day")
+            follows: root.keepsNew
+            onToggled: on => root.run("set_skill_updates", { on: on })
+        }
+        Txt {
+            visible: root.listing && !!root.skills.updated
+            width: parent.width
+            text: !root.skills.updated || root.skills.updated.length === 0 ? qsTr("You have the newest versions.") : qsTr("New or changed: %1").arg(root.skills.updated.join(", "))
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            elide: Text.ElideNone
+        }
         Flow {
             visible: root.listing
             width: parent.width
@@ -131,6 +159,11 @@ Modal {
                 onActivated: root.run("draft_skill", {})
             }
             Btn { visible: !Theme.touch; text: qsTr("Import a file"); onActivated: picker.open() }
+            Btn {
+                text: root.skills.updating ? qsTr("Looking for newer versions") : qsTr("Look for newer versions")
+                enabled: !root.skills.updating
+                onActivated: root.run("update_skills", {})
+            }
         }
         Row {
             visible: root.listing

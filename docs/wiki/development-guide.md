@@ -33,6 +33,8 @@ cargo xtask ffmpeg --verify # check the libraries are LGPL and `-reframe` suffix
 ```
 Regenerate the original, deterministic starter packs with `cargo xtask starter-assets`; the command writes `assets/packs/`. The generator and byte-identical/format/budget checks live in `crates/xtask/src/starter/` and `crates/xtask/tests/starter_assets.rs`.
 
+`cargo xtask skills` loads newer versions of the [skills by others](./agent-skills.md#adding-or-updating-one).
+
 The build needs a C toolchain, `make`, `cmake`, `pkg-config`, `nasm`, `curl`, `tar` and libclang; the Linux job in `.github/workflows/release.yml` lists the exact Ubuntu packages. `.cargo/config.toml` points `FFMPEG_PKG_CONFIG_PATH` at the Apple Silicon macOS build (`vendor/ffmpeg/aarch64-apple-darwin/lib/pkgconfig`). On any other host or target, export it yourself first; Cargo does not override an existing value, and the packaging scripts set it for their own target:
 
 ```bash

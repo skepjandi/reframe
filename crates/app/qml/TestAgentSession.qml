@@ -245,6 +245,10 @@ QtObject {
         press("Skills")
         drv.wait(300)
         check(names().indexOf("Use my-skill") >= 0 && names().indexOf("Read rough-cut") >= 0, "the skills are not shown")
+        check(names().indexOf("Use cinetic-studio") >= 0, "the skills by others are not shown")
+        // The button is only looked for: pressing it would go to the network.
+        check(names().indexOf("Look for newer versions") >= 0 && names().indexOf("Look for newer versions once a day") >= 0, "newer skills cannot be looked for")
+        check(win.agentSettings.skill_updates === false, "newer skills are loaded without being asked for")
         press("Undo everything from this turn")
         check(win.timelineData.markers.length === 0, "the turn was not undone")
 
