@@ -203,7 +203,9 @@ impl<'a> Reader<'a, '_> {
     }
 
     fn text(&mut self, text: &str) -> Step {
-        decoded(text).map_err(|(at, message)| (self.place + at, message))?;
+        let words = decoded(text).map_err(|(at, message)| (self.place + at, message))?;
+        let signs = words.chars().filter(|sign| !sign.is_ascii());
+        self.page.signs.extend(signs);
         if text.trim_ascii().is_empty() {
             return Ok(());
         }

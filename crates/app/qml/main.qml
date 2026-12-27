@@ -1009,7 +1009,13 @@ ApplicationWindow {
         var pages = unavailable.filter(function (part) { return part.what === "page" })
         if (pages.length > 0)
             shell.toasts.show(qsTr("An HTML scene is not shown: %1").arg(pages[0].id), "info")
-        var skipped = unavailable.filter(function (part) { return part.what !== "font" && part.what !== "page" }).length
+        var signs = unavailable.filter(function (part) { return part.what === "sign" })
+                               .map(function (part) { return part.id })
+                               .filter(function (sign, i, all) { return all.indexOf(sign) === i })
+        if (signs.length > 0)
+            shell.toasts.show(qsTr("No font for %1 in an HTML scene. Import one that has it").arg(signs.join(" ")), "info")
+        var known = ["font", "page", "sign"]
+        var skipped = unavailable.filter(function (part) { return known.indexOf(part.what) < 0 }).length
         if (skipped > 0)
             shell.toasts.show(skipped === 1 ? qsTr("1 effect or animation needs a newer Reframe. Kept in the project, left out of the picture")
                               : qsTr("%n effects or animations need a newer Reframe. Kept in the project, left out of the picture", "", skipped), "info")

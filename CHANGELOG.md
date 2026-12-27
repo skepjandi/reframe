@@ -29,7 +29,13 @@ All notable changes to reframe are documented here.
 - `reframe page add`, `set` and `show`; `reframe template table` lists the names of pages too.
 - A project with a page that is refused opens and says why, and the pictures of that page stay in the project.
 
-Not built yet: pages are not drawn, neither in the player nor in the exported video.
+### feat(render): scenes in HTML and CSS are drawn
+
+**Area:** `feat(render)`, `feat(page)`
+
+- **Player, thumbnails and export draw HTML scenes,** with trim, speed, effects, masks and transitions as with every clip. Every device draws the same picture, and see-through parts stay see-through in WebM and ProRes (#358).
+- **Nothing runs and nothing is loaded.** The engine has no scripts and no network, and stops a page that asks for too much, with words that say what (#356).
+- Fonts and signs that a scene needs and nobody has are named when the project is opened. Installed fonts are not used, because the scene would look different elsewhere. The bundled fonts have no emoji.
 
 ### feat(app): change a picture by saying what to change
 

@@ -63,6 +63,11 @@ pub enum RenderError {
         path: PathBuf,
         source: std::io::Error,
     },
+    #[error("clip {clip}: {source}")]
+    Page {
+        clip: u64,
+        source: reframe_page::PageError,
+    },
     #[error(transparent)]
     Engine(#[from] EngineError),
     #[error(transparent)]

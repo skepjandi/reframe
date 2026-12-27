@@ -53,6 +53,8 @@ pub struct State {
     /// Decoded pictures for reuse. The decoders themselves live in the renderer's pool.
     pub frames: FrameCache,
     pub graphics: Kept,
+    /// Pages that were drawn last, ready for their next moment.
+    pub pages: crate::page::Stages,
     /// Pieces of files that were listened to; `None` for those that cannot be.
     pub ears: HashMap<(PathBuf, i64), Option<Arc<Ear>>>,
 }
@@ -98,6 +100,7 @@ impl State {
             flows: VecDeque::new(),
             frames: FrameCache::new(BUDGET.picture_bytes),
             graphics: Kept::new(),
+            pages: Default::default(),
             ears: HashMap::new(),
         }
     }
@@ -115,6 +118,7 @@ impl State {
             self.fonts = fonts;
             self.text.clear();
             self.graphics = Kept::new();
+            self.pages.clear();
         }
     }
 

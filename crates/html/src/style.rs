@@ -1,5 +1,6 @@
 //! Reads styles. Everything in them is a name of a list, a number within limits, or a text.
 
+use std::collections::BTreeSet;
 use std::ops::Range;
 
 use cssparser::{ParseError, Parser, Token};
@@ -60,6 +61,8 @@ pub struct Styles {
     moving: Vec<Moving>,
     pub values: Vec<Value>,
     pub pictures: Vec<Picture>,
+    fonts: Vec<String>,
+    signs: BTreeSet<char>,
 }
 
 struct Moving {
@@ -389,6 +392,15 @@ impl Styles {
                 continue;
             }
             self.value(&name, value, report);
+            self.families(&name, value);
+            if name == "content" || name.starts_with("--") {
+                for part in value {
+                    if let What::Text(text) = &part.what {
+                        self.signs
+                            .extend(text.chars().filter(|sign| !sign.is_ascii()));
+                    }
+                }
+            }
             if name.starts_with("animation") {
                 match block {
                     Block::Step => report.add(at, format!("`{name}` does nothing in a step")),
@@ -440,6 +452,43 @@ impl Styles {
                 kind: kind(value),
                 at: range,
             });
+        }
+    }
+
+    /// The first family of a list is the one that is wanted.
+    fn families(&mut self, name: &str, value: &[Part]) {
+        let from = match name {
+            "font-family" => 0,
+            // They stand behind the size: `700 42px/1.2 Inter, sans-serif`.
+            "font" => {
+                let is_size = |part: &Part| {
+                    matches!(
+                        part.what,
+                        What::Size(..) | What::Number(_) | What::Function(..)
+                    )
+                };
+                value
+                    .iter()
+                    .rposition(is_size)
+                    .map_or(value.len(), |at| at + 1)
+            }
+            _ => return,
+        };
+        let first = value[from..]
+            .split(|part| part.what == What::Sign(','))
+            .next();
+        let words: Vec<&str> = first
+            .into_iter()
+            .flatten()
+            .filter_map(|part| match &part.what {
+                What::Ident(word) | What::Text(word) => Some(word.as_str()),
+                _ => None,
+            })
+            .collect();
+        let family = words.join(" ");
+        let is_general = lists::GENERAL_FONTS.contains(&family.to_ascii_lowercase().as_str());
+        if !family.is_empty() && !is_general && !self.fonts.contains(&family) {
+            self.fonts.push(family);
         }
     }
 
@@ -543,21 +592,41 @@ impl Styles {
     }
 
     /// When everything was read: the length of the animations.
-    pub fn finish(self, page: &mut Page, report: &mut Report<'_>) {
+    pub fn finish(mut self, page: &mut Page, report: &mut Report<'_>) {
+        let mut found = Vec::new();
         for moving in &self.moving {
-            match length(&moving.declarations, &self.numbers) {
-                Some(seconds) if seconds <= MAX_SECONDS => page.seconds = page.seconds.max(seconds),
-                Some(_) => {
-                    let most = MAX_SECONDS;
-                    report.add(moving.at, format!("the animation takes longer than {most} seconds"));
-                }
+            match Times::read(&moving.declarations, &self.numbers) {
+                Some(times) => found.push((moving.at, times)),
                 None => report.add(
                     moving.at,
                     "the length of this animation cannot be told; write its times as numbers, or with `calc()` and a custom property that is a number",
                 ),
             }
         }
+        let most = |list: fn(&Times) -> &Option<Vec<f64>>, least: f64| {
+            let all = found.iter().filter_map(|(_, times)| list(times).as_ref());
+            all.flatten().copied().reduce(f64::max).unwrap_or(least)
+        };
+        let others = [
+            most(|times| &times.durations, 0.0),
+            most(|times| &times.delays, 0.0),
+            most(|times| &times.rounds, 1.0),
+        ];
+        for (at, times) in &found {
+            let seconds = times.end(others);
+            if seconds > MAX_SECONDS {
+                let most = MAX_SECONDS;
+                report.add(
+                    *at,
+                    format!("the animation takes longer than {most} seconds"),
+                );
+            } else {
+                page.seconds = page.seconds.max(seconds);
+            }
+        }
         page.values = self.values;
+        page.fonts = self.fonts;
+        page.signs.append(&mut self.signs);
         page.pictures.extend(self.pictures);
     }
 }
@@ -672,37 +741,67 @@ fn kind(value: &[Part]) -> ValueKind {
     }
 }
 
-/// Seconds until the last of the animations of one block is over.
-fn length(declarations: &[(String, Vec<Part>)], numbers: &Numbers) -> Option<f64> {
-    let (mut durations, mut delays, mut rounds) = (vec![0.0], vec![0.0], vec![1.0]);
-    for (name, value) in declarations {
-        let each: Vec<_> = value
-            .split(|part| part.what == What::Sign(','))
-            .map(trimmed)
-            .collect();
-        match name.as_str() {
-            "animation" => {
-                (durations, delays, rounds) = (Vec::new(), Vec::new(), Vec::new());
-                for one in each {
-                    let (duration, delay, round) = shorthand(one, numbers)?;
-                    durations.push(duration);
-                    delays.push(delay);
-                    rounds.push(round);
+/// What one block says about its animations. Nothing where it leaves that to another rule.
+#[derive(Default)]
+struct Times {
+    durations: Option<Vec<f64>>,
+    delays: Option<Vec<f64>>,
+    rounds: Option<Vec<f64>>,
+}
+
+impl Times {
+    fn read(declarations: &[(String, Vec<Part>)], numbers: &Numbers) -> Option<Times> {
+        let mut found = Times::default();
+        for (name, value) in declarations {
+            let each: Vec<_> = value
+                .split(|part| part.what == What::Sign(','))
+                .map(trimmed)
+                .collect();
+            match name.as_str() {
+                "animation" => {
+                    let (mut durations, mut delays, mut rounds) = Default::default();
+                    for one in each {
+                        let (duration, delay, round) = shorthand(one, numbers)?;
+                        Vec::push(&mut durations, duration);
+                        Vec::push(&mut delays, delay);
+                        Vec::push(&mut rounds, round);
+                    }
+                    found = Times {
+                        durations: Some(durations),
+                        delays: Some(delays),
+                        rounds: Some(rounds),
+                    };
+                }
+                "animation-duration" => found.durations = Some(times(&each, numbers)?),
+                "animation-delay" => found.delays = Some(times(&each, numbers)?),
+                "animation-iteration-count" => {
+                    let round = |one: &&[Part]| rounds_of(one.first()?, numbers);
+                    found.rounds = Some(each.iter().map(round).collect::<Option<_>>()?);
+                }
+                _ => {}
+            }
+        }
+        Some(found)
+    }
+
+    /// Seconds until the last one is over. `others` are the longest times of the page: which rules
+    /// meet on an element is not known, and too long is better than too short.
+    fn end(&self, others: [f64; 3]) -> f64 {
+        let [durations, delays, rounds] = [&self.durations, &self.delays, &self.rounds];
+        let given = [durations, delays, rounds].map(|list| list.as_deref().unwrap_or_default());
+        let count = given.iter().map(|list| list.len()).max().unwrap_or(0);
+        let ends = (0..count).map(|at| {
+            let mut values = others;
+            for (value, list) in values.iter_mut().zip(given) {
+                if !list.is_empty() {
+                    *value = list[at % list.len()];
                 }
             }
-            "animation-duration" => durations = times(&each, numbers)?,
-            "animation-delay" => delays = times(&each, numbers)?,
-            "animation-iteration-count" => {
-                let round = |one: &&[Part]| rounds_of(one.first()?, numbers);
-                rounds = each.iter().map(round).collect::<Option<_>>()?;
-            }
-            _ => {}
-        }
+            let [duration, delay, rounds] = values;
+            delay + duration * rounds
+        });
+        ends.fold(0.0, f64::max)
     }
-    let count = durations.len().max(delays.len()).max(rounds.len());
-    let from = |list: &[f64], at: usize| list[at % list.len()];
-    let ends = (0..count).map(|at| from(&delays, at) + from(&durations, at) * from(&rounds, at));
-    Some(ends.fold(0.0, f64::max))
 }
 
 fn times(each: &[&[Part]], numbers: &Numbers) -> Option<Vec<f64>> {

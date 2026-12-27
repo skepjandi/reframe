@@ -19,6 +19,7 @@ use reframe_core::clip::{Clip, ClipKind};
 use reframe_core::graphic::device::{Device, Screen};
 use reframe_core::graphic::{Graphic, Node, NodeKind, NodeProperty, Paint};
 use reframe_core::keyframe::{Interpolation, KeyValue, Keyframe, KeyframeTrack};
+use reframe_core::page::Page;
 use reframe_core::project::{Asset, AssetKind, Id, Project, Track};
 use reframe_core::property::PropertyPath;
 use reframe_core::text::{Shadow, TextContent};
@@ -51,6 +52,7 @@ const CASES: &[&str] = &[
     "graphic-chart-500",
     "graphic-blurred-background",
     "graphic-device",
+    "page-title",
     "preview-100",
     "preview-50",
     "preview-25",
@@ -152,6 +154,7 @@ fn run(name: &'static str, dir: &Path, quick: bool) -> BenchResult<Case> {
         "graphic-chart-500" => graphic(name, dir, chart(), quick),
         "graphic-blurred-background" => graphic(name, dir, blurred_background(), quick),
         "graphic-device" => graphic(name, dir, device(), quick),
+        "page-title" => page(name, dir, quick),
         "preview-100" => sequential(name, dir, FHD, 1.0, NORMAL, quick),
         "preview-50" => sequential(name, dir, FHD, 0.5, NORMAL, quick),
         "preview-25" => sequential(name, dir, FHD, 0.25, NORMAL, quick),
@@ -367,6 +370,38 @@ fn graphic(name: &'static str, dir: &Path, nodes: Vec<Node>, quick: bool) -> Ben
     let step = step()?;
     drop(renderer.render_frame(&project, Ticks(0))?);
     let frames = pick(quick, 120, 10);
+    let times: Vec<Ticks> = (1..=frames).map(|k| Ticks(i64::from(k) * step)).collect();
+    Ok(Case {
+        name,
+        unit: "ms",
+        samples: time_frames(&renderer, &project, &times)?,
+        extra: Vec::new(),
+    })
+}
+
+/// A scene in HTML: a card with a shadow, and three lines of text that come in one after the other.
+const PAGE: &str = "<meta name=\"size\" content=\"1920x1080\"><style>\
+@keyframes in { from { opacity: 0; transform: translateY(60px) } }\
+.card { position: absolute; left: 160px; top: 540px; width: 900px; padding: 48px; border-radius: 32px; background: linear-gradient(90deg, #14213d, #274690); box-shadow: 0 24px 60px #0008; color: #fff }\
+p { margin: 0 0 16px; font: 700 64px Inter; animation: in 2s ease-out both } p + p { font-size: 40px; animation-delay: 1s } p + p + p { animation-delay: 2s }\
+</style><div class=\"card\"><p>A quiet morning</p><p>Forty kilometres on foot</p><p>and one very old bridge</p></div>";
+
+fn page(name: &'static str, dir: &Path, quick: bool) -> BenchResult<Case> {
+    let mut project = new_project(FHD.0, FHD.1, FPS)?;
+    let track = project.alloc_id();
+    project.timeline.overlay.push(Track::new(track));
+    let clip = Operation::AddClip {
+        track,
+        kind: ClipKind::Page(Box::new(Page::new(PAGE.to_owned()))),
+        start: Ticks(0),
+        duration: span(10),
+        trim_in: Ticks(0),
+    };
+    apply(&mut project, clip)?;
+    let renderer = open_renderer(dir, 1.0)?;
+    let step = step()?;
+    drop(renderer.render_frame(&project, Ticks(0))?);
+    let frames = pick(quick, 80, 10);
     let times: Vec<Ticks> = (1..=frames).map(|k| Ticks(i64::from(k) * step)).collect();
     Ok(Case {
         name,

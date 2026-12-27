@@ -93,7 +93,7 @@ jobs:
           export QMAKE="$QT_ROOT_DIR/bin/qmake.exe"
           source scripts/windows-ffmpeg-env.sh
           export PATH="$FFMPEG_PREFIX/bin:$PATH"
-          cargo test --locked --no-fail-fast -p reframe-media -p reframe-render -p reframe-session -p reframe-app
+          cargo test --locked --no-fail-fast -p reframe-media -p reframe-page -p reframe-render -p reframe-session -p reframe-app
 
   macos-qt:
     name: macOS, Qt app and media tests
@@ -136,7 +136,7 @@ jobs:
           # Qt 6.9.3's qyieldcpu.h needs this header with the clang of Xcode 26, as in scripts/package-macos.sh.
           export CXXFLAGS_aarch64_apple_darwin="-include arm_acle.h"
           export FFMPEG_PKG_CONFIG_PATH="$PWD/vendor/ffmpeg/aarch64-apple-darwin/lib/pkgconfig"
-          cargo test --locked --no-fail-fast -p reframe-media -p reframe-render -p reframe-session -p reframe-app
+          cargo test --locked --no-fail-fast -p reframe-media -p reframe-page -p reframe-render -p reframe-session -p reframe-app
 
   android:
     name: Android arm64 build (no APK published)
@@ -223,4 +223,4 @@ jobs:
         env:
           FFMPEG_PKG_CONFIG_PATH: ${{ github.workspace }}/vendor/ffmpeg/x86_64-unknown-linux-gnu/lib/pkgconfig
           LD_LIBRARY_PATH: ${{ github.workspace }}/vendor/ffmpeg/x86_64-unknown-linux-gnu/lib
-        run: cargo test --locked -p reframe-core -p reframe-ai -p reframe-audio -p reframe-fx -p reframe-engine -p reframe-neural -p reframe-media -p reframe-render
+        run: cargo test --locked -p reframe-core -p reframe-ai -p reframe-audio -p reframe-fx -p reframe-engine -p reframe-neural -p reframe-html -p reframe-media -p reframe-page -p reframe-render
