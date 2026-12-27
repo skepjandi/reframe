@@ -1,0 +1,27 @@
+# A trial for #354, not a part of the app: a workspace of its own, so the app's dependencies stay as they are.
+[workspace]
+
+[package]
+name = "html-trial"
+version = "0.0.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+
+[dependencies]
+anyrender = "=0.16.0"
+anyrender_tiny_skia = "=0.2.0"
+anyrender_vello_cpu = { version = "=0.20.0", features = ["filters"] }
+blitz-dom = { version = "=0.3.0-beta.8", default-features = false, features = ["svg", "floats", "text-transform-icu"] }
+blitz-html = { version = "=0.3.0-beta.8", default-features = false }
+blitz-paint = { version = "=0.3.0-beta.8", default-features = false, features = ["svg"] }
+blitz-traits = { version = "=0.3.0-beta.8", default-features = false }
+data-url = "0.3"
+parley = { version = "=0.14.0", default-features = false, features = ["std"] }
+png = "0.18"
+serde_json = "1"
+sha2 = "0.11"
+
+[profile.release]
+strip = true
+debug-assertions = false
