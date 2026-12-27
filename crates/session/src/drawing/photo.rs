@@ -205,7 +205,7 @@ impl EditorState {
     }
 
     /// The size of the file of a picture, as it is shown.
-    pub(super) fn file_size(&self, node: &Node) -> Option<[f64; 2]> {
+    pub(crate) fn file_size(&self, node: &Node) -> Option<[f64; 2]> {
         let NodeKind::Image { asset, .. } = node.kind else {
             return None;
         };

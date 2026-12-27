@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use reframe_core::brand::Brand;
 use reframe_core::clip::{Clip, ClipKind};
 use reframe_core::color::Role;
+use reframe_core::graphic::{Graphic, NodeKind, Paint};
 use reframe_core::{Id, Rgba};
 
 use super::picture::{end, visible};
@@ -38,6 +39,35 @@ fn differs(color: Rgba, font: &str, kit: &Brand) -> Option<String> {
     }
     let fonts = [&kit.heading.family, &kit.body.family];
     (!fonts.iter().any(|own| *own == font)).then(|| format!("the font {font}"))
+}
+
+/// Texts and shapes of a still.
+pub fn of_nodes(bench: &mut Bench, graphic: &Graphic) {
+    let Some(kit) = &bench.project.brand else {
+        return;
+    };
+    let mut found = Vec::new();
+    graphic.visit(&mut |node| {
+        let odd = match (&node.kind, &node.fill) {
+            (NodeKind::Text { content, .. }, _) => {
+                differs(content.color, &content.font_family, kit)
+            }
+            (_, Some(Paint::Solid { color })) if !in_kit(*color, kit) => {
+                Some(format!("the colour {color}"))
+            }
+            _ => None,
+        };
+        if let Some(odd) = odd {
+            let message = format!(
+                "{:?}: {odd} is not in the brand kit \"{}\"",
+                node.name, kit.name
+            );
+            found.push((node.id, message));
+        }
+    });
+    for (node, message) in found {
+        bench.about(Code::OutsideBrand, &[node], message);
+    }
 }
 
 pub fn compare(bench: &mut Bench) {

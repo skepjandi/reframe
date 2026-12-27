@@ -484,6 +484,7 @@ fn how_long_a_step_of_a_brush_takes() {
         softness: 0.5,
         strength: 0.8,
         erase: true,
+        area: false,
         color: None,
     };
     for before in [0, 50, 500, 1_999] {
@@ -539,6 +540,7 @@ fn what_is_painted_looks_the_same_on_the_screen_and_in_a_file() {
                 softness: 0.6,
                 strength: 0.7,
                 erase: true,
+                area: false,
                 color: None,
             }],
         })),

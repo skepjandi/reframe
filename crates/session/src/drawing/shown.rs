@@ -48,6 +48,8 @@ pub struct GraphicJson {
     pub crop: Option<super::CropJson>,
     /// What is being painted on.
     pub brush: Option<super::BrushJson>,
+    /// What is being chosen in the selected picture.
+    pub pick: Option<crate::pick::PickJson>,
     /// Those of a single selected node, from the lowest.
     pub gradients: Vec<super::GradientJson>,
     /// Counts the edits of agents that changed something here, and the boxes around what the last one did.
@@ -91,6 +93,10 @@ pub struct LayerJson {
     pub selected: bool,
     /// An agent changed it last.
     pub touched: bool,
+    /// Who made it: `hand`, `agent` or `generated`.
+    pub maker: String,
+    /// The words it was generated with.
+    pub words: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -203,6 +209,16 @@ fn name_in_file(value: &impl Serialize) -> String {
 impl EditorState {
     fn layers(&self, nodes: &[Node], parent: Option<Id>, depth: usize, out: &mut Vec<LayerJson>) {
         for (index, node) in nodes.iter().enumerate().rev() {
+            let made = match node.kind {
+                NodeKind::Image { asset, .. } => self.project().asset(asset),
+                _ => None,
+            };
+            let made = made.and_then(|asset| asset.made.as_ref());
+            let maker = match (made, node.by_agent) {
+                (Some(_), _) => "generated",
+                (None, true) => "agent",
+                (None, false) => "hand",
+            };
             out.push(LayerJson {
                 id: node.id.0,
                 name: name_of(node),
@@ -219,6 +235,8 @@ impl EditorState {
                 locked: node.locked,
                 selected: self.drawing.nodes.contains(&node.id),
                 touched: self.drawing.touched.contains(&node.id),
+                maker: maker.to_owned(),
+                words: made.map_or_else(String::new, |made| made.prompt.clone()),
             });
             self.layers(node.children(), Some(node.id), depth + 1, out);
         }
@@ -351,6 +369,7 @@ impl EditorState {
             parts: self.parts_shown(),
             crop: self.crop_shown(),
             brush: self.brush_shown(),
+            pick: self.pick_shown(),
             gradients,
             touches: self.drawing.touches,
             touched,

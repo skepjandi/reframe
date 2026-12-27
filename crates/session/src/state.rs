@@ -50,6 +50,7 @@ use crate::shortcuts::{self, Keymap};
 use crate::smart::{SmartContext, SmartPlan, SmartRequest};
 use crate::smart_job::{SmartJob, SmartState, SmartStatus, progress_events};
 use crate::snapshots::TimelineBase;
+use crate::stills::Written;
 use crate::strain::Strain;
 use crate::timeline_file::TimelineFile;
 use crate::transcribe::{TranscribeJob, TranscribeState, TranscribeStatus};
@@ -317,6 +318,8 @@ pub struct EditorState {
     use_proxies: bool,
     /// The U²-Net-P cutout resolver, loaded once the model is installed.
     pub(crate) cutout: Option<Arc<dyn CutoutResolver>>,
+    /// What finds the thing at a place in a picture, opened when it is first needed.
+    pub(crate) finder: Option<Arc<dyn crate::pick::Finder>>,
     pub(crate) revision: u64,
     opened: u64,
     pub(crate) log: ChangeLog,
@@ -468,6 +471,7 @@ impl EditorState {
             preview_scale: DEFAULT_PREVIEW_SCALE,
             use_proxies: false,
             cutout: None,
+            finder: None,
             revision: 0,
             opened: 0,
             log: ChangeLog::default(),
@@ -1878,7 +1882,7 @@ impl EditorState {
     pub(crate) fn write_files(
         &mut self,
         output: PathBuf,
-        work: impl FnOnce(&CancelToken, &mut dyn FnMut(u64, u64)) -> Result<String> + Send + 'static,
+        work: impl FnOnce(&CancelToken, &mut dyn FnMut(u64, u64)) -> Result<Written> + Send + 'static,
     ) -> Result<()> {
         self.refuse_in_draft()?;
         if self.export_status.state == ExportState::Running {
@@ -1939,6 +1943,17 @@ impl EditorState {
         Ok(())
     }
 
+    /// The model that cuts subjects out, when stills need it.
+    pub(crate) fn cutout_for_stills(&self) -> Result<Option<Arc<dyn CutoutResolver>>> {
+        let graphics = self
+            .project()
+            .stills
+            .iter()
+            .filter_map(|still| still.graphic());
+        let uses = graphics.into_iter().any(|graphic| graphic.cuts_out());
+        uses.then(|| self.export_cutout()).transpose()
+    }
+
     fn cutout_for_export(&self) -> Result<Option<Arc<dyn CutoutResolver>>> {
         let uses = cuts_out(&self.project().timeline);
         uses.then(|| self.export_cutout()).transpose()
@@ -1952,6 +1967,7 @@ impl EditorState {
             total: 0,
             output: Some(output.display().to_string()),
             error: None,
+            notes: Vec::new(),
         };
         self.changed.export = true;
     }
@@ -2001,7 +2017,7 @@ impl EditorState {
             match report.problem() {
                 _ if report.cancelled => Err(reframe_media::MediaError::Cancelled.into()),
                 Some(problem) => Err(AppError::state(problem)),
-                None => Ok(into.display().to_string()),
+                None => Ok(into.display().to_string().into()),
             }
         })?;
         self.exporting(job, &folder);
@@ -2328,7 +2344,7 @@ impl EditorState {
                 }
                 let result = match (self.timeline_file.take(), result) {
                     (Some(file), Ok(_)) => match file.write() {
-                        Ok(()) => Ok(file.path.display().to_string()),
+                        Ok(()) => Ok(file.path.display().to_string().into()),
                         Err(error) => {
                             file.give_up();
                             Err(error.to_string())
@@ -2341,7 +2357,8 @@ impl EditorState {
                     (None, result) => result,
                 };
                 match result {
-                    Ok(path) => {
+                    Ok(Written { place: path, notes }) => {
+                        self.export_status.notes = notes;
                         if let Some(text) = self.credits_beside.take() {
                             let video = Path::new(&path);
                             let name = video.file_stem().unwrap_or_default().to_string_lossy();
@@ -2367,6 +2384,7 @@ impl EditorState {
             Event::ModelProgress { id, done } => self.download_progress(id, done),
             Event::ModelFinished { id, result } => self.finish_download(id, result),
             Event::CheckFinished { id, result } => self.finish_check(id, result),
+            Event::ThingFound { id, result } => self.finish_pick(id, result),
             Event::MomentsFound { id, result } => self.finish_moments(id, result),
             Event::DictationFinished { id, result } => self.finish_dictation(id, result),
             Event::ProxyProgress { asset, done, total } => {
@@ -2489,6 +2507,7 @@ impl EditorState {
             progress_events(id, sink.clone()),
         );
         let context = context.with_cutout(self.cutout_of(&request)?);
+        let context = context.with_finder(self.finder_of(&request)?);
         SmartJob::start(id, context, cancel, request, sink)
     }
 
@@ -2509,6 +2528,9 @@ impl EditorState {
         });
         match applied {
             Ok(outcome) => {
+                if self.job_turn.is_none() && self.smart_status.tool == "pick_thing" {
+                    self.select_layers(&outcome.created);
+                }
                 self.smart_status.state = SmartState::Finished;
                 self.smart_status.data = outcome.data;
             }

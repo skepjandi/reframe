@@ -90,7 +90,7 @@ fn link(target: &Path, link: &Path) -> bool {
 fn the_built_in_skills_follow_the_format() {
     let library = Library::built_in();
     assert!(library.refused().is_empty(), "{:?}", library.refused());
-    assert_eq!(library.all().len(), 10);
+    assert_eq!(library.all().len(), 11);
     for skill in library.all() {
         assert_eq!(skill.notes, Vec::<String>::new(), "{}", skill.name);
         assert_eq!(skill.state, State::On);
@@ -489,9 +489,9 @@ fn installing_for_other_agents_leaves_foreign_files_alone() {
     };
     assert_eq!(
         (count(&first, Change::New), count(&first, Change::Taken)),
-        (9, 1)
+        (10, 1)
     );
-    assert_eq!(install(&first).unwrap(), 9);
+    assert_eq!(install(&first).unwrap(), 10);
     let theirs = fs::read_to_string(folder.join("reframe-sound/SKILL.md")).unwrap();
     assert!(theirs.contains("somebody else's"));
 
@@ -524,7 +524,7 @@ fn installing_for_other_agents_leaves_foreign_files_alone() {
             count(&second, Change::Same),
             count(&second, Change::Replace)
         ),
-        (8, 1)
+        (9, 1)
     );
     assert_eq!(install(&second).unwrap(), 1);
 }

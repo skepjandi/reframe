@@ -23,7 +23,6 @@ use reframe_core::keyframe::Interpolation;
 use reframe_core::motion::AnimationSlot;
 use reframe_core::op::{Edge, TrackSwitch};
 use reframe_core::otio::Draw;
-use reframe_core::still::purpose::Format;
 use reframe_core::store::StoreError;
 use reframe_core::{
     Background, ColorSettings, FrameRate, Id, LutColors, ProjectKind, TICKS_PER_SECOND, Ticks,
@@ -42,11 +41,13 @@ use crate::drawing::{
 };
 use crate::error::{AppError, Result};
 use crate::export_job::{ExportSettings, available_colors};
+use crate::pick::Then;
 use crate::registries::brief_aspect;
 use crate::schema::ActionResult;
 use crate::selection::SelectMode;
 use crate::smart::SmartRequest;
 use crate::state::EditorState;
+use crate::stills::Output;
 use crate::stills::{self, NewStill, StillChange, StillExport};
 
 /// Every action name `invoke` understands.
@@ -127,6 +128,7 @@ pub const ACTIONS: &[&str] = &[
     "start_import",
     "import_vector",
     "save_vector",
+    "paste_svg",
     "cancel_import",
     "remove_asset",
     "asset_waveform",
@@ -213,6 +215,8 @@ pub const ACTIONS: &[&str] = &[
     "find_moments",
     "close_moments",
     "export_stills",
+    "copy_as",
+    "still_to_video",
     // captions
     "import_captions",
     "export_captions",
@@ -300,6 +304,12 @@ pub const ACTIONS: &[&str] = &[
     "take_from",
     "clear_brush",
     "turn_brush_over",
+    "open_pick",
+    "close_pick",
+    "pick_at",
+    "pick_in",
+    "pick_back",
+    "use_pick",
     "to_path",
     "set_node",
     "toggle_node_key",
@@ -847,6 +857,7 @@ impl EditorState {
                     fps,
                     purpose: a.opt_str("purpose")?.map(str::to_owned),
                     photo: a.opt_str("photo")?.map(path_from_url),
+                    drawing: a.opt_str("drawing")?.map(path_from_url),
                 };
                 let folder = a.opt_str("folder")?.map(path_from_url);
                 self.start_project(wanted, folder.as_deref(), a.flag("discard", false)?)?;
@@ -1094,6 +1105,7 @@ impl EditorState {
                 a.opt_str("credit")?.unwrap_or_default(),
                 a.opt_ticks("start")?,
             ),
+            "paste_svg" => self.paste_svg(a.str("text")?),
             "save_vector" => self.save_vector(a.id("clip")?, &a.path("path")?),
             "cancel_import" => {
                 self.cancel_import()?;
@@ -1456,16 +1468,15 @@ impl EditorState {
                 none
             }
             "export_stills" => {
-                let formats = Format::ALL.into_iter();
                 let format = a.opt_str("format")?.map(|name| {
-                    let mut known = formats.clone();
-                    let found = known.find(|format| format.name().eq_ignore_ascii_case(name));
-                    found.ok_or_else(|| bad("format", "png, jpeg or webp"))
+                    Output::parse(name).ok_or_else(|| bad("format", "png, jpeg, webp, svg or pdf"))
                 });
                 self.export_stills(StillExport {
                     stills: a.ids("stills")?.unwrap_or_default(),
                     folder: a.path("folder")?,
                     format: format.transpose()?,
+                    layers: a.ids("layers")?.unwrap_or_default(),
+                    scale: a.opt_f64("scale")?,
                     anyway: a.flag("anyway", false)?,
                     replace: a.flag("replace", false)?,
                     camera: match a.opt_str("camera")?.unwrap_or("none") {
@@ -1477,6 +1488,15 @@ impl EditorState {
                 })?;
                 none
             }
+            "copy_as" => {
+                let svg = match a.str("format")? {
+                    "svg" => true,
+                    "png" => false,
+                    _ => return Err(bad("format", "png or svg")),
+                };
+                self.copy_as(svg, a.opt_f64("scale")?.unwrap_or(1.0))
+            }
+            "still_to_video" => self.still_to_video(a.opt_id("still")?),
             // ---------------- captions
             "import_captions" => {
                 let (text, format) = match (a.opt_str("text")?, a.opt_str("path")?) {
@@ -1880,6 +1900,18 @@ impl EditorState {
             "take_from" => self.take_from(a.point("x", "y")?),
             "clear_brush" => self.clear_brush(a.flag("full", false)?),
             "turn_brush_over" => self.turn_brush_over(),
+            "open_pick" => self.open_pick(),
+            "close_pick" => {
+                self.close_pick();
+                none
+            }
+            "pick_at" => self.pick_at(a.point("x", "y")?, a.flag("away", false)?),
+            "pick_in" => self.pick_in(a.point("x", "y")?, a.point("to_x", "to_y")?),
+            "pick_back" => self.pick_back(),
+            "use_pick" => {
+                let then = Then::parse(a.str("as")?, a.flag("fill", true)?);
+                self.use_pick(then.ok_or_else(|| bad("as", "layer, hide, keep or part"))?)
+            }
             "to_path" => self.to_path(),
             "set_node" => self.set_node(a.str("path")?, a.get("value").unwrap_or(&Value::Null)),
             "toggle_node_key" => self.toggle_node_key(a.str("path")?),

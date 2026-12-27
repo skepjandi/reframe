@@ -190,6 +190,9 @@ pub struct Node {
     /// Not to be selected or changed by hand on the picture.
     #[serde(default, skip_serializing_if = "is_default")]
     pub locked: bool,
+    /// An agent made it, and not the user. Only told about the layers of a still.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub by_agent: bool,
     /// The upper left corner in the parent. On an axis without a size, where the pin holds: the
     /// left edge, the middle or the right edge.
     #[serde(default)]
@@ -797,6 +800,42 @@ impl Graphic {
         self.nodes.iter().any(Node::needs_v8)
     }
 
+    /// Makes everything invisible but these nodes, what is in them and what cuts them. Nothing moves.
+    pub fn show_only(&mut self, ids: &[Id]) {
+        fn walk(nodes: &mut [Node], ids: &[Id]) -> bool {
+            let mut any = false;
+            let wanted = |node: &Node| ids.contains(&node.id);
+            let helpers: Vec<Id> = nodes
+                .iter()
+                .filter(|node| wanted(node) || node.children().iter().any(|own| holds(own, ids)))
+                .filter_map(|node| node.matte.map(|matte| matte.node))
+                .collect();
+            for node in nodes {
+                if wanted(node) || helpers.contains(&node.id) {
+                    any = true;
+                    continue;
+                }
+                let inside = match &mut node.kind {
+                    NodeKind::Group {
+                        children,
+                        combine: None,
+                        ..
+                    } => walk(children, ids),
+                    _ => false,
+                };
+                if !inside {
+                    node.opacity = 0.0;
+                }
+                any |= inside;
+            }
+            any
+        }
+        fn holds(node: &Node, ids: &[Id]) -> bool {
+            ids.contains(&node.id) || node.children().iter().any(|own| holds(own, ids))
+        }
+        walk(&mut self.nodes, ids);
+    }
+
     pub fn visit<'a>(&'a self, f: &mut dyn FnMut(&'a Node)) {
         self.nodes.iter().for_each(|node| node.visit(f));
     }
@@ -1067,6 +1106,7 @@ impl Node {
             kind,
             hidden: false,
             locked: false,
+            by_agent: false,
             x: 0.0,
             y: 0.0,
             width: None,
@@ -1257,6 +1297,7 @@ impl Node {
             _ => false,
         };
         inside
+            || self.by_agent
             || self.combined().is_some()
             || self.corners.is_some()
             || self.photo.is_some()

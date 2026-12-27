@@ -158,7 +158,7 @@ fn without_a_key_it_says_what_to_do() {
 
 #[test]
 fn the_graders_pass_every_solution_and_find_every_mistake() {
-    for suite in ["basic", "graphics"] {
+    for (suite, tasks) in [("basic", "20"), ("graphics", "20"), ("design", "24")] {
         let suite = format!("{}/../../evals/{suite}", env!("CARGO_MANIFEST_DIR"));
         let run = reframe()
             .args(["agent", "eval-check", "--suite", &suite])
@@ -166,7 +166,7 @@ fn the_graders_pass_every_solution_and_find_every_mistake() {
             .unwrap();
         let told = String::from_utf8_lossy(&run.stderr).into_owned();
         assert!(run.status.success(), "{suite}: {told}");
-        assert!(String::from_utf8_lossy(&run.stdout).starts_with("20 tasks"));
+        assert!(String::from_utf8_lossy(&run.stdout).starts_with(&format!("{tasks} tasks")));
     }
 }
 
@@ -205,4 +205,61 @@ fn an_evaluation_counts_what_came_out_and_not_what_was_said() {
     assert_eq!(asked[1]["said"], "I removed it.");
     let table = std::fs::read_to_string(out.join("remove-clip/results.md")).unwrap();
     assert!(table.contains("| remove-clip | 0/1 |"), "{table}");
+}
+
+#[test]
+fn pictures_of_the_stand_in_are_counted_and_cost_nothing() {
+    let place = tempfile::tempdir().unwrap();
+    let out = place.path().join("results");
+    let wish = json!({ "kind": "picture", "prompt": "A golden trumpet, transparent background" });
+    let call = json!({ "index": 0, "id": "a", "type": "function",
+        "function": { "name": "generate_media", "arguments": wish.to_string() } });
+    let (address, thread) = server(vec![
+        json!({ "choices": [{ "index": 0, "delta": { "tool_calls": [call] }, "finish_reason": "tool_calls" }] }),
+        json!({ "choices": [{ "index": 0, "delta": { "content": "Done." }, "finish_reason": "stop" }] }),
+    ]);
+    let suite = concat!(env!("CARGO_MANIFEST_DIR"), "/../../evals/design");
+    let run = reframe()
+        .env("REFRAME_AGENT_KEY", "my-key")
+        .args([
+            "agent",
+            "eval",
+            "--suite",
+            suite,
+            "--only",
+            "change-picture",
+        ])
+        .args(["--repeat", "1", "--service", "custom", "--model", "small"])
+        .args(["--address", &address, "--out"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    let told = String::from_utf8_lossy(&run.stderr).into_owned();
+    assert!(run.status.success(), "{told}");
+    let asked = thread.join().unwrap();
+    assert!(asked[1].contains("made media"), "{}", asked[1]);
+    let score = std::fs::read(out.join("change-picture-1/score.json")).unwrap();
+    let score: Value = serde_json::from_slice(&score).unwrap();
+    assert_eq!(
+        (&score["pictures"], &score["picture_cents"]),
+        (&json!(1), &json!(6))
+    );
+    // It is in the project, but not in the design.
+    assert_eq!(score["wrongly_done"], true);
+
+    // Two results of a design are shown as pictures.
+    let blind = place.path().join("blind");
+    let run = reframe()
+        .args(["agent", "compare"])
+        .args([&out, &out])
+        .arg("--out")
+        .arg(&blind)
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert!(blind.join("1-left.png").exists() && blind.join("1-right.png").exists());
 }

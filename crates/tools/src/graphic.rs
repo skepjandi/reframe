@@ -1,7 +1,7 @@
 //! Graphics by chat. A model draws in SVG, which it knows, and gives the parts names; every later
 //! edit names a part. Nothing here knows how a graphic is stored beyond its operations.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use reframe_core::graphic::combine::Combine;
 use reframe_core::graphic::hand::{Hand, Mark, MarkShape, Particles, Weather};
@@ -212,6 +212,10 @@ pub struct Done {
 
 pub fn run(state: &mut EditorState, args: &EditGraphic) -> Result<Done> {
     let mut notes = Vec::new();
+    let known = match &args.clip {
+        Some(clip) => nodes_of_still(state, id(clip, "clip")?),
+        None => HashSet::new(),
+    };
     let clip = match (&args.clip, &args.svg) {
         (Some(clip), _) => {
             let clip = opened(state, id(clip, "clip")?)?;
@@ -246,7 +250,28 @@ pub fn run(state: &mut EditorState, args: &EditGraphic) -> Result<Done> {
             ..error
         })?;
     }
+    for node in nodes_of_still(state, clip).difference(&known) {
+        let changes = [("by_agent".to_owned(), true.into())].into_iter().collect();
+        let node = *node;
+        state.apply(Operation::UpdateNode {
+            clip,
+            node,
+            changes,
+        })?;
+    }
     Ok(Done { clip, notes })
+}
+
+/// Empty when the clip is in the video: only a design tells who made its layers.
+fn nodes_of_still(state: &EditorState, clip: Id) -> HashSet<Id> {
+    let still = state.project().still_of(clip);
+    let mut nodes = HashSet::new();
+    if let Some(graphic) = still.and_then(|still| still.graphic()) {
+        graphic.visit(&mut |node| {
+            nodes.insert(node.id);
+        });
+    }
+    nodes
 }
 
 fn drawing(state: &EditorState, text: &str, notes: &mut Vec<String>) -> Result<Graphic> {
@@ -1681,6 +1706,9 @@ impl Tree<'_> {
         }
         if node.locked {
             part["locked"] = "by the user; it cannot be changed".into();
+        }
+        if node.by_agent {
+            part["made_by_agent"] = true.into();
         }
         if let Some(matte) = node.matte {
             part["cut_by"] = matte.node.0.into();

@@ -174,6 +174,8 @@ FocusScope {
     signal workspacePicked(string id)
     signal agentSettingsRequested
     signal modelSettingsRequested
+    // A still is open, and not the video.
+    property bool designing: false
     signal checkRequested
     signal rangeActionRequested(string action, real from, real to)
     signal notesRequested
@@ -209,7 +211,7 @@ FocusScope {
     readonly property var notesEntry: ({ id: "notes", label: qsTr("Notes on the picture"), icon: "pencil" })
     readonly property var stillsEntry: ({ id: "stills", label: qsTr("Thumbnails and pictures"), icon: "images" })
     readonly property var agentEntry: ({ id: "agent", label: qsTr("AI settings"), icon: "bot" })
-    readonly property var checkEntry: ({ id: "check", label: qsTr("Check the edit"), icon: "list-checks" })
+    readonly property var checkEntry: ({ id: "check", label: root.designing ? qsTr("Check the design") : qsTr("Check the edit"), icon: "list-checks" })
     readonly property var modelsEntry: ({ id: "models", label: qsTr("On-device models"), icon: "download" })
     readonly property var languageEntry: ({ id: "language", label: qsTr("Language"), icon: "languages" })
     readonly property var licencesEntry: ({ id: "licences", label: qsTr("Licences"), icon: "file-text" })

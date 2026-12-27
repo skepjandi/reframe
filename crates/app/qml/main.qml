@@ -251,6 +251,10 @@ ApplicationWindow {
             shell.toasts.show(qsTr("Export failed: %1").arg(Format.told(exportData.error) || qsTr("unknown error")), "error")
         else if (exportData.state === "cancelled" && !exportSheet.opened)
             shell.toasts.show(qsTr("Export cancelled"), "info")
+        if (exportData.state === "finished" && exportData.notes.length > 0) {
+            lost.lines = exportData.notes
+            lost.open()
+        }
     }
     // Where each finished export went, by the message that says so.
     property var exportedFiles: ({})
@@ -325,8 +329,13 @@ ApplicationWindow {
         stillsDialog.open()
     }
     property string cameraData: "none" // kept for this session only: a place should not go out by habit
+    // A design or a photo is asked how; the pictures of a video go as they are for.
+    function askForPictures(id, all) {
+        if (project.stills.length > 0)
+            pictureExport.start(id, all)
+    }
     function exportStills(stills) {
-        stillExport = { stills: stills }
+        stillExport = Array.isArray(stills) ? { stills: stills } : stills
         if (project.stills.length === 0)
             return
         if (Theme.touch)
@@ -374,6 +383,7 @@ ApplicationWindow {
                     auto_reframe: qsTr("The clip follows its subject"), color_match: qsTr("Matched the colour"),
                     beat_markers: qsTr("Added beat markers"), remove_silences: qsTr("Removed the silences"),
                     auto_cut: qsTr("Cut the videos to the music"),
+                    pick_thing: qsTr("The thing is ready"),
                     living_photo: data.layers === 2 ? qsTr("The photo moves in two layers")
                                 : data.model ? qsTr("The photo moves")
                                 : qsTr("The photo moves. No clear subject was found in it")
@@ -637,7 +647,9 @@ ApplicationWindow {
     }
     // The result stays until the project is closed; only a changed project is checked again by itself.
     function checkEdit() {
-        if (checkDialog.check.state !== "running" && (!checkDialog.report || checkDialog.report.revision !== project.revision)
+        var about = openStill !== null ? openStill.clip : null
+        var same = checkDialog.report && checkDialog.report.revision === project.revision && (checkDialog.report.still || null) === (about || null)
+        if (checkDialog.check.state !== "running" && !same
                 && !act("check_edit", {}).ok)
             return
         checkDialog.open()
@@ -866,6 +878,8 @@ ApplicationWindow {
             openProject(given.project)
         else if (given.photo)
             askWhatToMake({ photo: given.photo })
+        else if (given.drawing)
+            startDrawing(given.drawing)
         else if (given.files.length > 0)
             importPaths(given.files)
     }
@@ -897,9 +911,16 @@ ApplicationWindow {
             }
         })
     }
+    // An SVG file is a design of its size.
+    function startDrawing(file) {
+        startPhoto({ kind: "design", drawing: file, width: 0, height: 0, purpose: "", photo: "", words: "" }, "")
+    }
     function begin(wanted, more) {
         var args = Object.assign({ kind: wanted.kind }, more)
-        if (wanted.kind !== "photo")
+        if (wanted.drawing) {
+            delete args.photo
+            args.drawing = wanted.drawing
+        } else if (wanted.kind !== "photo")
             Object.assign(args, { width: wanted.width, height: wanted.height })
         if (wanted.purpose !== "")
             args.purpose = wanted.purpose
@@ -1292,7 +1313,9 @@ ApplicationWindow {
             return e2eFail("a design has a timeline nobody asked for")
         var look = shell.player.look, before = JSON.stringify([project.revision, project.stills])
         look.zoomTo(64)
-        e2eDriver.wait(500)
+        // A slow computer takes longer to draw the part.
+        for (var waited = 0; waited < 25 && backend.previewUrl.indexOf("?part=") < 0; waited++)
+            e2eDriver.wait(200)
         if (backend.previewUrl.indexOf("?part=") < 0 || JSON.stringify([project.revision, project.stills]) !== before)
             return e2eFail("looking closer did not show a part, or changed the project")
         // a rectangle of 2 by 2 pixels, drawn at 6400%
@@ -1651,6 +1674,7 @@ ApplicationWindow {
 
     EditorShell {
         id: shell
+        designing: win.openStill !== null
         anchors.fill: parent
         // behind the start page it would still be there for a screen reader
         visible: !(home.visible && home.opacity === 1)
@@ -1727,7 +1751,8 @@ ApplicationWindow {
                     onCopied: id => win.openMade(act("copy_still", { still: id }))
                     onRenamed: (id, name) => act("set_still", { still: id, name: name })
                     onMoved: (id, index) => act("set_still", { still: id, index: index })
-                    onExportRequested: id => win.exportStills([id])
+                    onExportRequested: id => win.askForPictures(id, false)
+                    onVideoRequested: id => win.useInVideo(id)
                     onRemoved: id => win.removePicture(id)
                 }
                 CanvasBar {
@@ -1897,7 +1922,7 @@ ApplicationWindow {
                             visible: (win.graphic !== null || win.drawTool !== "select") && !win.pinning && !shell.fullscreen && !backend.playing && !win.pointing
                             anchors.fill: parent
                             graphic: win.graphic
-                            run: (action, args) => act(action, args)
+                            run: (action, args) => action === "arrange_nodes" ? win.arrange(args.how) : act(action, args)
                             canvasScale: stageContent.canvasScale
                             originX: stageContent.canvasOriginX
                             originY: stageContent.canvasOriginY
@@ -1910,13 +1935,14 @@ ApplicationWindow {
                             levelling: win.levelling
                             onLevelled: win.levelling = false
                             brushLook: win.brushLook
+                            pickAway: win.pickAway
                             takingFrom: win.takingFrom
                             onBrushLookPicked: look => win.brushLook = look
                             onTaken: win.takingFrom = false
                             gradient: win.gradientPath !== "" && win.graphic !== null
                                       ? (win.graphic.gradients || []).filter(function (own) { return own.path === win.gradientPath })[0] || null : null
                             onToolDone: win.drawTool = "select"
-                            onMenuPicked: entry => act("arrange_nodes", { how: entry.how })
+                            onMenuPicked: entry => win.arrange(entry.how)
                             Component.onCompleted: win.graphicStage = graphicOverlay
                         }
                         TransformOverlay {
@@ -2018,7 +2044,7 @@ ApplicationWindow {
         onRedoRequested: act("redo", {})
         onExportRequested: {
             if (project.clip_count === 0 && project.stills.length > 0)
-                win.exportStills(win.openStill !== null ? [win.openStill.id] : [])
+                win.askForPictures(win.openStill !== null ? win.openStill.id : 0, win.openStill === null)
             else if (project.clip_count === 0)
                 shell.toasts.show(qsTr("Add something to the timeline before exporting"), "info")
             else if (exportData.state === "running" && !Theme.touch)
@@ -2207,6 +2233,15 @@ ApplicationWindow {
         onCameraDataPicked: what => win.cameraData = what
         onExportRequested: stills => win.exportStills(stills)
     }
+    PictureExportDialog {
+        id: pictureExport
+        stills: win.project.stills || []
+        layers: win.graphic !== null ? win.graphic.nodes : []
+        cameraData: win.cameraData
+        onCameraDataPicked: what => win.cameraData = what
+        onWanted: args => win.exportStills(args)
+        onCopyRequested: (format, scale) => win.copyAs(format, scale)
+    }
     StillWordsDialog {
         id: stillWords
         still: win.openStill
@@ -2280,6 +2315,13 @@ ApplicationWindow {
             close()
             if (win.workspace === "chat" && Theme.phone)
                 win.pickWorkspace("edit")
+            if (design) {
+                if (finding.nodes.length > 0 && (win.graphic !== null || act("open_graphic", {}).ok)) {
+                    shell.tool = "draw"
+                    act("select_nodes", { nodes: finding.nodes })
+                }
+                return
+            }
             act("seek", { time: String(finding.from) })
             if (finding.clips.length > 0)
                 act("select", { clips: finding.clips.map(String), mode: "replace" })
@@ -2696,15 +2738,52 @@ ApplicationWindow {
     property string gradientPath: "" // whose handles are on the picture
     property int photoPart: -1 // the part of a photo whose handles are on the picture
     property real cropRatio: 0 // width by height of the shape a crop keeps to, 0: any
+    property bool pickAway: false
     property var brushLook: ({ size: 60, softness: 0.5, strength: 1, erase: false, color: "" })
     property bool takingFrom: false // the next press says where a repair takes from
     property bool levelling: false // the next drag over a photo draws a line that should be level
     property var graphicStage: null
     onGraphicChanged: if (graphic === null) drawTool = "select"
+    // ---- the clipboard of the device
+    property string svgBefore: "" // what was there when layers were copied: they are newer
+    function arrange(how) {
+        if (how === "copy_png" || how === "copy_svg")
+            return copyAs(how.slice(5), 1)
+        var svg = how === "paste" ? Clipboard.svg() : ""
+        if (svg !== "" && svg !== svgBefore) {
+            var pasted = act("paste_svg", { text: svg })
+            if (pasted.ok && pasted.data && pasted.data.notes.length > 0) {
+                lost.lines = pasted.data.notes
+                lost.open()
+            }
+            return pasted
+        }
+        if (how === "copy" || how === "cut")
+            svgBefore = Clipboard.svg()
+        return act("arrange_nodes", { how: how })
+    }
+    function copyAs(format, scale) {
+        var made = act("copy_as", { format: format, scale: scale })
+        if (!made.ok)
+            return made
+        if (format === "svg")
+            Clipboard.put_text(made.data.text)
+        if (format === "svg" || Clipboard.take_picture(made.data.file))
+            shell.toasts.show(format === "svg" ? qsTr("Copied as SVG") : qsTr("Copied as a picture"), "success")
+        return made
+    }
+    function useInVideo(id) {
+        if (act("still_to_video", { still: id }).ok) {
+            timelineShown = true
+            shell.toasts.show(qsTr("The picture is on the timeline now. It stays among the pictures, too."), "success")
+        }
+    }
     readonly property var arrangeMenu: [
         { how: "cut", label: qsTr("Cut"), icon: "scissors", shortcut: "Ctrl+X" },
         { how: "copy", label: qsTr("Copy"), icon: "copy", shortcut: "Ctrl+C" },
-        { how: "paste", label: qsTr("Paste"), icon: "clipboard-paste", shortcut: "Ctrl+V", enabled: graphic !== null && graphic.can_paste },
+        { how: "copy_png", label: qsTr("Copy as a picture"), icon: "image" },
+        { how: "copy_svg", label: qsTr("Copy as SVG"), icon: "spline" },
+        { how: "paste", label: qsTr("Paste"), icon: "clipboard-paste", shortcut: "Ctrl+V" },
         { how: "duplicate", label: qsTr("Duplicate"), icon: "copy", shortcut: "Ctrl+D" },
         { how: "copy_style", label: qsTr("Copy the look"), icon: "brush", shortcut: "Ctrl+Alt+C" },
         { how: "paste_style", label: qsTr("Paste the look"), icon: "brush", shortcut: "Ctrl+Alt+V", enabled: graphic !== null && graphic.can_paste_style },
@@ -2744,6 +2823,10 @@ ApplicationWindow {
                     win.cropRatio = 0
                     win.levelling = false
                 }
+                if (action === "open_pick") {
+                    win.drawTool = "select"
+                    win.pickAway = false
+                }
                 if (action === "open_brush") {
                     win.drawTool = "select"
                     win.takingFrom = false
@@ -2752,6 +2835,8 @@ ApplicationWindow {
                 }
             }
             brushLook: win.brushLook
+            pickAway: win.pickAway
+            onPickAwayToggled: on => win.pickAway = on
             takingFrom: win.takingFrom
             onBrushLookPicked: look => win.brushLook = look
             onTakingToggled: on => win.takingFrom = on
@@ -2771,7 +2856,7 @@ ApplicationWindow {
             }
             onOpenRequested: win.openGraphic()
             onCloseRequested: act("close_graphic", {})
-            onArranged: how => act("arrange_nodes", { how: how })
+            onArranged: how => win.arrange(how)
             onPointsRequested: on => {
                 act(on ? "open_points" : "close_points", {})
                 if (win.graphicStage)
@@ -3089,6 +3174,30 @@ ApplicationWindow {
         purposes: win.stillPurposes
         canAsk: win.agentStatus.ready === "ready"
         onChosen: project => win.startProject(project)
+        onDrawingRequested: drawingDialog.open()
+    }
+    FileDialog {
+        id: drawingDialog
+        title: qsTr("Choose an SVG file")
+        nameFilters: [qsTr("SVG files (%1)").arg("*.svg")]
+        onAccepted: {
+            newProjectSheet.close()
+            win.startDrawing(selectedFile.toString())
+        }
+    }
+    Modal { // what is not in a file that was written or pasted
+        id: lost
+        property var lines: []
+        title: qsTr("Some things are different there")
+        acceptText: qsTr("OK")
+        rejectText: ""
+        Txt {
+            x: Theme.space4
+            width: parent.width - 2 * Theme.space4
+            wrapMode: Text.WordWrap
+            elide: Text.ElideNone
+            text: lost.lines.map(Format.told).join("\n")
+        }
     }
     FileDialog {
         id: photoDialog

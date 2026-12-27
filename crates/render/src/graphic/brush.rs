@@ -308,6 +308,7 @@ mod tests {
             softness: 0.2,
             strength: 1.0,
             erase: false,
+            area: false,
             color: None,
         };
         let mut picture = marked();

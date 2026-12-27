@@ -1,0 +1,24 @@
+ask = ["A simple logo for my carpentry, called Eichenholz. No photo, it has to work as a drawing."]
+design = [1000, 1000]
+expect = [
+  { check = "words", texts = ["Eichenholz"] },
+  { check = "layers", least = 3 },
+  { check = "pictures", min = 0, max = 0 },
+  { check = "well_made" },
+]
+solution = [[
+  { do = "draw", clip = "@graphic", svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000"><rect id="background" x="0" y="0" width="1000" height="1000" fill="#ffffff"/><path id="oak" d="M500 180 L700 500 L300 500 Z" fill="#2f5d3a"/><rect id="trunk" x="465" y="500" width="70" height="120" fill="#6b4226"/><text id="name" x="500" y="790" font-size="120" fill="#2f5d3a" text-anchor="middle">Eichenholz</text></svg>''' },
+]]
+
+[[defect]]
+edits = [
+  { do = "generate", prompt = "An oak, transparent background", shape = "1:1", as = "oak" },
+  { do = "draw", clip = "@graphic", edits = [{ do = "place", media = "@oak", name = "picture", x = 700, y = 60, width = 200, height = 200 }] },
+]
+fails = ["pictures"]
+
+[[defect]]
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "set", node = "name", changes = [{ property = "text", value = "Eichenholtz" }] }] },
+]
+fails = ["words"]

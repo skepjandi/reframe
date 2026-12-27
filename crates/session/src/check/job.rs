@@ -27,12 +27,26 @@ impl EditorState {
     /// Looks the open project over in the background; [`EditorState::check_json`] follows it. A
     /// check that runs already is replaced.
     pub fn start_check(&mut self) -> Result<()> {
-        let check = self.check(Target::default(), None)?;
+        // What the player shows: the open still, or the timeline.
+        let still = self.clip_of_open_still();
+        let still = still
+            .and_then(|clip| self.project().still_of(clip))
+            .map(|still| still.id);
+        let still = still.map(|still| self.check_still(still)).transpose()?;
+        let edit = match still {
+            Some(_) => None,
+            None => Some(self.check(Target::default(), None)?),
+        };
         self.jobs += 1;
         let (id, sink, cancel) = (self.jobs, self.events.sink(), CancelToken::new());
         let stop = cancel.clone();
         let run = move || {
-            let result = check.run(&stop).map(Box::new);
+            let result = match (still, edit) {
+                (Some(still), _) => still.run(&stop),
+                (None, Some(edit)) => edit.run(&stop),
+                (None, None) => return,
+            };
+            let result = result.map(Box::new);
             let result = result.map_err(|error| match error.is_cancelled() {
                 true => String::new(),
                 false => error.to_string(),
@@ -91,6 +105,7 @@ fn show(report: &Report) -> Value {
             "severity": finding.severity,
             "from": finding.from,
             "clips": finding.clips,
+            "nodes": finding.nodes,
             "message": finding.message,
             "fix": finding.code.fix(),
         })
@@ -105,6 +120,7 @@ fn show(report: &Report) -> Value {
     } = &report.measures;
     json!({
         "revision": report.revision,
+        "still": report.still,
         "findings": findings.collect::<Vec<_>>(),
         "left_out": report.left_out,
         "unchecked": report.unchecked,

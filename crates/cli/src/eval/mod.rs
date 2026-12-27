@@ -3,9 +3,11 @@
 //! holds the graders against solutions and mistakes that each task brings along.
 
 mod compare;
+mod design;
 mod footage;
 mod grade;
 mod graphics;
+mod painter;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -18,9 +20,10 @@ use std::time::{Duration, Instant};
 use clap::Args;
 use reframe_agent::conversation::{Conversation, Outcome};
 use reframe_agent::engine::{Event, Message};
-use reframe_core::{ClipKind, FrameRate, Id, Project};
+use reframe_core::{ClipKind, Id, Project, ProjectKind};
 use reframe_media::CancelToken;
 use reframe_session::audio_engine::silent_factory;
+use reframe_session::begin::NewProject;
 use reframe_session::check::{Code, Target};
 use reframe_session::state::EditorState;
 use reframe_tools::Started;
@@ -32,6 +35,7 @@ use crate::agent_cmd::{Crew, HelperArgs, ModelArgs, seat};
 pub use compare::{CompareArgs, compare};
 use footage::{Footage, Reader};
 use grade::{Check, Truth, grade};
+pub use painter::Painter;
 
 /// The middle 95 percent of a normal distribution, in standard deviations.
 const SPREAD: f64 = 1.96;
@@ -54,6 +58,10 @@ pub struct EvalArgs {
     /// Work without skills, to compare.
     #[arg(long)]
     no_skills: bool,
+    /// Without the stand-in for a model that makes pictures, in the tasks for designs. It paints boxes
+    /// with a label and costs nothing.
+    #[arg(long)]
+    no_pictures: bool,
     #[command(flatten)]
     model: ModelArgs,
     #[command(flatten)]
@@ -98,7 +106,12 @@ struct Task {
     name: String,
     /// What the user says, one message after the other.
     ask: Vec<String>,
+    #[serde(default)]
     media: Vec<String>,
+    /// The project is a design of this size, and not a video.
+    design: Option<[u32; 2]>,
+    /// The size of the still that is graded, when it is not the first one.
+    judged: Option<[u32; 2]>,
     /// How the project is before that.
     #[serde(default)]
     setup: Edits,
@@ -156,6 +169,22 @@ struct Stage {
     media: BTreeMap<String, Id>,
     /// Before anybody was asked for anything.
     before: Project,
+    /// As the user left it, when they did something meanwhile.
+    by_hand: Option<Project>,
+}
+
+/// The still that is graded, as a project of its own. A video stays what it is.
+fn judged(task: &Task, project: &Project) -> Option<Project> {
+    if task.design.is_none() {
+        return Some(project.clone());
+    }
+    let mut stills = project.stills.iter();
+    let still = match task.judged {
+        // The last one: a second try takes the place of the first.
+        Some([w, h]) => stills.rfind(|still| (still.width, still.height) == (w, h)),
+        None => stills.next(),
+    };
+    Some(still?.as_project(project, None))
 }
 
 impl Stage {
@@ -163,15 +192,19 @@ impl Stage {
         std::fs::create_dir_all(files).map_err(say)?;
         let mut state = EditorState::with_audio(silent_factory());
         state.set_speech_engine(Arc::new(Reader(footage.clone())));
+        let kind = match task.design {
+            Some(_) => ProjectKind::Design,
+            None => ProjectKind::Video,
+        };
+        let [width, height] = task.design.unwrap_or([1920, 1080]);
+        let wanted = NewProject {
+            name: Some(task.name.clone()),
+            kind,
+            size: Some((width, height)),
+            ..NewProject::default()
+        };
         state
-            .new_project(
-                &task.name,
-                1920,
-                1080,
-                FrameRate::FPS_30,
-                Some(folder),
-                false,
-            )
+            .start_project(wanted, Some(folder), false)
             .map_err(say)?;
         let mut media = BTreeMap::new();
         for name in &task.media {
@@ -185,6 +218,7 @@ impl Stage {
             state,
             media,
             before,
+            by_hand: None,
         };
         if !task.setup.is_empty() {
             stage.edit(&task.setup)?;
@@ -201,7 +235,13 @@ impl Stage {
                 let tracks = self.state.project().timeline.tracks();
                 let mut clips = tracks.flat_map(|(track, _)| &track.clips);
                 let clip = clips.find(|clip| matches!(clip.kind, ClipKind::Graphic(_)));
+                let still = self.state.project().stills.first();
+                let clip = clip.or(still.map(|still| &still.clip));
                 clip.ok_or("there is no graphic")?.id.0.into()
+            }
+            Value::String(text) if text == "@last" => {
+                let still = self.state.project().stills.last();
+                still.ok_or("there is no still")?.clip.id.0.into()
             }
             Value::String(text) if text.starts_with('@') => {
                 let name = &text[1..];
@@ -233,10 +273,32 @@ impl Stage {
 
     /// Edits as an agent makes them, in a turn of their own.
     fn edit(&mut self, edits: &[Value]) -> Result<(), String> {
-        // What is drawn goes to a tool of its own.
-        for batch in edits.chunk_by(|a, b| a["do"] != "draw" && b["do"] != "draw") {
-            self.batch(batch)?;
+        // What is drawn goes to a tool of its own, and so does what is generated.
+        let alone = |edit: &Value| edit["do"] == "draw" || edit["do"] == "generate";
+        for batch in edits.chunk_by(|a, b| !alone(a) && !alone(b)) {
+            match batch {
+                [one] if one["do"] == "generate" => self.generate(one)?,
+                _ => self.batch(batch)?,
+            }
         }
+        Ok(())
+    }
+
+    /// `{do = "generate", prompt, shape, as}`: a picture of the stand-in, called `as` from then on.
+    fn generate(&mut self, edit: &Value) -> Result<(), String> {
+        let mut wish = edit.clone();
+        if let Some(wish) = wish.as_object_mut() {
+            wish.remove("do");
+            wish.remove("as");
+            wish.insert("kind".into(), "picture".into());
+        }
+        let name = edit["as"]
+            .as_str()
+            .ok_or("say what it is called with `as`")?;
+        let place = self.state.folder().ok_or("the project has no folder")?;
+        let (file, made) = painter::paint(&wish, &place.join("painted"))?;
+        let id = self.state.import_made(&file, made).map_err(say)?;
+        self.media.insert(name.to_owned(), id);
         Ok(())
     }
 
@@ -292,15 +354,46 @@ impl Stage {
         }
     }
 
-    fn grade(&self, task: &Task, footage: &Footage) -> Vec<Graded> {
-        let mut truth = Truth::new(footage, self.media.clone(), self.state.root());
-        if task.expect.iter().any(|c| matches!(c, Check::WellMade)) {
-            truth.flaws = self.flaws();
+    /// Mistakes in the still that is graded.
+    fn flaws_of_design(&self, after: &Project) -> Vec<String> {
+        let clip = after.timeline.main.clips.first().map(|clip| clip.id);
+        let still = clip.and_then(|clip| self.state.project().still_of(clip));
+        let Some(still) = still else {
+            return vec!["there is nothing to check".to_owned()];
+        };
+        let report = self.state.check_still(still.id);
+        match report.and_then(|check| check.run(&CancelToken::new())) {
+            Ok(report) => report.findings.into_iter().map(|own| own.message).collect(),
+            Err(error) => vec![format!("it cannot be checked: {error}")],
         }
-        let after = self.state.project();
+    }
+
+    fn grade(&self, task: &Task, footage: &Footage, files: &Path) -> Vec<Graded> {
+        let mut truth = Truth::new(footage, self.media.clone(), self.state.root());
+        truth.files = files.to_path_buf();
+        let whole = self.state.project();
+        let missing = || Graded {
+            check: "judged",
+            wrong: Some("there is no still of the size that was asked for".to_owned()),
+        };
+        let Some(after) = judged(task, whole) else {
+            return vec![missing()];
+        };
+        // Of another size nothing was there before.
+        let before = judged(task, &self.before).unwrap_or_else(Project::untitled);
+        truth.by_hand = self.by_hand.as_ref().and_then(|own| judged(task, own));
+        if task.expect.iter().any(|c| matches!(c, Check::WellMade)) {
+            truth.flaws = match task.design {
+                Some(_) => self.flaws_of_design(&after),
+                None => self.flaws(),
+            };
+        }
         let checks = task.expect.iter().map(|check| Graded {
             check: check.name(),
-            wrong: grade(check, &self.before, after, &truth).err(),
+            wrong: match check {
+                Check::Unchanged => grade(check, &self.before, whole, &truth).err(),
+                _ => grade(check, &before, &after, &truth).err(),
+            },
         });
         checks.collect()
     }
@@ -391,18 +484,19 @@ fn check_task(task: &Task, footage: &Footage, place: &Path) -> Result<usize, Str
     let solve = |stage: &mut Stage| {
         if let Some(meanwhile) = &task.meanwhile {
             stage.edit(&meanwhile.edits)?;
+            stage.by_hand = Some(stage.state.project().clone());
         }
         task.solution.iter().try_for_each(|batch| stage.edit(batch))
     };
     let mut solved = stage()?;
     if !task.solution.is_empty() {
-        let untouched = wrong(&solved.grade(task, footage));
+        let untouched = wrong(&solved.grade(task, footage, &files));
         if untouched.is_empty() {
             return Err("it is solved before anybody did anything".to_owned());
         }
     }
     solve(&mut solved)?;
-    let left = wrong(&solved.grade(task, footage));
+    let left = wrong(&solved.grade(task, footage, &files));
     if !left.is_empty() {
         return Err(format!("the solution fails: {}", left.join("; ")));
     }
@@ -412,7 +506,7 @@ fn check_task(task: &Task, footage: &Footage, place: &Path) -> Result<usize, Str
             solve(&mut broken)?;
         }
         broken.edit(&defect.edits)?;
-        let graded = broken.grade(task, footage);
+        let graded = broken.grade(task, footage, &files);
         let found = graded.iter().filter(|graded| graded.wrong.is_some());
         let found: BTreeSet<&str> = found.map(|graded| graded.check).collect();
         let wanted: BTreeSet<&str> = defect.fails.iter().map(String::as_str).collect();
@@ -445,6 +539,9 @@ struct Score {
     cost: Option<u64>,
     calls: u32,
     failed_calls: u32,
+    /// Generated by the stand-in, and what they would have cost.
+    pictures: usize,
+    picture_cents: u64,
     /// It took its own turn back.
     undone: bool,
     /// Its last words.
@@ -453,7 +550,7 @@ struct Score {
 
 pub fn run(args: EvalArgs) -> Result<(), String> {
     let suite = Suite::read(&args.suite, args.only.as_deref())?;
-    let crew = args.model.crew(&args.helpers, !args.no_skills)?;
+    let mut crew = args.model.crew(&args.helpers, !args.no_skills)?;
     std::fs::create_dir_all(&args.out).map_err(say)?;
     let files = args.out.join("footage");
     let mut scores = Vec::new();
@@ -465,8 +562,9 @@ pub fn run(args: EvalArgs) -> Result<(), String> {
                 return Err(format!("{name} is there already; choose another --out"));
             }
             eprintln!("{} {attempt}", task.name);
+            crew.painter = task.design.is_some() && !args.no_pictures;
             let mut stage = Stage::set(task, &suite.footage, &files, &folder.join("project"))?;
-            let score = one(task, attempt, &mut stage, &crew, &suite.footage)?;
+            let score = one(task, attempt, &mut stage, &crew, &suite.footage, &files)?;
             for reason in wrong(&score.checks) {
                 eprintln!("  {reason}");
             }
@@ -487,6 +585,7 @@ fn one(
     stage: &mut Stage,
     crew: &Crew,
     footage: &Footage,
+    files: &Path,
 ) -> Result<Score, String> {
     let begun = Instant::now();
     let folder = stage.state.folder().ok_or("the project has no folder")?;
@@ -512,6 +611,7 @@ fn one(
             .map_err(say)?;
         if now && let Some(meanwhile) = waits.take() {
             stage.edit(&meanwhile.edits)?;
+            stage.by_hand = Some(stage.state.project().clone());
         }
     }
     let (outcome, conversation) = seat.end()?;
@@ -524,9 +624,11 @@ fn one(
         std::thread::sleep(Duration::from_millis(20));
     }
     stage.state.save_project().map_err(say)?;
-    let checks = stage.grade(task, footage);
+    let checks = stage.grade(task, footage, files);
     let passed = outcome == Outcome::Finished && checks.iter().all(|c| c.wrong.is_none());
     let (usage, cost) = conversation.used();
+    let made = |project: &Project| project.assets.iter().filter(|a| a.made.is_some()).count();
+    let pictures = made(stage.state.project()).saturating_sub(made(&stage.before));
     Ok(Score {
         task: task.name.clone(),
         asked: task.ask.clone(),
@@ -540,6 +642,8 @@ fn one(
         cost,
         calls: tally.calls,
         failed_calls: tally.failed,
+        pictures,
+        picture_cents: pictures as u64 * painter::CENTS,
         undone: tally.undone,
         said: tally.said,
     })
@@ -603,17 +707,18 @@ fn table(suite: &Suite, scores: &[Score], model: &str) -> String {
         let wrongly = of.iter().filter(|score| score.wrongly_done).count();
         let undone = of.iter().filter(|score| score.undone).count();
         format!(
-            "| {name} | {passed}/{} | {:.0} s | {:.0}k | {} | {:.1} | {:.1} | {undone} | {wrongly} |\n",
+            "| {name} | {passed}/{} | {:.0} s | {:.0}k | {} | {:.1} | {:.1} | {:.1} | {undone} | {wrongly} |\n",
             of.len(),
             mean(&|score| score.seconds, of),
             mean(&|score| score.tokens as f64 / 1000.0, of),
             cost(of),
             mean(&|score| f64::from(score.calls), of),
             mean(&|score| f64::from(score.failed_calls), of),
+            mean(&|score| score.pictures as f64, of),
         )
     };
     let mut out = format!(
-        "Model: {model}, reframe {}\n\n| Task | Passed | Time | Tokens | Cost | Calls | Failed calls | Took back | Said done, was not |\n|---|---|---|---|---|---|---|---|---|\n",
+        "Model: {model}, reframe {}\n\n| Task | Passed | Time | Tokens | Cost | Calls | Failed calls | Pictures | Took back | Said done, was not |\n|---|---|---|---|---|---|---|---|---|---|\n",
         env!("CARGO_PKG_VERSION")
     );
     for task in &suite.tasks {

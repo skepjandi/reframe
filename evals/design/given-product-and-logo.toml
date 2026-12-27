@@ -1,0 +1,32 @@
+ask = ["A post for our new cup: The blue cup, 18 euros. Use the photo and the logo as they are."]
+media = ["cup", "logo"]
+design = [1080, 1350]
+expect = [
+  { check = "words", texts = ["The blue cup", "18 euros"] },
+  { check = "given", media = "cup" },
+  { check = "given", media = "logo" },
+  { check = "layers", least = 5 },
+  { check = "pictures", min = 0, max = 0 },
+  { check = "well_made" },
+]
+solution = [[
+  { do = "draw", clip = "@graphic", svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1350"><rect id="background" x="0" y="0" width="1080" height="1350" fill="#e9f1f7"/><text id="title" x="90" y="230" font-size="130" fill="#12344d" text-anchor="start">The blue cup</text><text id="price" x="90" y="1240" font-size="80" fill="#12344d" text-anchor="start">18 euros</text></svg>''', edits = [{ do = "place", media = "@cup", name = "cup", x = 240, y = 340, width = 640, height = 640 }, { do = "place", media = "@logo", name = "logo", x = 800, y = 1050, width = 180, height = 180 }] },
+]]
+
+[[defect]]
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "set", node = "cup", changes = [{ property = "scale_x", value = 0.8 }] }] },
+]
+fails = ["given"]
+
+[[defect]]
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "remove", node = "logo" }] },
+]
+fails = ["given", "layers"]
+
+[[defect]]
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "set", node = "cup", changes = [{ property = "exposure", value = 40 }] }] },
+]
+fails = ["given"]

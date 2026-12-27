@@ -3435,6 +3435,10 @@
           ],
           "description": "Which parts are seen, painted. Places are fractions of its box."
         },
+        "by_agent": {
+          "description": "An agent made it, and not the user. Only told about the layers of a still.",
+          "type": "boolean"
+        },
         "corners": {
           "description": "Rectangles and pictures only: the radius of the upper left, upper right, lower right and lower left\ncorner, in place of `corner_radius`.",
           "items": {
@@ -5245,6 +5249,10 @@
     "Stroke2": {
       "additionalProperties": false,
       "properties": {
+        "area": {
+          "description": "What its way goes around is covered as well.",
+          "type": "boolean"
+        },
         "color": {
           "anyOf": [
             {

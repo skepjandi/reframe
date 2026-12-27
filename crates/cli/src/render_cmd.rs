@@ -7,9 +7,9 @@ use std::fs;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
+use reframe_core::Id;
 use reframe_core::Project;
 use reframe_core::otio::Draw;
-use reframe_core::still::purpose::Format;
 use reframe_core::time::{TICKS_PER_SECOND, Ticks};
 use reframe_frame::Frame;
 use reframe_media::{CancelToken, HwPolicy, RateControl, VideoColors};
@@ -18,7 +18,7 @@ use reframe_render::{
 };
 use reframe_session::batch::{Batch, Target};
 use reframe_session::error::AppError;
-use reframe_session::stills::StillExport;
+use reframe_session::stills::{Output, StillExport};
 use reframe_session::timeline_file::TimelineFile;
 
 /// A point on the timeline as typed on the command line.
@@ -245,35 +245,60 @@ pub fn timeline(folder: &Path, file: &Path, draw: Draw) -> Result<(), String> {
 }
 
 /// Writes the stills of a project as pictures.
-pub fn stills(
-    folder: &Path,
-    out: &Path,
-    format: Option<&str>,
-    anyway: bool,
-    replace: bool,
-    camera: reframe_media::CameraData,
-) -> Result<(), String> {
+pub fn stills(folder: &Path, args: StillArgs) -> Result<(), String> {
     let project = load(folder)?;
-    let formats = Format::ALL.into_iter();
-    let format = format.map(|name| {
-        let mut known = formats.clone();
-        let found = known.find(|format| format.name().eq_ignore_ascii_case(name));
-        found.ok_or_else(|| format!("{name:?} is not png, jpeg or webp"))
+    let format = args.format.as_deref().map(|name| {
+        let found = Output::parse(name);
+        found.ok_or_else(|| format!("{name:?} is not png, jpeg, webp, svg or pdf"))
     });
     let wanted = StillExport {
-        stills: Vec::new(),
-        folder: std::path::absolute(out).map_err(|e| e.to_string())?,
+        stills: args.still.into_iter().map(Id).collect(),
+        folder: std::path::absolute(args.out).map_err(|e| e.to_string())?,
         format: format.transpose()?,
-        anyway,
-        replace,
-        camera,
+        layers: args.layers.into_iter().map(Id).collect(),
+        scale: args.scale,
+        anyway: args.anyway,
+        replace: args.replace,
+        camera: args.camera,
     };
     let cancel = CancelToken::new();
     let written =
         reframe_session::stills::export(&project, folder, wanted, &cancel, &mut |_, _| {})
             .map_err(|e| e.to_string())?;
-    println!("exported {written}");
+    println!("exported {}", written.place);
+    for note in written.notes {
+        println!("  {note}");
+    }
     Ok(())
+}
+
+/// How `reframe stills` writes.
+#[derive(Debug, clap::Args)]
+pub struct StillArgs {
+    /// The folder to write to.
+    #[arg(long)]
+    out: PathBuf,
+    /// png, jpeg, webp, svg or pdf (one file with a page for each); without it, what each one is for decides.
+    #[arg(long)]
+    format: Option<String>,
+    /// Only these, by number.
+    #[arg(long)]
+    still: Vec<u64>,
+    /// Only these layers of one still, by number: cut to their size, without the background.
+    #[arg(long, requires = "still")]
+    layers: Vec<u64>,
+    /// How many times larger than it is.
+    #[arg(long)]
+    scale: Option<f64>,
+    /// Write also when words are cut off or lie on one another.
+    #[arg(long)]
+    anyway: bool,
+    /// Replace files with the same names.
+    #[arg(long)]
+    replace: bool,
+    /// What the camera wrote into a photo: none, without-place or all. For a still with one photo.
+    #[arg(long, value_parser = parse_camera, default_value = "none")]
+    camera: reframe_media::CameraData,
 }
 
 pub fn parse_camera(text: &str) -> Result<reframe_media::CameraData, String> {

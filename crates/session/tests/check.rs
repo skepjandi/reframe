@@ -950,3 +950,114 @@ fn keyframes_have_to_pass_the_place_of_the_part() {
     assert_eq!(found([100.0, 80.0]), BTreeSet::new());
     assert_eq!(found([60.0, 80.0]), only(Code::EndsElsewhere));
 }
+
+/// A poster drawn as SVG, as a still of its own.
+fn poster(film: &mut Bench, svg: &str) -> Id {
+    let graphic = reframe_vector::svg::read(svg.as_bytes()).unwrap().graphic;
+    let still = reframe_core::still::Still::new("Poster", 1000, 1400, graphic);
+    let still = Box::new(still);
+    film.state.apply(Operation::AddStill { still }).unwrap();
+    film.state.project().stills.last().unwrap().id
+}
+
+fn found(film: &Bench, still: Id) -> Vec<Code> {
+    let check = film.state.check_still(still).unwrap();
+    let report = check.run(&CancelToken::new()).unwrap();
+    assert!(report.still.is_some());
+    report.findings.iter().map(|finding| finding.code).collect()
+}
+
+const GROUND: &str = r##"<rect id="ground" width="1000" height="1400" fill="#102030"/>"##;
+const TITLE: &str =
+    r##"<text id="title" x="100" y="300" font-size="140" fill="#ffffff">Jazz</text>"##;
+
+#[test]
+fn a_design_is_looked_over_layer_by_layer() {
+    let mut film = Bench::new();
+    let words = r##"<text id="date" x="100" y="700" font-size="60" fill="#ffcc00">Friday</text>"##;
+    let stripes: String = (0..50)
+        .map(|i| {
+            format!(
+                r##"<rect x="{}" y="100" width="10" height="400" fill="#ffffff"/>"##,
+                i * 20
+            )
+        })
+        .collect();
+    let fonts = ["Lora", "Oswald", "Inter"].map(|font| {
+        format!(r##"<text x="100" y="{}" font-size="60" font-family="{font}" fill="#ffffff">Word</text>"##, 700 + font.len() * 90)
+    });
+    let cases: [(&str, String, Option<Code>); 7] = [
+        ("clean", words.to_owned(), None),
+        ("busy", format!("<g id=\"lines\">{stripes}</g>"), Some(Code::TextOnBusyPart)),
+        (
+            "covered",
+            r##"<circle id="lost" cx="500" cy="900" r="50" fill="#ff0000"/><rect id="lid" x="400" y="800" width="200" height="200" fill="#336699"/>"##.to_owned(),
+            Some(Code::LayerUnseen),
+        ),
+        (
+            "nearly",
+            r##"<rect id="a" x="300" y="600" width="200" height="100" fill="#ff0000"/><rect id="b" x="306" y="800" width="333" height="100" fill="#ff0000"/>"##.to_owned(),
+            Some(Code::NearlyAligned),
+        ),
+        (
+            "margins",
+            r##"<rect id="a" x="20" y="600" width="300" height="100" fill="#ff0000"/><rect id="b" x="500" y="800" width="400" height="100" fill="#ff0000"/>"##.to_owned(),
+            Some(Code::UnevenMargins),
+        ),
+        ("fonts", fonts.concat(), Some(Code::TooManyFonts)),
+        (
+            "faint",
+            r##"<text id="date" x="100" y="700" font-size="60" fill="#182838">Friday</text>"##.to_owned(),
+            Some(Code::TextLowContrast),
+        ),
+    ];
+    for (name, more, wanted) in cases {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1400">{GROUND}{more}{TITLE}</svg>"#
+        );
+        let still = poster(&mut film, &svg);
+        let codes = found(&film, still);
+        match wanted {
+            Some(code) => assert!(codes.contains(&code), "{name}: {codes:?}"),
+            None => assert!(codes.is_empty(), "{name}: {codes:?}"),
+        }
+    }
+    let error = film.state.check_still(Id(9999)).err().unwrap();
+    assert!(error.to_string().contains("9999"));
+}
+
+#[test]
+fn a_picture_that_is_too_small_and_one_with_a_fringe_are_told() {
+    let mut film = Bench::new();
+    let small = film.import("small.png", |file| {
+        let picture = Frame::filled(100, 100, [200, 40, 40, 255]).unwrap();
+        std::fs::write(file, reframe_media::encode_png(&picture).unwrap()).unwrap();
+    });
+    let cut = film.import("cut.png", |file| {
+        let mut picture = Frame::new(400, 400).unwrap();
+        for (x, y) in (0..400).flat_map(|y| (0..400).map(move |x| (x, y))) {
+            let far = f64::from(x - 200).hypot(f64::from(y - 200));
+            let alpha = ((165.0 - far) / 8.0).clamp(0.0, 1.0) * 255.0;
+            let value = if far > 156.0 { 250 } else { 30 };
+            if alpha > 0.0 {
+                picture.set_pixel(x as u32, y as u32, [value, value, value, alpha as u8]);
+            }
+        }
+        std::fs::write(file, reframe_media::encode_png(&picture).unwrap()).unwrap();
+    });
+    for (asset, code) in [(small, Code::PictureEnlarged), (cut, Code::CutoutFringe)] {
+        let picture = Node::new(NodeKind::Image {
+            asset,
+            fit: Default::default(),
+            corner_radius: 0.0,
+        });
+        let graphic = Graphic {
+            nodes: vec![picture.at(300.0, 500.0, 400.0, 400.0)],
+            ..Graphic::new(1000.0, 1400.0)
+        };
+        let still = Box::new(reframe_core::still::Still::new("One", 1000, 1400, graphic));
+        film.state.apply(Operation::AddStill { still }).unwrap();
+        let still = film.state.project().stills.last().unwrap().id;
+        assert_eq!(found(&film, still), [code]);
+    }
+}

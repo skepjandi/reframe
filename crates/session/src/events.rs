@@ -11,6 +11,11 @@ use reframe_core::Id;
 pub enum Event {
     /// A new preview picture was published (its generation).
     PreviewReady(u64),
+    /// What was found at a place in a picture; `None` is nothing.
+    ThingFound {
+        id: u64,
+        result: std::result::Result<Option<Box<crate::pick::Shape>>, String>,
+    },
     /// There are more pictures of the versions to choose from.
     VersionsDrawn,
     /// Poster, waveform and similar background work for an asset finished.
@@ -32,9 +37,9 @@ pub enum Event {
         done: u64,
         total: u64,
     },
-    /// `Ok(path)` or an error message; cancelled exports finish with `Err("cancelled")`.
+    /// What was written or an error message; cancelled exports finish with `Err("cancelled")`.
     ExportFinished {
-        result: Result<String, String>,
+        result: Result<crate::stills::Written, String>,
     },
     /// A smart tool's analysis: pictures done of the total. `id` names the job.
     SmartProgress {

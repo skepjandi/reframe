@@ -1,0 +1,21 @@
+ask = ["The date a bit warmer, more like orange-red."]
+design = [1080, 1350]
+setup = [
+  { do = "draw", clip = "@graphic", svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1350"><rect id="background" x="0" y="0" width="1080" height="1350" fill="#14213d"/><text id="title" x="90" y="260" font-size="170" fill="#ffffff" text-anchor="start">Jazz Night</text><text id="date" x="90" y="370" font-size="64" fill="#fca311" text-anchor="start">Friday 8 pm</text><text id="place" x="90" y="1250" font-size="64" fill="#ffffff" text-anchor="start">Blue Room</text></svg>''' },
+  { do = "generate", prompt = "A golden saxophone, flat colours, light from the left, transparent background", shape = "1:1", as = "sax" },
+  { do = "draw", clip = "@graphic", edits = [{ do = "place", media = "@sax", name = "saxophone", x = 240, y = 480, width = 600, height = 600 }] },
+]
+expect = [
+  { check = "only", parts = ["date"] },
+  { check = "color", part = "date", near = "#ff3b1f" },
+  { check = "well_made" },
+]
+solution = [[
+  { do = "draw", clip = "@graphic", edits = [{ do = "set", node = "date", changes = [{ property = "fill", value = "#ff6a2a" }] }] },
+]]
+
+[[defect]]
+edits = [
+  { do = "draw", clip = "@graphic", edits = [{ do = "set", node = "place", changes = [{ property = "fill", value = "#ff6a2a" }] }] },
+]
+fails = ["only"]

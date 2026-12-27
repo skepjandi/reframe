@@ -15,6 +15,7 @@ Item {
     signal renamed(real id, string name)
     signal moved(real id, int index)
     signal exportRequested(real id)
+    signal videoRequested(real id)
     signal removed(real id)
     readonly property real cell: Theme.rowTall + Theme.space5
     implicitHeight: Theme.rowTall + Theme.space5
@@ -130,7 +131,8 @@ Item {
         model: [{ id: "rename", label: qsTr("Rename"), icon: "pencil" }, { id: "copy", label: qsTr("Duplicate"), icon: "copy" },
                 { id: "left", label: qsTr("Move to the left"), icon: "chevron-left", enabled: index > 0 },
                 { id: "right", label: qsTr("Move to the right"), icon: "chevron-right", enabled: index + 1 < root.stills.length },
-                { id: "export", label: qsTr("Export this one"), icon: "upload" }, { separator: true },
+                { id: "export", label: qsTr("Export this one"), icon: "upload" },
+                { id: "video", label: qsTr("Use in the video"), icon: "clapperboard" }, { separator: true },
                 { id: "remove", label: qsTr("Delete"), icon: "trash", danger: true, enabled: root.stills.length > 1 }]
         onTriggered: (index, entry) => {
             if (entry.id === "rename") naming.ask(still)
@@ -138,6 +140,7 @@ Item {
             else if (entry.id === "left") root.moved(still.id, menu.index - 1)
             else if (entry.id === "right") root.moved(still.id, menu.index + 1)
             else if (entry.id === "export") root.exportRequested(still.id)
+            else if (entry.id === "video") root.videoRequested(still.id)
             else root.removed(still.id)
         }
     }

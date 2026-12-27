@@ -2,13 +2,14 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src 'self' file:; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <title>Which one is better?</title>
 <style>
   body { margin: 0; padding: 24px; background: #16181d; color: #e8eaed; font: 16px/1.5 system-ui, sans-serif }
   main { max-width: 1400px; margin: auto }
   .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px }
-  video { width: 100%; max-height: 62vh; background: #000; border-radius: 8px }
+  video, img { width: 100%; max-height: 62vh; object-fit: contain; background: #000; border-radius: 8px }
+  [hidden] { display: none }
   button { font: inherit; padding: 10px 18px; border: 1px solid #4a4f5a; border-radius: 8px; background: #262a32; color: inherit }
   button:focus-visible { outline: 3px solid #7ab8ff }
   .choose { display: flex; gap: 12px; justify-content: center; margin: 20px 0 }
@@ -20,6 +21,8 @@
   <div class="pair" id="pair">
     <video id="left" loop controls aria-label="Left"></video>
     <video id="right" loop controls muted aria-label="Right"></video>
+    <img id="left-still" alt="Left" hidden>
+    <img id="right-still" alt="Right" hidden>
   </div>
   <div class="choose" id="choose">
     <button data-answer="left">Left is better</button>
@@ -27,7 +30,8 @@
     <button data-answer="right">Right is better</button>
   </div>
   <div class="choose"><button id="again">Play both from the start</button></div>
-  <p>Sound comes from the left one; switch it over with the controls. Nothing leaves this computer.</p>
+  <p id="sound">Sound comes from the left one; switch it over with the controls.</p>
+  <p>Nothing leaves this computer.</p>
 </main>
 <script>
 const pairs = /*PAIRS*/[];
@@ -41,7 +45,7 @@ function show() {
   if (now === pairs.length) {
     at("asked").textContent = "Thank you";
     at("progress").textContent = "Save the answers and count them with reframe agent compare --answers.";
-    at("pair").remove(); at("again").remove();
+    at("pair").remove(); at("again").remove(); at("sound").remove();
     const save = document.createElement("a");
     save.href = URL.createObjectURL(new Blob([JSON.stringify(answers, null, 1)], { type: "application/json" }));
     save.download = "answers.json";
@@ -52,8 +56,14 @@ function show() {
   const pair = pairs[now];
   at("asked").textContent = pair.asked;
   at("progress").textContent = `${now + 1} of ${pairs.length}`;
-  for (const side of ["left", "right"]) at(side).src = `${pair.number}-${side}.mp4`;
-  play();
+  const still = pair.ending === "png";
+  for (const side of ["left", "right"]) {
+    at(side).hidden = still;
+    at(`${side}-still`).hidden = !still;
+    at(still ? `${side}-still` : side).src = `${pair.number}-${side}.${pair.ending}`;
+  }
+  at("again").hidden = at("sound").hidden = still;
+  if (!still) play();
 }
 at("choose").addEventListener("click", event => {
   const answer = event.target.dataset.answer;

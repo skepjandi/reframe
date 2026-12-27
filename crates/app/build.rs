@@ -193,10 +193,12 @@ fn main() {
         .files([
             "src/editor.rs",
             "src/app_args.rs",
+            "src/clipboard.rs",
             "src/language.rs",
             "src/ui_driver.rs",
             "src/updater.rs",
         ])
+        .cpp_file("cpp/clipboard.cpp")
         .cpp_file("cpp/language.cpp")
         .cpp_file("cpp/ui_driver.cpp")
         .cpp_file("cpp/frame_provider.cpp")

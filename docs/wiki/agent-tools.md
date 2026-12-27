@@ -114,17 +114,18 @@ Effect: read.
 
 ## `check_edit`
 
-Look for mistakes that can be measured: gaps, black or frozen pictures, flashes, words cut through, distorted sound, music over speech, text that is too small, short, cut off or hard to see, wrong length or shape. Also numbers about pace, which are no verdict. Use it before you say that you are done; it does not judge the story.
+Look for mistakes that can be measured: gaps, black or frozen pictures, flashes, words cut through, distorted sound, music over speech, text that is too small, short, cut off or hard to see, wrong length or shape. Also numbers about pace, which are no verdict. With `still`, the layers of a design instead. Use it before you say that you are done; it does not judge the story or the taste.
 
 Effect: read.
 
 | Argument | Kind | About |
 |---|---|---|
 | `aspect` | string, optional | The shape it should have, such as `9:16`, if not the one of the brief |
-| `duration` | string, optional | How long it should be. The brief of the project is used without it |
+| `duration` | string, optional | How long it should be; the brief's without it |
 | `fps` | number, optional |  |
 | `loudness` | number, optional | The loudness it should have in LUFS, such as -14 |
-| `reference` | number or text, optional | A video of the project whose pace and rhythm to compare with. The one of the brief is used without it |
+| `reference` | number or text, optional | A video to compare the pace with; the brief's without it |
+| `still` | number or text, optional | Of a still, to check its layers |
 
 ## `apply_edits`
 
@@ -212,7 +213,7 @@ Effect: edit.
 | `still` | `as`?, `at`?, `clip`?, `height`?, `like`?, `name`?, `purpose`?, `set`?, `slices`?, `template`?, `title`?, `width`? | A thumbnail, cover or store screenshot: a graphic that is not in the video. Without `clip` a new one, like another, from a template or with the video `at` a moment; then `edit_graphic` |
 | `translate_still` | `clip`, `language`, `words` | All its texts in another language; none remove it |
 | `remove_still` | `clip` |  |
-| `brand_kit` | `kit` | Gives the project one of the brand kits of `list_catalog` brand_kits; everything with a role follows. Only when asked for |
+| `brand_kit` | `kit` | One of `list_catalog` brand_kits; what has a role follows. Only when asked for |
 
 ## `edit_graphic`
 
@@ -269,11 +270,12 @@ Effect: edit.
 | `mark_silences` | `clip`, `seconds` | Markers at pauses of at least so many seconds |
 | `mark_scenes` | `clip` | Markers where the picture changes |
 | `mark_beats` | `beats_per_bar`?, `clip` | Markers on the beats of music |
-| `cut_to_music` | `media`?, `music` | Replace the main track with shots that change on the beat of a sound file |
+| `cut_to_music` | `media`?, `music` | Fill the main track with shots that change on the beat |
 | `stabilize` | `clip` | Hold a shaking picture still |
 | `deflicker` | `clip` | Even out flickering light |
 | `follow_subject` | `clip` | Keep the subject in view when the clip is wider or taller than the canvas |
-| `living_photo` | `clip`, `preset`?, `simple`? | Move the camera over a photo, its subject apart from what is behind it |
+| `living_photo` | `clip`, `preset`?, `simple`? | Move the camera over a photo, its subject apart |
+| `pick_thing` | `clip`, `frame`?, `name`?, `node`, `off`?, `on`?, `then` | Point at a thing in a picture of a graphic: it becomes a layer or a mask |
 | `match_color` | `clip`, `media` | Make the colours of a clip like those of a media file |
 | `find_shorts` | `media` | Find parts that would work as a short video; changes nothing |
 
@@ -448,6 +450,9 @@ Effect: file.
 | `open_crop` | for working on the picture by hand; the operations under it are the same |
 | `close_crop` | for working on the picture by hand; the operations under it are the same |
 | `show_original` | for working on the picture by hand; the operations under it are the same |
+| `open_pick` | for working on the picture by hand; the operations under it are the same |
+| `close_pick` | for working on the picture by hand; the operations under it are the same |
+| `pick_back` | for working on the picture by hand; the operations under it are the same |
 | `open_brush` | for working on the picture by hand; the operations under it are the same |
 | `close_brush` | for working on the picture by hand; the operations under it are the same |
 | `take_from` | for working on the picture by hand; the operations under it are the same |
@@ -477,4 +482,6 @@ Effect: file.
 | `close_dictation` | only the user switches the microphone on |
 | `import_vector` | only the user picks files |
 | `save_vector` | only the user picks files |
+| `copy_as` | the clipboard is the user's |
+| `still_to_video` | for working on the picture by hand; the operations under it are the same |
 | `cancel_export` | stopping the turn stops its tools |

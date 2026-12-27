@@ -916,7 +916,35 @@ QtObject {
         mask.shape = "rect"
         t.clear()
 
+        designs()
         graphics()
+    }
+    // What the check says about a design has no times, and leads to a layer.
+    function designs() {
+        var finding = '{ code: "layer_unseen", severity: "warning", from: 0, clips: [], nodes: [7], message: "\\"lost\\" cannot be seen", fix: "move it in" }'
+        var dialog = t.make('CheckDialog { property var log: []; check: ({ state: "finished", report: { revision: 1, still: 3, findings: [' + finding + '], left_out: 0, unchecked: [], numbers: {} } }); onPlacePicked: finding => log.push(finding.nodes) }')
+        dialog.open()
+        t.settle()
+        t.same(dialog.title, "Check the design", "a report about a still says so")
+        var row = findWhere(dialog.contentItem || dialog, function (item) { return item.modelData !== undefined && item.modelData.code === "layer_unseen" && item.activated })
+        t.check(row && row.name.indexOf("00:") < 0, "a finding of a design has no time: " + (row ? row.name : "no row"))
+        if (row)
+            row.activated()
+        t.same(dialog.log, [[7]], "a finding leads to its layer")
+        // Nothing below can be reached while it is open.
+        dialog.close()
+        t.pause(400)
+        t.clear()
+
+        var layer = '{ id: ID, name: "N", kind: "image", depth: 0, parent: null, index: 0, hidden: false, locked: false, selected: true, touched: false, maker: "MAKER", words: "a red kite" }'
+        var told = [["generated", "a red kite"], ["agent", "Made by the agent"]]
+        for (var i = 0; i < told.length; i++) {
+            var draw = t.make('DrawPanel { width: 300; height: 900; graphic: ({ nodes: [2], layers: [' + layer.replace("ID", 2).replace("MAKER", told[i][0]) + '] }) }')
+            t.settle()
+            var said = findWhere(draw, function (item) { return item.maker === told[i][0] && item.text !== undefined })
+            t.check(said && said.visible && said.text.indexOf(told[i][1]) >= 0, "a layer says who made it: " + told[i][0])
+            t.clear()
+        }
     }
     // Working inside of a graphic: the pointer to requests, and where layers and bars go.
     function graphics() {
@@ -1080,6 +1108,35 @@ QtObject {
         t.same(tools.log[tools.log.length - 1], ["clear_brush", { full: true }], "all of a layer is shown again")
         t.clear()
 
+        // Choosing a thing: a press, one that takes away, a frame, and the keys.
+        var found = '{ state: "found", error: "", outlines: [[100, 100, 180, 100, 180, 160, 100, 160]], points: [{ x: 120, y: 120, away: false }] }'
+        holder = t.make('Item { x: 20; y: 20; width: 600; height: 400 }')
+        stage = t.make('GraphicOverlay { width: 600; height: 400; canvasScale: 2; originX: 10; originY: 0; graphic: ' + graphic.replace("nodes:", "pick: " + found + ", nodes:")
+                       + '; property var log: []; run: (action, args) => { log.push([action, args]); return { ok: true, data: null } } }', holder)
+        t.settle()
+        t.click(t.at(holder, 210, 200))
+        t.same(stage.log[0], ["pick_at", { x: 100, y: 100, away: false }], "a press chooses what is there")
+        stage.pickAway = true
+        t.click(t.at(holder, 210, 200))
+        t.same(stage.log[1][1].away, true, "and says what does not belong to it")
+        t.drag(t.at(holder, 110, 100), Qt.point(t.at(holder, 310, 300).x, t.at(holder, 310, 300).y))
+        t.same(stage.log[2], ["pick_in", { x: 50, y: 50, to_x: 150, to_y: 150 }], "a drag is a frame around it")
+        t.key(Qt.Key_Backspace)
+        t.key(Qt.Key_Escape)
+        t.same([stage.log[3][0], stage.log[4][0]], ["pick_back", "close_pick"], "the keys take back and end it")
+        t.clear()
+        tools = t.make('PickTools { width: 300; property var log: []; onRan: (action, args) => log.push([action, args]) }')
+        t.settle()
+        t.click(t.at(findByAccessibleName(tools, qsTr("Choose a thing in the picture"))))
+        tools.pick = { state: "found", error: "", outlines: [], points: [{ x: 1, y: 1, away: false }] }
+        t.settle()
+        t.click(t.at(findByAccessibleName(tools, qsTr("Make it a layer"))))
+        t.same(tools.log, [["open_pick", {}], ["use_pick", { as: "layer" }]], "what was chosen becomes a layer")
+        tools.pick = { state: "looking", error: "", outlines: [], points: [] }
+        t.settle()
+        t.check(findByAccessibleName(tools, qsTr("Make it a layer")) === null, "nothing is done before it is found")
+        t.clear()
+
         var list = t.make('GradientList { width: 280; gradient: ' + fade + '; property var log: []; onEdited: args => log.push(args) }')
         t.settle()
         t.near(list.room(), 0.3, 1e-9, "one more colour goes into the largest gap")
@@ -1091,6 +1148,20 @@ QtObject {
         t.settle()
         t.check(findWhere(draw, function (it) { return String(it.name).indexOf("Photo, image") === 0 && it.name.indexOf("cut by Star") > 0 }) !== null, "a layer says what cuts it")
         t.check(draw.cut && findByName(draw, "Release the mask").enabled, "and can be released")
+        t.clear()
+
+        var asked = t.make('PictureExportDialog { property var log: []; stills: [{ id: 3, name: "Card", width: 400, height: 200, purpose: "", about: "400 × 200" }, { id: 4, name: "Back", width: 400, height: 200, purpose: "", about: "" }]; layers: [7]; onWanted: args => log.push(args); onCopyRequested: (format, scale) => log.push([format, scale]) }')
+        asked.start(3, false)
+        t.same(asked.kinds.length, 3, "one picture, its selected layers, or all")
+        asked.format = "svg"
+        asked.what = "layers"
+        asked.larger = 2
+        asked.accept()
+        t.same(asked.log, [{ format: "svg", layers: [7], scale: 2, stills: [3] }], "only the selected layers are exported, twice as large")
+        asked.log = []
+        asked.start(3, true)
+        asked.accept()
+        t.same(asked.log, [{ format: "png", layers: [], scale: 1, stills: [] }], "all pictures as they are")
         t.clear()
 
         holder = t.make('Item { x: 20; y: 20; width: 400; height: 300 }')

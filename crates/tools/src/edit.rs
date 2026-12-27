@@ -612,7 +612,7 @@ pub enum AgentEdit {
     RemoveStill {
         clip: Ref,
     },
-    /// Gives the project one of the brand kits of `list_catalog` brand_kits; everything with a role follows. Only when asked for
+    /// One of `list_catalog` brand_kits; what has a role follows. Only when asked for
     BrandKit {
         kit: String,
     },

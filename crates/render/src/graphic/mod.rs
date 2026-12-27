@@ -14,6 +14,8 @@ pub(crate) mod device;
 mod far;
 mod hand;
 mod kept;
+mod parts;
+mod pdf;
 mod photo;
 mod places;
 mod shape;
@@ -50,6 +52,8 @@ use tiny_skia::{
 use hand::Sketch;
 pub(crate) use kept::Kept;
 use kept::Still;
+pub use parts::{Drawn, Parts, part_of, visible_part};
+pub use pdf::Sheet;
 pub use places::{NodePlace, node_places};
 use shape::StrokeNow;
 pub use window::letters;
@@ -288,6 +292,7 @@ impl Renderer {
             sizes: [[graphic.width, graphic.height], units],
             allowance: LAYER_ALLOWANCE * f64::from(size.0) * f64::from(size.1),
             close: false,
+            shadow_of: None,
         };
         let nodes = graphic.nodes.iter();
         let still = motions.children_rest(None)
@@ -390,6 +395,8 @@ struct Artist<'a> {
     allowance: f64,
     /// A part of the picture is drawn for someone who looks closely at it.
     close: bool,
+    /// Of this node only the shadow is wanted.
+    shadow_of: Option<Id>,
 }
 
 /// A node's picture on its way to the canvas: `by` canvas pixels to one of its own.
@@ -802,6 +809,12 @@ impl Artist<'_> {
             Some(shadow) => Some(cast(&layer, shadow, scale)?),
             None => None,
         };
+        if self.shadow_of == Some(node.id) {
+            if let Some(shadow) = shadow {
+                shadow.put(canvas, at.alpha, BlendMode::SourceOver, mask);
+            }
+            return Ok(true);
+        }
         let glow = match placed.motion.glow > 0.0 {
             true => Some(self.shine(&layer, scale)?),
             false => None,
