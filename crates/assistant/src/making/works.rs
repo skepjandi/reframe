@@ -4,7 +4,7 @@ use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use reframe_agent::generate::{self, Kind, Model, Order, Shape, Studio, Wish};
 use reframe_agent::model::{ApiKey, Cancel, Endpoint, ModelError};
@@ -21,7 +21,7 @@ use zeroize::Zeroizing;
 
 use super::device::Engine;
 use super::purse::{OwnServer, Purse, money};
-use super::{Outcome, now};
+use super::{Outcome, now, pace};
 use crate::secrets::SecretStore;
 use crate::servers::kind as kind_of_file;
 
@@ -285,8 +285,20 @@ impl Works {
     pub fn price(&self, arguments: &Value) -> Value {
         let asked = Asked::read(arguments);
         match asked.and_then(|asked| self.plan(asked.maker, asked.wish)) {
-            Ok(plan) => json!({ "cents": plan.cents(), "sent": plan.told() }),
+            Ok(plan) => json!({
+                "cents": plan.cents(),
+                "sent": plan.told(),
+                "takes": self.takes(&plan),
+            }),
             Err(problem) => json!({ "problem": problem }),
+        }
+    }
+
+    /// Seconds, when something like it was made on this device before.
+    fn takes(&self, plan: &Plan) -> Option<f64> {
+        match (plan, &self.folder) {
+            (Plan::Paint(order), Some(folder)) => pace::seconds(folder, order.work()),
+            _ => None,
         }
     }
 
@@ -428,6 +440,7 @@ impl Works {
                     width,
                     height,
                     seed: now(),
+                    ..picture::Order::default()
                 };
                 order.check().map_err(|error| error.to_string())?;
                 Ok(Plan::Paint(order))
@@ -464,8 +477,13 @@ impl Works {
                     transformer: self.file("flux-2-klein-4b-q4")?,
                     decoder: self.file("flux-2-small-decoder")?,
                 };
+                let start = Instant::now();
                 let frame = self.engine.paint(&files, order, &mut watched);
-                let png = encode_png(&frame.map_err(said)?);
+                let frame = frame.map_err(said)?;
+                if let Some(folder) = &self.folder {
+                    pace::keep(folder, order.work(), start.elapsed());
+                }
+                let png = encode_png(&frame);
                 (png.map_err(|error| error.to_string())?, PAINT_SET)
             }
             Plan::Order(_) => return Err("this is not made here".to_owned()),

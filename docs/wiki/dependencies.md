@@ -33,7 +33,7 @@
 | `candle-core`, `candle-nn` | 0.11.1 | MIT/Apache-2.0 | 5.8M, 4.7M | 2026-10 | Runs the models that make pictures and speech (`reframe-generate`), on Metal or the processor. By Hugging Face. Pre-1.0: only that crate uses it. Brings `gemm`, which needs `paste` (unmaintained, ignored in `deny.toml`). Why not another: [Generate Crate](./generate-crate.md#why-candle) |
 | `tokenizers` | 0.23 | Apache-2.0 | 25M | 2026-12 | Splits the words for the picture model. By Hugging Face, in the tree through candle anyway; with `fancy-regex`, so no C code |
 | `flate2` | 1 | MIT/Apache-2.0 | 322M | 2026-11 | Unpacks the dictionary for speech; already in the tree |
-| `sysinfo` | 0.38 | MIT | 75M | 2026-11 | How much memory the device has, before a large model is offered (`reframe-neural`); `system` and `apple-app-store` only. 0.40 needs a newer Rust |
+| `sysinfo` | 0.38 | MIT | 75M | 2026-11 | How much memory the device has, before a large model is offered (`reframe-neural`), and how much is free while one works (`reframe-generate`); `system` and `apple-app-store` only. 0.40 needs a newer Rust |
 | `cxx` | 1.0.205 | MIT/Apache-2.0 | 13.5M | 2026-10 | Rust–C++ bridge (via `cxx-qt`) |
 | `ureq` | 3.6.0 | MIT/Apache-2.0 | 97M | 2026-11 | HTTPS client for the self-update (`reframe-update`, feature `http`; Windows and Linux builds only) and for model providers (`reframe-agent`, every platform; `Agent::shutdown` cancels a blocked stream). Blocking, no async runtime; `rustls-no-provider` + `platform-verifier` so no bundled root list is used |
 | `rustls` | 0.23.49 | Apache-2.0/ISC/MIT | 311M | 2026-12 | TLS for `ureq`, with the `aws-lc-rs` provider (the crypto provider is passed to `ureq` explicitly) |

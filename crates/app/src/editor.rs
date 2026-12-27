@@ -483,6 +483,7 @@ impl qobject::Editor {
         state.set_strain(device::strain());
         if device::take_memory_low() {
             providers::release_memory();
+            assistant.release_memory();
         }
         let stop = background::take_stop();
         if let Some(stop) = stop {

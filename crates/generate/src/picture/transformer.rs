@@ -6,7 +6,7 @@ use std::path::Path;
 
 use candle_core::{D, Device, Tensor};
 
-use super::layers::{Matrix, RmsNorm, Turns, Weights, attend, heads};
+use super::layers::{Matrix, RmsNorm, Turns, Watch, Weights, attend, heads};
 use crate::error::Result;
 use crate::{Progress, step};
 
@@ -46,6 +46,13 @@ fn moved(x: &Tensor, shift: &Tensor, scale: &Tensor) -> Computed {
 fn gated(x: &Tensor) -> Computed {
     let half = x.dim(D::Minus1)? / 2;
     x.narrow(D::Minus1, 0, half)?.silu()? * x.narrow(D::Minus1, half, half)?
+}
+
+/// Attention without a mask, for some tokens after the other.
+fn look(q: &Tensor, k: &Tensor, v: &Tensor, watch: &Watch<'_, '_>) -> Result<Tensor> {
+    watch.in_pieces(q.dim(2)?, q.device(), |from, count| {
+        attend(&q.narrow(2, from, count)?.contiguous()?, k, v, None)
+    })
 }
 
 struct Asking {
@@ -91,16 +98,33 @@ impl Side {
         })
     }
 
-    fn ask(&self, x: &Tensor, [shift, scale, _]: &Knobs) -> Computed<[Tensor; 3]> {
-        self.asking
-            .split(&self.qkv.forward(&moved(x, shift, scale)?)?)
+    fn ask(
+        &self,
+        x: &Tensor,
+        [shift, scale, _]: &Knobs,
+        watch: &Watch<'_, '_>,
+    ) -> Result<[Tensor; 3]> {
+        let qkv = watch.in_pieces(x.dim(1)?, x.device(), |from, count| {
+            self.qkv
+                .forward(&moved(&x.narrow(1, from, count)?, shift, scale)?)
+        });
+        Ok(self.asking.split(&qkv?)?)
     }
 
-    fn go_on(&self, x: &Tensor, seen: &Tensor, first: &Knobs, second: &Knobs) -> Computed {
-        let x = (x + self.out.forward(seen)?.broadcast_mul(&first[2])?)?;
+    fn go_on(
+        &self,
+        x: &Tensor,
+        seen: &Tensor,
+        [first, second]: &[Knobs; 2],
+        watch: &Watch<'_, '_>,
+    ) -> Result<Tensor> {
         let [shift, scale, gate] = second;
-        let y = self.up.forward(&moved(&x, shift, scale)?)?;
-        &x + self.down.forward(&gated(&y)?)?.broadcast_mul(gate)?
+        watch.in_pieces(x.dim(1)?, x.device(), |from, count| {
+            let seen = self.out.forward(&seen.narrow(1, from, count)?)?;
+            let x = (x.narrow(1, from, count)? + seen.broadcast_mul(&first[2])?)?;
+            let y = self.up.forward(&moved(&x, shift, scale)?)?;
+            &x + self.down.forward(&gated(&y)?)?.broadcast_mul(gate)?
+        })
     }
 }
 
@@ -116,19 +140,20 @@ impl Double {
         text: &Tensor,
         turns: &Turns,
         [for_picture, for_text]: &[[Knobs; 2]; 2],
-    ) -> Computed<(Tensor, Tensor)> {
+        watch: &Watch<'_, '_>,
+    ) -> Result<(Tensor, Tensor)> {
         let words = text.dim(1)?;
-        let ours = self.text.ask(text, &for_text[0])?;
-        let theirs = self.picture.ask(picture, &for_picture[0])?;
+        let ours = self.text.ask(text, &for_text[0], watch)?;
+        let theirs = self.picture.ask(picture, &for_picture[0], watch)?;
         let both = |at: usize| Tensor::cat(&[&ours[at], &theirs[at]], 2);
         let (q, k) = (turns.neighbours(&both(0)?)?, turns.neighbours(&both(1)?)?);
-        let seen = attend(&q, &k, &both(2)?, None)?;
+        let seen = look(&q, &k, &both(2)?, watch)?;
         let of_text = seen.narrow(1, 0, words)?;
         let of_picture = seen.narrow(1, words, picture.dim(1)?)?;
-        let [first, second] = for_picture;
-        let picture = self.picture.go_on(picture, &of_picture, first, second)?;
-        let [first, second] = for_text;
-        let text = self.text.go_on(text, &of_text, first, second)?;
+        let picture = self
+            .picture
+            .go_on(picture, &of_picture, for_picture, watch)?;
+        let text = self.text.go_on(text, &of_text, for_text, watch)?;
         Ok((picture, text))
     }
 }
@@ -140,14 +165,56 @@ struct Single {
 }
 
 impl Single {
-    fn forward(&self, x: &Tensor, turns: &Turns, [shift, scale, gate]: &Knobs) -> Computed {
-        let y = self.into.forward(&moved(x, shift, scale)?)?;
+    fn forward(
+        &self,
+        x: &Tensor,
+        turns: &Turns,
+        [shift, scale, gate]: &Knobs,
+        watch: &Watch<'_, '_>,
+    ) -> Result<Tensor> {
+        let (length, device) = (x.dim(1)?, x.device());
+        // Half of the inner layer is gone after each piece, and that is most of the memory.
+        let y = watch.in_pieces(length, device, |from, count| {
+            let y = self
+                .into
+                .forward(&moved(&x.narrow(1, from, count)?, shift, scale)?)?;
+            let inner = gated(&y.narrow(D::Minus1, 3 * WIDTH, 2 * INNER)?)?;
+            Tensor::cat(&[y.narrow(D::Minus1, 0, 3 * WIDTH)?, inner], D::Minus1)
+        })?;
         let [q, k, v] = self.asking.split(&y.narrow(D::Minus1, 0, 3 * WIDTH)?)?;
-        let seen = attend(&turns.neighbours(&q)?, &turns.neighbours(&k)?, &v, None)?;
-        let inner = gated(&y.narrow(D::Minus1, 3 * WIDTH, 2 * INNER)?)?;
-        let y = self.out.forward(&Tensor::cat(&[seen, inner], D::Minus1)?)?;
-        x + y.broadcast_mul(gate)?
+        let seen = look(&turns.neighbours(&q)?, &turns.neighbours(&k)?, &v, watch)?;
+        let inner = y.narrow(D::Minus1, 3 * WIDTH, INNER)?;
+        watch.in_pieces(length, device, |from, count| {
+            let parts = [seen.narrow(1, from, count)?, inner.narrow(1, from, count)?];
+            let y = self.out.forward(&Tensor::cat(&parts, D::Minus1)?)?;
+            x.narrow(1, from, count)? + y.broadcast_mul(gate)?
+        })
     }
+}
+
+/// Where a picture lies: its place in time, and its rows and columns of cells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Grid {
+    pub time: usize,
+    pub rows: usize,
+    pub columns: usize,
+}
+
+impl Grid {
+    pub fn cells(self) -> usize {
+        self.rows * self.columns
+    }
+}
+
+/// Time, row, column and place in the text of each token.
+fn places(words: usize, grids: &[Grid]) -> Vec<Vec<u32>> {
+    let number = |at: usize| u32::try_from(at).unwrap_or(u32::MAX);
+    let text = (0..words).map(|at| vec![0, 0, 0, number(at)]);
+    let cells = grids.iter().flat_map(|grid| {
+        let place = |at| [grid.time, at / grid.columns, at % grid.columns, 0];
+        (0..grid.cells()).map(move |at| place(at).map(number).to_vec())
+    });
+    text.chain(cells).collect()
 }
 
 /// Which steps there are to report.
@@ -206,21 +273,22 @@ impl Transformer {
         })
     }
 
-    /// For a text of `words` tokens and a picture of so many rows and columns.
-    pub fn turns(&self, words: usize, rows: usize, columns: usize) -> Result<Turns> {
-        let number = |at: usize| u32::try_from(at).unwrap_or(u32::MAX);
-        let text = (0..words).map(|at| vec![0, 0, 0, number(at)]);
-        let cells =
-            (0..rows * columns).map(|at| vec![0, number(at / columns), number(at % columns), 0]);
-        let places: Vec<_> = text.chain(cells).collect();
-        Ok(Turns::new(&places, AXIS, THETA, &self.device)?)
+    /// For a text of `words` tokens and pictures one after the other, the one that is made first.
+    pub fn turns(&self, words: usize, grids: &[Grid]) -> Result<Turns> {
+        Ok(Turns::new(
+            &places(words, grids),
+            AXIS,
+            THETA,
+            &self.device,
+        )?)
     }
 
-    /// The direction from `picture` (1, cells, 128) to one with less noise. `time` goes from 1 (all
-    /// noise) to 0.
+    /// The direction from the first `wanted` cells of `picture` (1, cells, 128) to ones with less
+    /// noise; the others are only looked at. `time` goes from 1 (all noise) to 0.
     pub fn forward(
         &self,
         picture: &Tensor,
+        wanted: usize,
         text: &Tensor,
         time: f64,
         turns: &Turns,
@@ -235,22 +303,20 @@ impl Transformer {
         ];
         let single = knobs(&self.single_knobs.forward(&time)?, 0)?;
 
+        let watch = &Watch::new(progress);
         let mut picture = self.picture_in.forward(picture)?;
         let mut text = self.text_in.forward(text)?;
         for (number, block) in self.double.iter().enumerate() {
-            step(progress, part(number))?;
-            (picture, text) = block.forward(&picture, &text, turns, &double)?;
-            self.device.synchronize()?;
+            watch.reached(part(number))?;
+            (picture, text) = block.forward(&picture, &text, turns, &double, watch)?;
         }
-        let (words, cells) = (text.dim(1)?, picture.dim(1)?);
+        let words = text.dim(1)?;
         let mut both = Tensor::cat(&[text, picture], 1)?;
         for (number, block) in self.single.iter().enumerate() {
-            step(progress, part(DOUBLE + number))?;
-            both = block.forward(&both, turns, &single)?;
-            // Otherwise everything is only queued, and neither progress nor stopping means much.
-            self.device.synchronize()?;
+            watch.reached(part(DOUBLE + number))?;
+            both = block.forward(&both, turns, &single, watch)?;
         }
-        let picture = both.narrow(1, words, cells)?;
+        let picture = both.narrow(1, words, wanted)?;
         let last = self.last_knobs.forward(&time)?;
         let (shift, scale) = (last.narrow(2, 0, WIDTH)?, last.narrow(2, WIDTH, WIDTH)?);
         Ok(self.out.forward(&moved(&picture, &shift, &scale)?)?)
@@ -272,4 +338,29 @@ fn clock(time: f64, device: &Device) -> Computed {
         .chain(angles.iter().map(|angle| angle.sin() as f32))
         .collect();
     Tensor::from_vec(waves, (1, 1, 256), device)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_picture_has_its_own_place_in_time() {
+        let grid = |time, rows, columns| Grid {
+            time,
+            rows,
+            columns,
+        };
+        let places = places(2, &[grid(0, 1, 2), grid(10, 2, 1), grid(20, 1, 1)]);
+        let expected = [
+            [0, 0, 0, 0],
+            [0, 0, 0, 1],
+            [0, 0, 0, 0],
+            [0, 0, 1, 0],
+            [10, 0, 0, 0],
+            [10, 1, 0, 0],
+            [20, 0, 0, 0],
+        ];
+        assert_eq!(places, expected);
+    }
 }

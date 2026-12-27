@@ -8,6 +8,7 @@ pub mod picture;
 pub mod speech;
 
 mod device;
+mod memory;
 mod noise;
 
 pub use device::has_graphics;
