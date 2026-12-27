@@ -5,6 +5,7 @@
 
 mod device;
 mod jobs;
+mod pace;
 mod purse;
 mod works;
 

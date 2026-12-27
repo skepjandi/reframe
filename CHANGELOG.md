@@ -8,6 +8,17 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(generate): change pictures on the device
+
+**Area:** `feat(generate)`, `feat(app)`
+
+- FLUX.2 klein on your device can now look at pictures: change one, fill or remove a part, extend it beyond its edges, or use up to four as examples (#319). No new download. The panel and the agent get these tasks with #318 and #320.
+- *Generate* shows how long a picture will take on your device, once it made one. A second picture soon after the first starts about 20 seconds sooner.
+- A picture that needs more memory than your device has is refused before it starts, and it stops by itself when memory runs low. Before, a very large one could bring the whole computer to a halt.
+- *Stop* works within two seconds at the sizes that were measured, up to 1024 x 1024.
+
+Not verified: sizes above 1024 x 1024, and Windows, Linux and phones.
+
 ### feat(app): generate pictures, voice-overs, music, sounds and videos
 
 **Area:** `feat(app)`, `feat(agent)`, `feat(neural)`

@@ -82,6 +82,8 @@ ScrollArea {
     }
     // what the assistant says to that: {cents, sent}, or {problem}
     property var answer: ({ problem: "" })
+    readonly property string wait: !answer.takes ? "" : answer.takes < 90 ? qsTr("It takes about 1 minute.")
+            : qsTr("It takes about %n minutes.", "", Math.round(answer.takes / 60))
     readonly property bool canMake: answer.problem === undefined
     onAskedChanged: price.restart()
     onMakingChanged: price.restart()
@@ -200,7 +202,7 @@ ScrollArea {
         Hint {
             visible: root.way !== null && root.answer.problem !== ""
             text: !root.canMake ? Format.told(root.answer.problem)
-                  : root.way !== null && root.way.maker.here ? qsTr("Made on this device. Nothing is sent and it costs nothing.")
+                  : root.way !== null && root.way.maker.here ? [qsTr("Made on this device. Nothing is sent and it costs nothing."), root.wait].join(" ").trim()
                   : root.answer.cents === 0 ? qsTr("The words go to %1.").arg(root.way !== null ? ModelText.service(root.way.maker.id, root.way.maker.name) : "")
                   : qsTr("The words go to %1, which charges your account about $%2.").arg(root.way !== null ? ModelText.service(root.way.maker.id, root.way.maker.name) : "").arg((root.answer.cents / 100).toFixed(2))
             color: root.canMake ? Theme.muted : Theme.danger

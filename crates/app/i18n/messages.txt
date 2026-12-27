@@ -585,6 +585,7 @@ there is no transition %1
 there is no video under the playhead to follow
 there is no voice preset %1
 there is no way to arrange %1
+there is not enough free memory for this; close other programs or choose a smaller size
 there is not enough space: it needs %1 MB and %2 MB are free
 there is nothing at this place
 there is nothing to discard

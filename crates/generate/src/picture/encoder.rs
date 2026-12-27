@@ -16,7 +16,7 @@ use crate::error::{GenerateError, Result};
 use crate::{Progress, step};
 
 /// The transformer was trained with this many tokens, whatever the length of the text.
-const TOKENS: usize = 512;
+pub(super) const TOKENS: usize = 512;
 /// The numbers are taken after these layers; the ones behind the last are not read from the file.
 const TAKEN: [usize; 3] = [9, 18, 27];
 const HEADS: usize = 32;

@@ -18,6 +18,8 @@ candle-core.workspace = true
 candle-nn.workspace = true
 # The dictionary is packed.
 flate2 = "1"
+# How much memory there is, and how much is free.
+sysinfo = { version = "0.38", default-features = false, features = ["system", "apple-app-store"] }
 thiserror.workspace = true
 # candle brings it along anyway, with the same features.
 tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"] }

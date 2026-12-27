@@ -297,7 +297,7 @@ impl Assistant {
         let works = Works {
             purse: Arc::default(),
             secrets: Arc::clone(&secrets),
-            engine: Arc::new(OnDevice),
+            engine: Arc::new(OnDevice::default()),
             store: None,
             folder: None,
             turn: Arc::default(),
@@ -1196,6 +1196,11 @@ impl Assistant {
             other => self.chat.take(other),
         }
         self.status_changed = true;
+    }
+
+    /// Gives back what is only kept to be faster the next time.
+    pub fn release_memory(&self) {
+        self.works.engine.release();
     }
 
     /// Does what others left to do: calls of agents, their reports, results for the settings.

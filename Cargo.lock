@@ -4636,6 +4636,7 @@ dependencies = [
  "candle-nn",
  "flate2",
  "serde_json",
+ "sysinfo",
  "tempfile",
  "thiserror 2.0.21",
  "tokenizers",

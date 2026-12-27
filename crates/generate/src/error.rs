@@ -13,6 +13,11 @@ pub enum GenerateError {
     Request(String),
     #[error("the model file {} could not be read: {reason}", .file.display())]
     Model { file: PathBuf, reason: String },
+    /// Before it starts, or in the middle before the whole device suffers.
+    #[error(
+        "there is not enough free memory for this; close other programs or choose a smaller size"
+    )]
+    Memory,
     /// Black, noise or silence where a picture or a voice should be.
     #[error("the model made nothing usable on this device")]
     Unusable,

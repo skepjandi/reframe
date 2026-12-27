@@ -1,5 +1,6 @@
 //! What the text encoder and the transformer are both made of.
 
+use std::cell::{Cell, RefCell};
 use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
@@ -11,8 +12,59 @@ use candle_core::{D, DType, Device, Module, Tensor};
 use candle_nn::attention::{AttnMask, flash_attn};
 
 use crate::error::{GenerateError, Result};
+use crate::memory::Guard;
+use crate::{Progress, step};
 
 type Computed<T = Tensor> = candle_core::Result<T>;
+
+/// Tokens that are computed at a time. A chip cannot be stopped in the middle of what it was given,
+/// and what lies between two steps takes less memory.
+const PIECE: usize = 2048;
+
+/// Lets a long computation stop between its pieces.
+pub(super) struct Watch<'a, 'b> {
+    progress: RefCell<&'a mut Progress<'b>>,
+    done: Cell<f32>,
+    guard: Guard,
+}
+
+impl<'a, 'b> Watch<'a, 'b> {
+    pub fn new(progress: &'a mut Progress<'b>) -> Watch<'a, 'b> {
+        Watch {
+            progress: RefCell::new(progress),
+            done: Cell::new(0.0),
+            guard: Guard::default(),
+        }
+    }
+
+    pub fn reached(&self, done: f32) -> Result<()> {
+        self.done.set(done);
+        step(&mut **self.progress.borrow_mut(), done)
+    }
+
+    /// Otherwise everything is only queued, and neither progress nor stopping means much.
+    pub fn wait_for(&self, device: &Device) -> Result<()> {
+        device.synchronize()?;
+        self.guard.look()?;
+        self.reached(self.done.get())
+    }
+
+    /// `work` for some tokens of `length` after the other; it gets the first one and how many. The
+    /// results have the tokens in dimension 1.
+    pub fn in_pieces(
+        &self,
+        length: usize,
+        device: &Device,
+        work: impl Fn(usize, usize) -> Computed,
+    ) -> Result<Tensor> {
+        let mut pieces = Vec::with_capacity(length.div_ceil(PIECE));
+        for from in (0..length).step_by(PIECE) {
+            pieces.push(work(from, PIECE.min(length - from))?);
+            self.wait_for(device)?;
+        }
+        Ok(Tensor::cat(&pieces, 1)?)
+    }
+}
 
 /// A GGUF file that is read tensor by tensor.
 pub(super) struct Weights {
@@ -70,7 +122,8 @@ impl Matrix {
         let is_part = x.layout().start_offset() != 0;
         match packed && is_part && x.device().is_metal() {
             true => self.0.forward(&x.force_contiguous()?),
-            false => self.0.forward(x),
+            // Parts put side by side do not lie in rows.
+            false => self.0.forward(&x.contiguous()?),
         }
     }
 }
@@ -211,6 +264,12 @@ mod tests {
         let part = matrix.forward(&all.narrow(1, 24, 16).unwrap()).unwrap();
         let whole = matrix.forward(&all).unwrap().narrow(1, 24, 16).unwrap();
         let apart = (part - whole).unwrap().abs().unwrap().max_all().unwrap();
+        assert!(apart.to_scalar::<f32>().unwrap() < 1e-3);
+
+        let half = |from| all.narrow(2, from, 32).unwrap();
+        let beside = Tensor::cat(&[half(0), half(32)], 2).unwrap();
+        let apart = (matrix.forward(&beside).unwrap() - matrix.forward(&all).unwrap()).unwrap();
+        let apart = apart.abs().unwrap().max_all().unwrap();
         assert!(apart.to_scalar::<f32>().unwrap() < 1e-3);
     }
 }
