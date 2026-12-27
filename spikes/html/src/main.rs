@@ -16,7 +16,7 @@ use blitz_html::HtmlDocument;
 use blitz_traits::net::{Bytes, NetHandler, NetProvider, Request};
 use blitz_traits::shell::{ColorScheme, Viewport};
 use blitz_traits::time::Timestamp;
-use parley::fontique::{Blob, Collection, CollectionOptions, GenericFamily, SourceCache};
+use parley::fontique::{Blob, Collection, CollectionOptions, GenericFamily, Script, SourceCache};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -87,7 +87,7 @@ fn fonts(folder: &Path) -> Outcome<FontContext> {
         context.collection.append_generic_families(generic, ids);
     }
     // For pages that name a font and nothing behind it.
-    for script in ["Latn", "Arab", "Zyyy", "Zinh"] {
+    for script in [b"Latn", b"Arab", b"Zyyy", b"Zinh"].map(|name| Script::from_bytes(*name)) {
         context
             .collection
             .set_fallbacks(script, behind.iter().copied());

@@ -120,7 +120,7 @@ jobs:
       - run: |
           rustup toolchain install
           curl -sSfL https://github.com/EmbarkStudios/cargo-deny/releases/latest/download/"$(curl -sSf https://api.github.com/repos/EmbarkStudios/cargo-deny/releases/latest | jq -r '.assets[].name | select(endswith("x86_64-unknown-linux-musl.tar.gz"))')" | tar xz --strip-components=1
-          ./cargo-deny --all-features check --config ../../deny.toml
+          ./cargo-deny --all-features --config ../../deny.toml check
 
   compare:
     needs: [desktop, ios, android, chrome]
