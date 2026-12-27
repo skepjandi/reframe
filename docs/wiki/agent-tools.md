@@ -442,6 +442,13 @@ Effect: file.
 | `drag_to` | for working on the picture by hand; the operations under it are the same |
 | `end_drag` | for working on the picture by hand; the operations under it are the same |
 | `nudge_nodes` | for working on the picture by hand; the operations under it are the same |
+| `open_mark` | for marking on the picture |
+| `close_mark` | for marking on the picture |
+| `mark` | for marking on the picture |
+| `mark_back` | for marking on the picture |
+| `show_result` | for choosing by hand; undo brings the old picture back |
+| `unused_results` | for tidying up by hand |
+| `delete_unused_results` | deletes files of the user |
 | `pen_end` | for working on the picture by hand; the operations under it are the same |
 | `open_points` | for working on the picture by hand; the operations under it are the same |
 | `close_points` | for working on the picture by hand; the operations under it are the same |

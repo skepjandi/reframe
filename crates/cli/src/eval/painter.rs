@@ -132,6 +132,7 @@ pub fn paint(arguments: &Value, folder: &Path) -> Result<(PathBuf, Made), String
         prompt: wish.prompt,
         at: 0,
         terms: String::new(),
+        how: None,
     };
     Ok((file, made))
 }

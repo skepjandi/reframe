@@ -103,6 +103,7 @@ pub(super) fn open_router(sending: &Sending<'_>) -> Outcome<Made> {
         .map_err(unsure)?;
     Ok(Made {
         bytes,
+        more: Vec::new(),
         cents: cents_of(&answer["usage"]["cost"]),
     })
 }
@@ -124,7 +125,7 @@ fn random_name() -> String {
 }
 
 fn fal_body(order: &Order) -> Value {
-    let prompt = &order.wish.prompt;
+    let prompt = &order.words();
     match order.wish.kind {
         Kind::Picture => {
             let (width, height) = match order.shape() {

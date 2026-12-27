@@ -14,12 +14,13 @@ use reframe_core::Made;
 use reframe_media::CancelToken;
 use reframe_session::downloads::Offer;
 use reframe_session::error::AppError;
+use reframe_session::remake::{Landed, Landing, Site, Source, Want};
 use reframe_session::state::EditorState;
 use serde_json::Value;
 
 use crate::error::{Code, Result, ToolError};
 use crate::policy::{Approval, Decision, Mode, Outside, Policy, Step};
-use crate::{Effect, Footage, Job, Question, Reply, Started, versions};
+use crate::{Effect, Footage, Job, Part, Question, Reply, Started, versions};
 
 /// An edit is saved when nothing happened for so long.
 const QUIET: Duration = Duration::from_millis(500);
@@ -61,6 +62,20 @@ enum Order {
     Footage {
         answer: Sender<Footage>,
     },
+    /// What of the project a model that makes pictures would be given.
+    Source {
+        seat: u64,
+        want: Want,
+        site: Site,
+        answer: Sender<Result<Source>>,
+    },
+    /// The pictures it made.
+    Land {
+        seat: u64,
+        turn: Turn,
+        answers: Box<Answers>,
+        answer: Sender<Result<Landed>>,
+    },
     /// Something from outside: a call to allow, or a file it brought.
     Outside {
         seat: u64,
@@ -81,6 +96,15 @@ enum Order {
         call: Handed,
         error: ToolError,
     },
+}
+
+/// Pictures that came back, to be taken in as one step.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Answers {
+    /// With their sizes in pixels.
+    pub files: Vec<(PathBuf, [u32; 2])>,
+    pub made: Made,
+    pub landing: Landing,
 }
 
 enum FromOutside {
@@ -159,6 +183,8 @@ pub enum Asked {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
     Decision(Decision),
+    /// Yes, but not to these of [`Approval::parts`].
+    Without(Vec<usize>),
     Text(String),
 }
 
@@ -396,6 +422,38 @@ impl Desk {
                 let _ = answer.send(Footage::of(state));
             }
             Order::Lacks { call, error } => self.refused(call, error, state),
+            Order::Source {
+                seat,
+                want,
+                site,
+                answer,
+            } => {
+                let Some(place) = self.seats.get(&seat) else {
+                    return;
+                };
+                let source =
+                    place_of(state, place.draft).and_then(|state| Ok(state.source(want, &site)?));
+                let _ = answer.send(source);
+            }
+            Order::Land {
+                seat,
+                turn,
+                answers,
+                answer,
+            } => {
+                let Some(place) = self.seats.get_mut(&seat) else {
+                    return;
+                };
+                place.turn(&turn, state);
+                let Answers {
+                    files,
+                    made,
+                    landing,
+                } = *answers;
+                let landed = place_of(state, place.draft)
+                    .and_then(|state| Ok(state.land(&files, &made, &landing, true)?));
+                let _ = answer.send(landed);
+            }
             Order::Outside {
                 seat,
                 turn,
@@ -585,6 +643,7 @@ impl Desk {
             matches!(
                 (&open.waits, &answer),
                 (Waits::Approval(_) | Waits::Outside(..), Answer::Decision(_))
+                    | (Waits::Outside(..), Answer::Without(_))
                     | (Waits::Question(_), Answer::Text(_))
                     | (
                         Waits::Models(Lacking { agreed: false, .. }),
@@ -619,6 +678,10 @@ impl Desk {
                     seat.policy.allow_outside(&outside);
                 }
                 call.answer(Ok(Reply::text("")));
+            }
+            (Waits::Outside(..), Answer::Without(parts)) => {
+                let parts: Vec<_> = parts.iter().map(usize::to_string).collect();
+                call.answer(Ok(Reply::text(parts.join(" "))));
             }
             (Waits::Models(mut lacking), Answer::Decision(Decision::Once)) => {
                 match state.download_models(&lacking.offer.agreed()) {
@@ -812,8 +875,44 @@ impl Caller {
     /// # Errors
     /// [`Code::Refused`] when it may not, by the mode or by the user's word.
     pub fn may_call_outside(&self, turn: &Turn, call: Outside, cancel: &CancelToken) -> Result<()> {
-        let asked = self.send_outside(turn, FromOutside::Call(call), cancel);
-        asked.map(|_| ())
+        self.may_call_parts(turn, call, cancel).map(|_| ())
+    }
+
+    /// The same for a call with [`Outside::parts`]. Returns those of them the user left out.
+    pub fn may_call_parts(
+        &self,
+        turn: &Turn,
+        call: Outside,
+        cancel: &CancelToken,
+    ) -> Result<Vec<usize>> {
+        let reply = self.send_outside(turn, FromOutside::Call(call), cancel)?;
+        let Some(Part::Text(left_out)) = reply.parts.first() else {
+            return Ok(Vec::new());
+        };
+        Ok(left_out
+            .split(' ')
+            .filter_map(|own| own.parse().ok())
+            .collect())
+    }
+
+    /// What of the project a model that makes pictures would be given. Nothing is read yet.
+    pub fn source(&self, want: Want, site: Site, cancel: &CancelToken) -> Result<Source> {
+        self.ask(cancel, |answer| Order::Source {
+            seat: self.seat.seat,
+            want,
+            site,
+            answer,
+        })
+    }
+
+    /// Puts pictures that were made where they belong.
+    pub fn land(&self, turn: &Turn, answers: Answers, cancel: &CancelToken) -> Result<Landed> {
+        self.ask(cancel, |answer| Order::Land {
+            seat: self.seat.seat,
+            turn: turn.clone(),
+            answers: Box::new(answers),
+            answer,
+        })
     }
 
     /// Takes a file that a tool from outside brought into the project, and returns its number.
@@ -838,11 +937,11 @@ impl Caller {
         })
     }
 
-    fn ask(
+    fn ask<T>(
         &self,
         cancel: &CancelToken,
-        order: impl FnOnce(Sender<Result<Reply>>) -> Order,
-    ) -> Result<Reply> {
+        order: impl FnOnce(Sender<Result<T>>) -> Order,
+    ) -> Result<T> {
         let (answer, answers) = channel();
         let gone = || ToolError::new(Code::Failed, "the project is not open any more");
         if !self.send(order(answer)) {

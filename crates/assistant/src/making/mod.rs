@@ -6,6 +6,7 @@
 mod device;
 mod jobs;
 mod pace;
+mod pictures;
 mod purse;
 mod works;
 
@@ -13,20 +14,24 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use reframe_agent::engine::{Note, ToolOutput, Tools, TurnTag};
-use reframe_agent::generate::{Kind, MAX_PROMPT, Wish};
+use reframe_agent::generate::{Kind, MAX_PROMPT, Task, Wish};
 use reframe_agent::model::{Cancel, ToolCall, ToolSpec, Usage};
+use reframe_core::Id;
 use reframe_media::CancelToken;
+use reframe_session::remake::{Landing, Site};
 use reframe_tools::Part;
-use reframe_tools::desk::{Caller, Turn};
+use reframe_tools::desk::{Answers, Caller, Turn};
 use reframe_tools::policy::Outside;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 pub(crate) use device::OnDevice;
 pub(crate) use jobs::Jobs;
+use pictures::Ready;
 pub(crate) use purse::Purse;
 use purse::money;
 pub(crate) use works::{Can, Maker, Works};
+use works::{Fresh, Work, want};
 
 pub(crate) const MAKE: &str = "generate_media";
 
@@ -58,9 +63,29 @@ pub(crate) fn for_agent(works: &Works) -> Vec<Maker> {
     ready.filter(|maker| paid || maker.is_here()).collect()
 }
 
-/// Takes `with` out of what the model asked for.
-fn read(arguments: &Value) -> Outcome<(Option<Maker>, Wish)> {
-    let mut arguments = Map::deserialize(arguments).map_err(|error| error.to_string())?;
+/// The names in [`Site`], which stand beside those of [`Wish`] for the model.
+const SITE: [&str; 9] = [
+    "clip",
+    "layer",
+    "area",
+    "again",
+    "around",
+    "extend",
+    "frame",
+    "name",
+    "references",
+];
+/// The most that is asked for in one question.
+const MOST: usize = 8;
+
+/// One of the things the model asked for.
+struct Wanted {
+    maker: Option<Maker>,
+    wish: Wish,
+    site: Site,
+}
+
+fn read_one(mut arguments: Map<String, Value>) -> Outcome<Wanted> {
     let maker = match arguments.remove("with") {
         None | Some(Value::Null) => None,
         Some(name) => {
@@ -68,79 +93,264 @@ fn read(arguments: &Value) -> Outcome<(Option<Maker>, Wish)> {
             Some(known.ok_or("`with` names nobody who makes media")?)
         }
     };
-    let wish = Wish::deserialize(Value::Object(arguments)).map_err(|error| error.to_string())?;
-    Ok((maker, wish))
+    let (site, wish): (Map<_, _>, Map<_, _>) = arguments
+        .into_iter()
+        .filter(|(_, value)| !value.is_null())
+        .partition(|(name, _)| SITE.contains(&name.as_str()));
+    let read = |error: serde_json::Error| error.to_string();
+    Ok(Wanted {
+        maker,
+        wish: Wish::deserialize(Value::Object(wish)).map_err(read)?,
+        site: Site::deserialize(Value::Object(site)).map_err(read)?,
+    })
+}
+
+/// The thing itself, and those in `more`. What `more` does not say is as in the first.
+fn read(arguments: &Value) -> Outcome<Vec<Wanted>> {
+    let mut first = Map::deserialize(arguments).map_err(|error| error.to_string())?;
+    let more = match first.remove("more") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(more) => Vec::<Map<String, Value>>::deserialize(more)
+            .map_err(|error| format!("`more`: {error}"))?,
+    };
+    if more.len() >= MOST {
+        return Err(format!("ask for {MOST} at most at once"));
+    }
+    let shared = [
+        "kind",
+        "with",
+        "task",
+        "clip",
+        "size",
+        "shape",
+        "references",
+        "voice",
+        "style",
+    ];
+    let shared: Map<_, _> = first
+        .iter()
+        .filter(|(name, _)| shared.contains(&name.as_str()))
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect();
+    let more = more.into_iter().map(|own| {
+        let mut whole = shared.clone();
+        // One takes the place of the other.
+        if own.contains_key("size") || own.contains_key("shape") {
+            whole.remove("size");
+            whole.remove("shape");
+        }
+        whole.extend(own);
+        whole
+    });
+    let more: Vec<_> = more.collect();
+    [first].into_iter().chain(more).map(read_one).collect()
 }
 
 impl ForAgent {
     /// The one that was named, or the first that can do it. Those here are first: they cost nothing.
-    fn choose(&self, named: Option<Maker>, kind: Kind) -> Outcome<Maker> {
+    fn choose(&self, named: Option<Maker>, wish: &Wish, likes: usize) -> Outcome<Maker> {
+        if let Some(named) = named
+            && for_agent(&self.works).contains(&named)
+        {
+            return Ok(named);
+        }
         let mut can = for_agent(&self.works).into_iter().filter(|maker| {
-            named.is_none_or(|named| named == *maker)
-                && maker.can().iter().any(|can| can.kind == kind)
+            named.is_none()
+                && self.works.can(*maker).iter().any(|can| {
+                    can.kind == wish.kind
+                        && (wish.kind != Kind::Picture
+                            || (can.tasks.contains(&wish.task) && can.references >= likes))
+                })
         });
         can.next().ok_or_else(|| {
-            "nothing the user set up makes this; they can add it under Generate in the app"
+            "nothing the user set up makes this; they can add it under Generate in the app. For a picture that goes along they have to allow there that pictures are sent"
                 .to_owned()
         })
     }
 
-    fn run(
+    fn work(&self, wanted: Wanted, token: &CancelToken) -> Outcome<(Maker, Work)> {
+        let Wanted { maker, wish, site } = wanted;
+        let maker = self.choose(maker, &wish, site.references.len())?;
+        let source = match wish.kind {
+            Kind::Picture => {
+                let source = self.caller.source(want(wish.task), site, token);
+                Some(source.map_err(|error| error.message)?)
+            }
+            _ if site == Site::default() => None,
+            _ => return Err("only a picture has a place in a design".to_owned()),
+        };
+        Ok((maker, self.works.work(maker, wish, source)?))
+    }
+
+    /// Asks the user once for all that needs it. Returns those that were left out.
+    fn may(
+        &self,
+        turn: &Turn,
+        ready: &[(Maker, Ready)],
+        token: &CancelToken,
+    ) -> Outcome<Vec<usize>> {
+        let away: Vec<usize> = (0..ready.len())
+            .filter(|at| !ready[*at].0.is_here())
+            .collect();
+        // What is made here is asked about like an edit, and with the rest when there is one.
+        let asked: Vec<usize> = match away.is_empty() {
+            true => (0..ready.len()).collect(),
+            false => away,
+        };
+        let first = &ready[asked[0]];
+        let mut names: Vec<_> = asked.iter().map(|at| ready[*at].0).collect();
+        names.dedup();
+        let names: Vec<_> = names.iter().map(|maker| maker.name()).collect();
+        let parts = asked.iter().map(|at| {
+            let (maker, own) = &ready[*at];
+            let mut told = own.plan.told();
+            if names.len() > 1 {
+                told["with"] = maker.name().into();
+            }
+            (told, own.sent.clone())
+        });
+        let cents = asked.iter().map(|at| ready[*at].1.plan.cents()).sum();
+        let asks = Outside {
+            server: first.0.id().to_owned(),
+            name: match first.0.is_here() {
+                true => String::new(),
+                false => names.join(", "),
+            },
+            tool: match asked.len() {
+                1 => title(first.1.plan.kind(), first.1.plan.task()).to_owned(),
+                many => format!("Make {many} files"),
+            },
+            arguments: match (asked.len(), cents) {
+                (1, _) | (_, 0) => json!({}),
+                (_, cents) => {
+                    json!({ "cost": format!("about {} for all, estimated", money(cents)) })
+                }
+            },
+            parts: parts.collect(),
+            may_repeat: false,
+            here: first.0.is_here(),
+        };
+        let left_out = self.caller.may_call_parts(turn, asks, token);
+        let left_out = left_out.map_err(|error| error.message)?;
+        Ok(left_out
+            .iter()
+            .filter_map(|at| asked.get(*at).copied())
+            .collect())
+    }
+
+    pub fn run(
         &self,
         turn: &TurnTag,
         arguments: &Value,
         cancel: &Cancel,
         token: &CancelToken,
     ) -> Outcome<String> {
-        let (named, wish) = read(arguments)?;
-        let maker = self.choose(named, wish.kind)?;
-        let plan = self.works.plan(maker, wish)?;
+        let mut works = Vec::new();
+        for wanted in read(arguments)? {
+            works.push(self.work(wanted, token)?);
+        }
         // Before the user is asked for something that cannot be.
-        self.works.purse.check(&self.project, plan.cents())?;
+        let cents = works.iter().map(|(_, work)| work.plan.cents()).sum();
+        self.works.purse.check(&self.project, cents)?;
+        let mut ready = Vec::new();
+        for (maker, work) in works {
+            ready.push((maker, self.works.prepare(work)?));
+        }
         let turn = Turn {
             name: turn.name.clone(),
             label: turn.label.clone(),
         };
-        let asked = Outside {
-            server: maker.id().to_owned(),
-            name: match maker {
-                Maker::Studio(studio) => studio.name().to_owned(),
-                _ => String::new(),
-            },
-            tool: title(plan.kind()).to_owned(),
-            arguments: plan.told(),
-            may_repeat: false,
-            here: maker.is_here(),
-        };
-        let allowed = self.caller.may_call_outside(&turn, asked, token);
-        allowed.map_err(|error| error.message)?;
+        let left_out = self.may(&turn, &ready, token)?;
+        let (count, mut told, mut any) = (ready.len(), Vec::new(), false);
+        for (at, (_, ready)) in ready.into_iter().enumerate() {
+            if left_out.contains(&at) {
+                told.push("the user left this one out".to_owned());
+                continue;
+            }
+            let done = self
+                .works
+                .make(&ready, &self.project, cancel, &mut |_| true)
+                .and_then(|fresh| self.take_in(&turn, fresh, token));
+            any |= done.is_ok();
+            told.push(done.unwrap_or_else(|error| error));
+            if cancel.is_cancelled() {
+                break;
+            }
+        }
+        if count > 1 {
+            for (at, line) in told.iter_mut().enumerate() {
+                *line = format!("{}. {line}", at + 1);
+            }
+        }
+        let told = told.join("\n");
+        if !any {
+            return Err(told);
+        }
+        Ok(format!(
+            "{told}\nLook at what you made, or listen to it, before you go on."
+        ))
+    }
 
-        let fresh = self
-            .works
-            .make(&plan, &self.project, cancel, &mut |_| true)?;
-        let (file, made, cents) = (fresh.file.clone(), fresh.made.clone(), fresh.cents);
-        let brought = self.caller.bring_in(&turn, file, Some(made), token);
-        let problem = brought.as_ref().err().map(|error| error.message.clone());
-        self.works.settle(fresh, problem.as_deref());
-        let reply = brought.map_err(|error| error.message)?;
-        let Some(Part::Text(id)) = reply.parts.first() else {
-            return Err("it was not taken in".to_owned());
+    fn take_in(&self, turn: &Turn, fresh: Fresh, token: &CancelToken) -> Outcome<String> {
+        let taken = match (&fresh.landing, &fresh.files[..]) {
+            (Landing::Media, [(file, _)]) => {
+                let made = Some(fresh.made.clone());
+                let brought = self.caller.bring_in(turn, file.clone(), made, token);
+                brought.map(|reply| match reply.parts.first() {
+                    Some(Part::Text(id)) => format!("made media {id}"),
+                    _ => "made it".to_owned(),
+                })
+            }
+            _ => {
+                let answers = Answers {
+                    files: fresh.files.clone(),
+                    made: fresh.made.clone(),
+                    landing: fresh.landing.clone(),
+                };
+                let landed = self.caller.land(turn, answers, token);
+                landed.map(|landed| {
+                    let list = |ids: &[Id]| {
+                        let ids: Vec<_> = ids.iter().map(Id::to_string).collect();
+                        ids.join(", ")
+                    };
+                    let mut text = format!("made media {}", list(&landed.assets));
+                    if let Some(why) = landed.instead {
+                        text += &format!(", but {why}, so it is in no design");
+                    } else if !landed.layers.is_empty() {
+                        text += &format!(" in layer {}", list(&landed.layers));
+                    }
+                    text
+                })
+            }
         };
-        let cost = match cents {
+        let problem = taken.as_ref().err().map(|error| error.message.clone());
+        let cost = match fresh.cents {
             0 => "it cost nothing".to_owned(),
             cents => format!("it cost about {}", money(cents)),
         };
-        Ok(format!(
-            "made media {id}, marked as generated; {cost}. Look at it or listen to it before you use it."
-        ))
+        let note = fresh
+            .note
+            .map(|note| format!("; {note}"))
+            .unwrap_or_default();
+        self.works.settle(fresh, problem.as_deref());
+        let taken = taken.map_err(|error| error.message)?;
+        Ok(format!("{taken}, marked as generated; {cost}{note}."))
     }
 }
 
 /// As the user is asked.
-fn title(kind: Kind) -> &'static str {
+fn title(kind: Kind, task: Task) -> &'static str {
     match kind {
         Kind::VoiceOver => "Make a voice-over",
-        Kind::Picture => "Make a picture",
+        Kind::Picture => match task {
+            Task::New => "Make a picture",
+            Task::Cutout => "Make a thing without background",
+            Task::Change => "Change a picture",
+            Task::Fill => "Fill a part of a picture",
+            Task::Extend => "Extend a picture",
+            Task::Split => "Take a picture apart",
+            Task::Enlarge => "Enlarge a picture",
+        },
         Kind::Music => "Make music",
         Kind::SoundEffect => "Make a sound effect",
         Kind::Video => "Make a video",
@@ -148,8 +358,8 @@ fn title(kind: Kind) -> &'static str {
 }
 
 /// What the agent reads about one maker.
-fn describe(maker: Maker) -> String {
-    let can = maker.can();
+fn describe(works: &Works, maker: Maker) -> String {
+    let can = works.can(maker);
     let first = |kind: Kind| can.iter().find(|can| can.kind == kind);
     let kinds = Kind::ALL.into_iter().filter_map(first).map(|can: &Can| {
         let mut words = can.kind.id().to_owned();
@@ -159,6 +369,18 @@ fn describe(maker: Maker) -> String {
         if !can.voices.is_empty() {
             let voices = can.voices.iter().map(|(name, how)| format!("{name} {how}"));
             words += &format!(" (voices: {})", voices.collect::<Vec<_>>().join(", "));
+        }
+        if can.kind == Kind::Picture {
+            let tasks: Vec<_> = can.tasks.iter().map(|task| task.id()).collect();
+            words += &format!(" ({}", tasks.join(", "));
+            if can.references > 0 {
+                words += &format!("; up to {} references", can.references);
+            }
+            words += if can.sizes {
+                "; any `size`)"
+            } else {
+                "; only a `shape`)"
+            };
         }
         words
     });
@@ -170,18 +392,24 @@ fn describe(maker: Maker) -> String {
     format!("`{}` ({place}): {kinds}.", maker.id())
 }
 
-fn spec(makers: &[Maker]) -> ToolSpec {
+pub(crate) fn spec(works: &Works) -> ToolSpec {
+    let makers = for_agent(works);
     let kinds = Kind::ALL.into_iter().filter(|kind| {
-        let mut can = makers.iter().flat_map(|maker| maker.can());
+        let mut can = makers.iter().flat_map(|maker| works.can(*maker));
         can.any(|can| can.kind == *kind)
     });
     let kinds: Vec<_> = kinds.map(Kind::id).collect();
     let with: Vec<_> = makers.iter().map(|maker| maker.id()).collect();
-    let about: Vec<_> = makers.iter().copied().map(describe).collect();
+    let tasks = Task::ALL.into_iter().filter(|task| {
+        let mut can = makers.iter().flat_map(|maker| works.can(*maker));
+        can.any(|can| can.tasks.contains(task))
+    });
+    let tasks: Vec<_> = tasks.map(Task::id).collect();
+    let about: Vec<_> = makers.iter().map(|maker| describe(works, *maker)).collect();
     ToolSpec {
         name: MAKE.to_owned(),
         description: format!(
-            "Generates one file and adds it to the project's media. Use it only when the user asked for something generated. What they filmed, the included assets and your other tools come first. For a service the user sees the words and the price and has to allow each one, so get the words right before. On this device a picture can take minutes. Never imitate a real person, an artist or an existing song. Who can make what: {}",
+            "Generates a file and adds it to the project's media, or makes or changes a picture layer of a design. Use it only when the user asked for something generated. What they filmed, the included assets and your other tools come first: `pick_thing` lifts a thing out of a photo and fills the gap for free. For a service the user sees the words, the pictures that go along and the price, and has to allow it, so get the words right before, and ask for several things in one call with `more`. On this device a picture can take minutes. Never imitate a real person, an artist or an existing song. Who can make what: {}",
             about.join(" ")
         ),
         parameters: json!({
@@ -194,9 +422,27 @@ fn spec(makers: &[Maker]) -> ToolSpec {
                 "voice": { "type": "string", "description": "voice_over: a voice of the one who makes it" },
                 "style": { "type": "string", "maxLength": 300, "description": "voice_over by a service: how to speak, such as `calm and slow`" },
                 "shape": { "type": "string", "enum": ["16:9", "9:16", "1:1"], "description": "picture or video" },
-                "seconds": { "type": "integer", "minimum": 1, "maximum": 600, "description": "video, music or sound effect" }
+                "seconds": { "type": "integer", "minimum": 1, "maximum": 600, "description": "video, music or sound effect" },
+                "task": { "type": "string", "enum": tasks, "description": "picture: `new` (the default); `cutout`, one thing with nothing around it; or for a picture layer: `change` what `prompt` says, `fill` an `area` (without `prompt` what is there is removed), `extend` it at its edges, `split` it into layers, `enlarge` it to twice the pixels. The layer keeps its place, size and looks, and one undo brings the old picture back" },
+                "clip": { "type": "integer", "description": "picture: the graphic. A new picture becomes a layer in it" },
+                "layer": { "type": "integer", "description": "the picture layer to work on, or for `new` and `cutout` an empty one to fill" },
+                "again": { "type": "boolean", "description": "the same task as the layer's picture was made with, from the picture before it. Give its `task` too" },
+                "around": { "type": "boolean", "description": "new or cutout in a layer: what is around it goes along, so that the light fits" },
+                "area": { "type": "array", "maxItems": 1000, "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+                    "description": "fill: the corners of the part, in the units of the graphic, with some margin around the whole thing" },
+                "extend": { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 4, "maxItems": 4,
+                    "description": "extend: how much to add left, top, right and bottom, in the units of the graphic" },
+                "frame": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4,
+                    "description": "new or cutout in a graphic: left, top, width and height of the layer" },
+                "name": { "type": "string", "maxLength": 80, "description": "what a new layer is called" },
+                "size": { "type": "array", "items": { "type": "integer", "minimum": 16, "maximum": 8192 }, "minItems": 2, "maxItems": 2,
+                    "description": "new or cutout: width and height in pixels, instead of `shape`" },
+                "references": { "type": "array", "items": { "type": "integer" }, "maxItems": 6,
+                    "description": "pictures of the media that show what something should look like" },
+                "more": { "type": "array", "maxItems": MOST - 1, "items": { "type": "object" },
+                    "description": "further things with the same arguments, asked about together. What one leaves out of kind, with, task, clip, size, shape, references, voice and style is as in the first" }
             },
-            "required": ["kind", "prompt"],
+            "required": ["kind"],
             "additionalProperties": false
         }),
     }
@@ -205,12 +451,9 @@ fn spec(makers: &[Maker]) -> ToolSpec {
 impl<T: Tools> Tools for Making<T> {
     fn specs(&self) -> Vec<ToolSpec> {
         let mut specs = self.tools.specs();
-        let makers = self.studio.as_ref().map(|studio| for_agent(&studio.works));
-        specs.extend(
-            makers
-                .filter(|makers| !makers.is_empty())
-                .map(|makers| spec(&makers)),
-        );
+        let works = self.studio.as_ref().map(|studio| &studio.works);
+        let works = works.filter(|works| !for_agent(works).is_empty());
+        specs.extend(works.map(spec));
         specs
     }
 
@@ -277,14 +520,25 @@ mod tests {
     use crate::common::Bench;
     use crate::secrets::{SecretStore, SessionStore};
 
+    mod with_pictures;
+
     /// A provider that gives these answers and then hangs up. Returns what it was asked for.
     fn provider(answers: Vec<(u16, String)>) -> (String, Arc<Mutex<Vec<Value>>>) {
+        let mut answers = answers.into_iter();
+        provider_that(answers.len(), move |_| answers.next().unwrap())
+    }
+
+    /// One that looks at `count` requests before it answers.
+    fn provider_that(
+        count: usize,
+        mut answer: impl FnMut(&Value) -> (u16, String) + Send + 'static,
+    ) -> (String, Arc<Mutex<Vec<Value>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}/v1beta", listener.local_addr().unwrap());
         let asked = Arc::new(Mutex::new(Vec::new()));
         let theirs = Arc::clone(&asked);
         std::thread::spawn(move || {
-            for (status, answer) in answers {
+            for _ in 0..count {
                 let (mut stream, _) = listener.accept().unwrap();
                 let mut lines = BufReader::new(stream.try_clone().unwrap());
                 let mut head = String::new();
@@ -294,10 +548,9 @@ mod tests {
                 let length = length.lines().next().unwrap().parse().unwrap();
                 let mut body = vec![0; length];
                 lines.read_exact(&mut body).unwrap();
-                theirs
-                    .lock()
-                    .unwrap()
-                    .push(serde_json::from_slice(&body).unwrap());
+                let body: Value = serde_json::from_slice(&body).unwrap();
+                let (status, answer) = answer(&body);
+                theirs.lock().unwrap().push(body);
                 let size = answer.len();
                 let head = "Content-Type: application/json\r\nConnection: close";
                 write!(
@@ -389,6 +642,7 @@ mod tests {
             store: Some(store),
             folder: Some(folder.to_path_buf()),
             turn: Arc::default(),
+            tries: Arc::default(),
             elsewhere,
         }
     }
@@ -405,6 +659,22 @@ mod tests {
         wishes: Vec<Value>,
         decide: impl Fn(usize) -> Decision,
     ) -> (Vec<Outcome<String>>, Vec<Approval>) {
+        let mut shown = Vec::new();
+        let results = ask_and(works, project, state, mode, wishes, |approval| {
+            shown.push(approval);
+            Answer::Decision(decide(shown.len() - 1))
+        });
+        (results, shown)
+    }
+
+    fn ask_and(
+        works: &Works,
+        project: &Path,
+        state: &mut EditorState,
+        mode: Mode,
+        wishes: Vec<Value>,
+        mut decide: impl FnMut(Approval) -> Answer,
+    ) -> Vec<Outcome<String>> {
         let mut desk = Desk::new(Arc::new(|| {}));
         let studio = ForAgent {
             works: works.clone(),
@@ -419,7 +689,7 @@ mod tests {
             let run = |wish| studio.run(&turn, &wish, &Cancel::new(), &CancelToken::new());
             wishes.into_iter().map(run).collect::<Vec<_>>()
         });
-        let (limit, mut shown) = (Instant::now() + Duration::from_secs(30), Vec::new());
+        let limit = Instant::now() + Duration::from_secs(120);
         while !thread.is_finished() {
             desk.wait(state, Duration::from_millis(5));
             state.poll();
@@ -427,14 +697,11 @@ mod tests {
                 let Asked::Approval(approval) = ask.what else {
                     panic!("another question");
                 };
-                let decision = decide(shown.len());
-                shown.push(approval);
-                desk.answer(ask.id, Answer::Decision(decision), state)
-                    .unwrap();
+                desk.answer(ask.id, decide(approval), state).unwrap();
             }
             assert!(Instant::now() < limit, "a call never ends");
         }
-        (thread.join().unwrap(), shown)
+        thread.join().unwrap()
     }
 
     #[test]
@@ -485,7 +752,10 @@ mod tests {
             assert_eq!(approval.server.as_deref(), Some(Studio::Gemini.name()));
             assert!(!approval.may_repeat);
             let costs = |(name, text): &(String, String)| name == "cost" && text.contains("$0.01");
-            assert!(approval.arguments.iter().any(costs), "{approval:?}");
+            assert!(
+                approval.parts[0].arguments.iter().any(costs),
+                "{approval:?}"
+            );
         }
         let told = works.purse.told(Some(project.path()));
         assert_eq!((told.cents, told.notes.len()), (2, 1));
@@ -564,10 +834,8 @@ mod tests {
             !names(&works).contains(&"kokoro"),
             "a part of it is missing"
         );
-        let spec = spec(&for_agent(&{
-            works.purse.switch(true).unwrap();
-            works
-        }));
+        works.purse.switch(true).unwrap();
+        let spec = spec(&works);
         assert!(spec.description.contains("asked each time"));
         assert!(
             spec.parameters["properties"]["with"]["enum"]
@@ -601,7 +869,7 @@ mod tests {
         }
         assert!(asked.lock().unwrap().is_empty());
 
-        let price = works.price(&order("gemini", 0));
+        let price = works.price(&bench.state, &order("gemini", 0));
         assert_eq!(price["sent"]["prompt"], "Hello.");
         let paid = order("gemini", price["cents"].as_u64().unwrap());
         jobs.begin(works.clone(), &bench.state, &paid).unwrap();
@@ -669,8 +937,9 @@ mod tests {
             !told.to_string().contains("secret-key"),
             "a key cannot be read"
         );
+        let state = EditorState::with_audio(reframe_session::audio_engine::silent_factory());
         let plan = json!({ "maker": "media_server", "wish": { "kind": "voice_over", "prompt": "Hi", "voice": "af_sky" } });
-        assert_eq!(works.price(&plan)["cents"], 0);
-        assert_eq!(works.price(&plan)["sent"]["model"], "kokoro");
+        assert_eq!(works.price(&state, &plan)["cents"], 0);
+        assert_eq!(works.price(&state, &plan)["sent"]["model"], "kokoro");
     }
 }

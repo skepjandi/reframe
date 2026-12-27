@@ -260,6 +260,37 @@ fn animated<'a, D: AnimationDecoder<'a>>(
     Ok(frames)
 }
 
+/// The picture at another size. What is see-through keeps clean edges.
+pub fn resized(frame: &Frame, width: u32, height: u32) -> Result<Frame> {
+    use image::imageops::{FilterType, resize};
+    if (width, height) == (frame.width(), frame.height()) {
+        return Ok(frame.clone());
+    }
+    check_size(width, height)?;
+    let mut data = frame.data().to_vec();
+    let solid = data.as_chunks::<4>().0.iter().all(|p| p[3] == 255);
+    if !solid {
+        for [r, g, b, a] in data.as_chunks_mut::<4>().0 {
+            for value in [r, g, b] {
+                *value = (u16::from(*value) * u16::from(*a)).div_ceil(255) as u8;
+            }
+        }
+    }
+    let failed = || MediaError::Image("<image>".into(), "its size is wrong".to_owned());
+    let own = image::RgbaImage::from_raw(frame.width(), frame.height(), data).ok_or_else(failed)?;
+    let mut out = resize(&own, width, height, FilterType::CatmullRom).into_raw();
+    if !solid {
+        for [r, g, b, a] in out.as_chunks_mut::<4>().0 {
+            for value in [r, g, b] {
+                let whole = u16::from(*value) * 255 / u16::from(*a).max(1);
+                *value = whole.min(255) as u8;
+            }
+        }
+    }
+    let frame = Frame::from_rgba(width, height, out).map_err(MediaError::from)?;
+    Ok(frame)
+}
+
 /// Encodes `frame` as a PNG.
 pub fn encode_png(frame: &Frame) -> Result<Vec<u8>> {
     encode_picture(frame, PictureFormat::Png, 100)

@@ -196,7 +196,7 @@ None of them removes the SmartScreen warning at once: [Microsoft](https://learn.
 
 ## Store listing checklist
 
-- **Privacy**: both stores ask for a privacy declaration. reframe collects nothing. The network uses, a model download the user confirms and the AI provider the user sets up with their own key, are described in [Security](./security.md#network). Both stores must be told that with a provider set up the user's text, project structure and pictures go to that provider, after the app asked for it (App Review 5.1.2(i)). The Android build declares INTERNET since then; the listing text has to change with it.
+- **Privacy**: both stores ask for a privacy declaration. reframe collects nothing. The network uses, a model download the user confirms and the AI provider the user sets up with their own key, are described in [Security](./security.md#network). Both stores must be told that with a provider set up the user's text, project structure and pictures go to that provider, after the app asked for it (App Review 5.1.2(i)). The same holds for the services that generate media: words, and pictures of the user after a switch that is off at first and a question each time that shows them. The Android build declares INTERNET since then; the listing text has to change with it.
 - **Export compliance (Apple)**: answer the encryption question yourself; the app implements no encryption of its own.
-- **Play Data safety form**: "no data collected, no data shared".
+- **Play Data safety form**: "no data collected, no data shared". Text and pictures that the user sends to an AI provider or a service with their own key count as an action the user starts, which the form does not call sharing `[INFERENCE]`; read its help page again before it is filled in.
 - **Content rating, target audience, screenshots** are the owner's, and screenshots are never used as test evidence.

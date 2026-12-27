@@ -50,6 +50,10 @@ pub struct GraphicJson {
     pub brush: Option<super::BrushJson>,
     /// What is being chosen in the selected picture.
     pub pick: Option<crate::pick::PickJson>,
+    /// What is marked to be filled, while the user marks.
+    pub mark: Option<crate::remake::MarkJson>,
+    /// Of the selected picture: how it was made, and what else could be there.
+    pub remake: Option<crate::remake::RemakeJson>,
     /// Those of a single selected node, from the lowest.
     pub gradients: Vec<super::GradientJson>,
     /// Counts the edits of agents that changed something here, and the boxes around what the last one did.
@@ -370,6 +374,8 @@ impl EditorState {
             crop: self.crop_shown(),
             brush: self.brush_shown(),
             pick: self.pick_shown(),
+            mark: self.mark_shown(),
+            remake: self.remake_shown(),
             gradients,
             touches: self.drawing.touches,
             touched,

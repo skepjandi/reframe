@@ -5,7 +5,7 @@ use ::base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 
 use super::catalogue::eleven_id;
-use super::{Kind, Made, Outcome, Sending, Shape, base64, cents_of, refusal, unsure};
+use super::{Kind, Made, Outcome, Picture, Sending, Shape, base64, cents_of, refusal, unsure};
 use crate::model::ModelError;
 use crate::model::http::Auth;
 use crate::model::sse::Events;
@@ -24,6 +24,7 @@ fn picture(sending: &Sending<'_>, path: &str, body: &Value) -> Outcome<Made> {
     let made = base64(answer["data"][0]["b64_json"].as_str())?;
     Ok(Made {
         bytes: made,
+        more: Vec::new(),
         cents: cents_of(&answer["usage"]["cost"]),
     })
 }
@@ -39,15 +40,35 @@ fn sound(sending: &Sending<'_>, path: &str, auth: Auth<'_>, body: &Value) -> Out
 
 pub(super) fn open_ai(sending: &Sending<'_>) -> Outcome<Made> {
     let order = sending.order;
-    let body = json!({
+    let size = match order.canvas() {
+        Some(canvas) => format!("{}x{}", canvas.width, canvas.height),
+        None => size(order.shape()).to_owned(),
+    };
+    let mut body = json!({
         "model": order.model(),
-        "prompt": order.wish.prompt,
+        "prompt": order.words(),
         "n": 1,
-        "size": size(order.shape()),
+        "size": size,
         "quality": "medium",
         "output_format": "png",
     });
-    picture(sending, "/images/generations", &body)
+    if order.is_see_through() {
+        body["background"] = "transparent".into();
+    }
+    let address = |own: &Picture| json!({ "image_url": own.address() });
+    let pictures = &order.pictures;
+    let sent = pictures.base.iter().chain(&pictures.references);
+    let sent: Vec<_> = sent.map(address).collect();
+    if sent.is_empty() {
+        return picture(sending, "/images/generations", &body);
+    }
+    body["images"] = sent.into();
+    // It would keep them for later changes.
+    body["store"] = false.into();
+    if let Some(mask) = &pictures.mask {
+        body["mask"] = address(mask);
+    }
+    picture(sending, "/images/edits", &body)
 }
 
 /// What servers on one's own computer have in common.
@@ -55,7 +76,7 @@ pub(super) fn server(sending: &Sending<'_>) -> Outcome<Made> {
     let order = sending.order;
     let mut body = match order.wish.kind {
         Kind::Picture => json!({
-            "prompt": order.wish.prompt,
+            "prompt": order.words(),
             "n": 1,
             "size": match order.shape() {
                 Shape::Wide => "1344x768",
@@ -104,7 +125,7 @@ pub(super) fn eleven_labs(sending: &Sending<'_>) -> Outcome<Made> {
 /// Everything but videos, which are jobs.
 pub(super) fn open_router(sending: &Sending<'_>) -> Outcome<Made> {
     let order = sending.order;
-    let (model, prompt) = (order.model(), &order.wish.prompt);
+    let (model, prompt) = (order.model(), &order.words());
     match order.wish.kind {
         Kind::Picture => {
             let shape = order.shape().id();

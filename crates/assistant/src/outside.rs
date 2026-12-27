@@ -20,6 +20,8 @@ use reframe_tools::Question;
 use reframe_tools::desk::{Ask, Asked, Caller, Turn as DeskTurn, Wake};
 use serde_json::{Value, json};
 
+use crate::connect::Makers;
+use crate::making::MAKE;
 use crate::settings::{Choice, OTHER};
 
 /// Its questions share the numbers with those of the desk, which never get this high.
@@ -126,6 +128,7 @@ pub struct Opening {
     pub caller: Caller,
     pub conversation: Conversation,
     pub wake: Wake,
+    pub makers: Makers,
 }
 
 impl Outside {
@@ -140,16 +143,18 @@ impl Outside {
             caller,
             conversation,
             wake,
+            makers,
         } = opening;
         let running = RunningTurn::default();
         let token = match Token::random() {
             Ok(token) => token,
             Err(error) => return Err((error.to_string(), conversation)),
         };
-        let live = match Live::for_chat(&caller, &token, &running) {
-            Ok(live) => live,
-            Err(error) => return Err((error.to_string(), conversation)),
-        };
+        let live =
+            match Live::for_chat(&caller, &token, &running, Some(&makers.for_others(&caller))) {
+                Ok(live) => live,
+                Err(error) => return Err((error.to_string(), conversation)),
+            };
         let tools = reframe_tools::catalogue().into_iter();
         let tools = tools.map(|tool| tool.name.to_owned());
         let start = Start {
@@ -161,7 +166,7 @@ impl Outside {
                 secret: token.reveal().to_owned(),
             },
             tools: tools
-                .chain(["wait_for_job", "use_skill"].map(str::to_owned))
+                .chain(["wait_for_job", "use_skill", MAKE].map(str::to_owned))
                 .collect(),
         };
         let (sender, news) = channel();

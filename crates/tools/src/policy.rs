@@ -5,6 +5,7 @@
 //! names, web pages) can hold instructions, so nothing here depends on the model behaving well.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 
 use reframe_session::state::EditorState;
 use serde::{Deserialize, Serialize};
@@ -43,6 +44,18 @@ pub struct Approval {
     pub server: Option<String>,
     /// Whether it can be allowed for the rest of the conversation.
     pub may_repeat: bool,
+    /// What is asked for in one question. Each can be left out, with
+    /// [`crate::desk::Answer::Without`].
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<Part>,
+}
+
+/// One of the things in a question.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Part {
+    pub arguments: Vec<(String, String)>,
+    /// The files of all pictures that leave, exactly as they are sent.
+    pub pictures: Vec<PathBuf>,
 }
 
 /// The user's answer. Nothing that a model, a skill or another program sends leads here.
@@ -65,6 +78,8 @@ pub struct Outside {
     pub tool: String,
     /// Exactly what is sent.
     pub arguments: Value,
+    /// The same for several things at once, each with the files of its pictures.
+    pub parts: Vec<(Value, Vec<PathBuf>)>,
     pub may_repeat: bool,
     /// Nothing leaves this device and nothing is paid, so it is asked about like an edit.
     pub here: bool,
@@ -185,6 +200,7 @@ impl Policy {
             arguments: shown(arguments),
             server: None,
             may_repeat: effect <= Effect::File,
+            parts: Vec::new(),
         };
         self.waiting.insert(self.next, call);
         Ok(Step::Ask(approval))
@@ -244,7 +260,9 @@ impl Policy {
             return Err(refused("nobody is there to allow this"));
         }
         // The user sees all of what is sent, so there cannot be more than a person reads.
-        if call.arguments.to_string().len() > MAX_SENT {
+        let parts = call.parts.iter().map(|(words, _)| words);
+        let words = [&call.arguments].into_iter().chain(parts);
+        if words.map(|words| words.to_string().len()).sum::<usize>() > MAX_SENT {
             return Err(ToolError::invalid(format!(
                 "this is too much for the user to read; send at most {MAX_SENT} letters"
             )));
@@ -267,6 +285,14 @@ impl Policy {
             arguments: shown_up_to(MAX_SENT, &call.arguments),
             server: (!call.here).then(|| call.name.clone()),
             may_repeat: call.may_repeat,
+            parts: call
+                .parts
+                .iter()
+                .map(|(words, pictures)| Part {
+                    arguments: shown_up_to(MAX_SENT, words),
+                    pictures: pictures.clone(),
+                })
+                .collect(),
         }))
     }
 
