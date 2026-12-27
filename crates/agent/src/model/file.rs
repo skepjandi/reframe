@@ -28,7 +28,8 @@ pub fn fetch_file(address: &str, from: u64) -> Result<File, &'static str> {
     fetch(address, from, true)
 }
 
-fn fetch(address: &str, from: u64, encrypted: bool) -> Result<File, &'static str> {
+/// `encrypted: false` allows plain `http`, for a server on this computer.
+pub(crate) fn fetch(address: &str, from: u64, encrypted: bool) -> Result<File, &'static str> {
     let mut request = agent(encrypted, IDLE).get(address);
     if from > 0 {
         request = request.header("range", format!("bytes={from}-"));

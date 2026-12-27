@@ -35,7 +35,7 @@ struct App {
 
 impl App {
     fn new() -> App {
-        App::with(|caller, token| Live::start(caller, token).unwrap())
+        App::with(|caller, token| Live::start(caller, token, None).unwrap())
     }
 
     fn with(live: impl FnOnce(&Caller, &Token) -> Live) -> App {
@@ -209,7 +209,7 @@ fn a_new_client_edits_the_open_project() {
 #[test]
 fn an_agent_in_the_chat_works_only_while_a_turn_runs() {
     let turn = RunningTurn::default();
-    let app = App::with(|caller, token| Live::for_chat(caller, token, &turn).unwrap());
+    let app = App::with(|caller, token| Live::for_chat(caller, token, &turn, None).unwrap());
     let edit = |label: &str| {
         let project = json!({ "name": "get_project", "arguments": {} });
         let project = ask(&app, "tools/call", project);

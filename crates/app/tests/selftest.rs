@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use base64::Engine as _;
 use reframe_core::time::{FrameRate, Ticks};
 use reframe_frame::Frame;
 use reframe_media::{
@@ -296,6 +297,12 @@ fn model_server() -> (String, Arc<Mutex<Vec<String>>>) {
 fn answer_of_the_model(path: &str, body: &str, host: &str) -> String {
     if path == "/v1/models" {
         return serde_json::json!({ "data": [{ "id": "small" }] }).to_string();
+    }
+    if path == "/v1/images/generations" {
+        let picture = Frame::filled(64, 36, [20, 90, 160, 255]).unwrap();
+        let picture = reframe_media::encode_png(&picture).unwrap();
+        let data = base64::engine::general_purpose::STANDARD.encode(picture);
+        return serde_json::json!({ "data": [{ "b64_json": data }] }).to_string();
     }
     let request: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
     let results: Vec<&str> = request["messages"]

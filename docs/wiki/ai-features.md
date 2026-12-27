@@ -52,18 +52,78 @@ Candidates are starting points for the Phase 4 evaluation, not choices.
 
 ## Generative<a id="generative"></a>
 
-AI stickers, script-to-video, avatars, AI video and images are generative cloud services. We have no server. They exist only as an **optional provider interface** the user sets up with their own key, off by default, with the destination shown before any request and the key kept in the OS secure store. Nothing in the editor requires it.
+> **Status: Implemented** for pictures, voice-overs, music, sound effects and short videos. The models on the device were run for real on one Mac. No service got a real request yet: the tests use a fake one. Not built: script to video, avatars, imitated voices.
 
-The agent's tool `generate_media` ([#105](https://github.com/skepjandi/reframe/issues/105)) makes a voice-over, a picture, music or a video of 3 to 10 seconds through Google's Gemini API (`crates/agent/src/generate.rs`, `crates/assistant/src/making.rs`). *AI settings*, *Generated media* switches it on.
+The panel *Generate*, beside *Media*, makes a file and puts it with the project's media. The built-in agent does the same with its tool `generate_media`. Nothing in the editor needs either, and nothing is set up at first.
 
-- **Asked for one by one.** The question shows the service, the model, all the words that are sent and the estimated price. There is no *allow for this conversation*. Project media is never sent.
-- **A limit for each project**, $2.00 until the user sets another. Prices are estimates from Google's list of 2026-12-24, rounded up.
-- **Never sent twice by itself.** A request is written down before it goes out. If the app ends or the connection breaks in the middle, it counts as paid, the settings say so, and it is not repeated. The API is asked to store nothing, so a lost result cannot be fetched later.
-- **What comes back** is a stranger's file: it has to be a picture, sound or video by its content and goes through the normal import. The project notes the service, the model, the words, the time and the terms (`Asset.made`), and the media panel says *Generated*. The file is copied unchanged, so its content credentials and watermark stay. A file that was paid for and could not be taken in stays in `generated/` in the settings folder.
-- **Google and not another service**, because one key and one request format cover all four, and OpenAI's speech models end on 2027-01-06. Pictures of real people and imitated voices are refused by the provider, not by us; voices of one's own are not offered.
-- **Speech on this device** was looked at first and is still the better end: Kokoro is Apache-2.0, but turning text into its phonemes is usually done with espeak-ng, which is GPL. It needs a permissive replacement before it can ship.
+| | On this device | With a service |
+|---|---|---|
+| Pictures | FLUX.2 klein 4B: 5.2 GB, needs 12 GB of memory | OpenRouter, Google Gemini, OpenAI, fal, own server |
+| Voice-overs | Kokoro: 331 MB, seven voices, English only | OpenRouter, Google Gemini, ElevenLabs, fal, own server |
+| Music | - | OpenRouter, Google Gemini, ElevenLabs, fal |
+| Sound effects | - | OpenRouter, ElevenLabs, fal |
+| Videos, 3 to 15 seconds | - | OpenRouter, Google Gemini, fal |
 
-Not tried: a real request. The tests use a fake provider. Content credentials are not written on export.
+*Models and services* (in the panel and in *AI settings*) downloads and deletes the models and connects the services. Code: `crates/generate` ([Generate Crate](./generate-crate.md)), `crates/agent/src/generate/` (services), `crates/assistant/src/making/` (keys, costs, work in progress, the tool), `GeneratePanel.qml`, `GenerateSettings.qml`.
+
+### Models on this device
+
+They are downloaded like all other models ([Model manager](#model-manager)). A model of several files, such as Kokoro with its voices, is a `[[set]]` in `models.toml` and looks like one. One picture or voice-over is made at a time, because the models fill the memory. Nothing is sent and it costs nothing.
+
+### Services<a id="services"></a>
+
+The user has the account and pays the service. We have no server and no key.
+
+- **What is sent** are the words and choices such as voice, shape and length, and pictures only as [below](#pictures-to-services). Never video, sound or anything else of the project. Keys are in the OS secure store and go only to their service. The chat and this share the key of the same service.
+- **The price is shown before.** In the panel it is on the button. If it changed in the meantime, nothing is sent. Prices are estimates from the services' lists of 2026-12-26 (`catalogue.rs`), rounded up. Where a service says what it charged, that counts.
+- **A limit for each project**, $2.00 until the user sets another.
+- **Never sent twice by itself.** A request is written down before it goes out. If the app ends or the connection breaks in the middle, it counts as paid, the panel says so, and it is not repeated. Only asking whether a job is finished is tried again. A refusal counts as free only when the service certainly charged nothing.
+- **What comes back** is a stranger's file: it has to be a picture, sound or video by its content and goes through the normal import. A file that was paid for and could not be taken in stays in `generated/` in the settings folder.
+- **Your own server** is any that answers like OpenAI's at `/images/generations` or `/audio/speech`, for example LocalAI. Its address ends where those paths begin, often in `/v1`.
+
+### Pictures to services<a id="pictures-to-services"></a>
+
+To change a picture, a service has to get it. That is **off** until the user switches on *Pictures may be sent to services*, and then the question shows **the very pictures that leave**, each time, whoever wants to send them. There is no *always allow*. Without the switch these tasks are not offered. A model on the device comes first when it can do the same.
+
+- Only what is seen of the picture goes, and to fill a part only that part with half its size around it, at least 64 pixels. It is made anew as a PNG file, so place, date and camera are not in it.
+- The files in the question are the ones that are sent, byte for byte. They are deleted when the work is over.
+- OpenAI is told not to keep the pictures for later changes (`store: false`).
+
+| Task | In | Out | This device | Gemini | OpenAI | OpenRouter, fal, own server |
+|---|---|---|---|---|---|---|
+| `new` | words, size or shape, up to 6 pictures as examples | a picture of exactly that size | yes, up to 3 | yes | yes | only words |
+| `cutout` | the same | one thing with nothing around it | with the cutout model | yes | yes | with the cutout model |
+| `change` | a picture layer and words | the same picture, changed | yes | yes | yes | no |
+| `fill` | a part of it, and words or nothing | only that part is new | yes | yes | yes | no |
+| `extend` | how much on each side | more picture at the edges | yes | yes | yes | no |
+| `split` | a picture layer | a layer for the background and one for each thing | *Take apart* and *Choose a thing* instead | yes | no | no |
+| `enlarge` | a picture layer | twice as many pixels each way | no | yes | no | no |
+
+Read in the services' documentation on 2026-12-27 and tested against a stand-in, not with a paid account.
+
+**The layer stays what it is.** The answer is put into a copy of the layer's file, so place, size, crop, mask, colours and animation stay, and one undo brings the old picture back. Outside of the part that was asked for we put the old pixels back ourselves, with a soft edge inside of the part, whatever the service promises. An answer of another shape than the picture is refused. If the layer is gone or has another picture by then, the result is in the media.
+
+**By hand:** with a picture chosen, *With a model* in the drawing panel (`RemakeTools.qml`) has the same tasks. A part to fill is marked with a frame, a line, a brush or by choosing a thing (`crates/session/src/remake/mark.rs`); the mark is not part of the project. *An empty box* among the pictures waits for one, and *Fit it to what is around it* sends the design around the box along.
+
+**Choosing:** up to four answers to one wish share a number (`made.how.group`). They are all in the media, the first one in the layer. The strip in the panel shows the picture from before, the answers to the same wish, and what was made from the shown one. All of it is read from `made.how`, so it is there after a restart (`crates/session/src/remake/results.rs`). Going back from an extended picture gives the layer its old frame. *Generate* counts generated pictures that nothing uses and deletes them; those that a used picture was made from do not count.
+
+**See-through** is looked at, not believed: if the edges of the picture are not empty, the cutout model on this device cuts the thing out, and the result says so. The thing is trimmed to its size.
+
+**What it was made from** (task, size, seed, pictures, the marked part, what was added at the edges) is kept with the file, `made.how` in `project.json`. Code: `crates/session/src/remake/` (what is given, where the answer goes), `crates/agent/src/generate/pictures.rs` (tasks and sizes), `crates/assistant/src/making/pictures.rs` (the pictures on their way). A picture larger than what a service takes (about 2,700 pixels for Gemini, 1,500 for OpenAI) goes smaller and the new part is made larger again, so it is softer there.
+
+Services retire models often. Then the request fails with *unknown model*, nothing is charged, and `catalogue.rs` needs a new entry.
+
+### The agent
+
+- It sees only what is set up, and prefers what is on the device.
+- On the device, making something counts as an edit: no question in *Edit*, one in *Ask*, never in *Plan*.
+- For a service it asks each time and shows the service, the model, all words, all pictures and the price. There is no *allow for this conversation*. Several things can be in one question (`more`), each of which can be left out.
+- Agents from outside that are connected to the app get the same tool with the same question in the app. `reframe mcp` has no window to ask in and does not have it. A switch takes the services away from it.
+- It cannot download a model, connect a service or change the limit.
+
+### What is written down
+
+The project notes who made a file, the model, the words, the time and the terms (`Asset.made`), and the media panel says *Generated*. The file is copied unchanged, so content credentials and watermarks of a service stay. They are not written on export.
 
 ## Dictation
 
@@ -83,5 +143,7 @@ How a download works:
 3. The session asks through a `Transport` that the app brings. It never follows a redirect by itself: every address, also the next one, has to be on the list of servers in the code ([Security](./security.md#network)).
 4. The bytes are collected in `<file>.download.part` beside the models. A broken connection is taken up where it was, three times without progress at most. A stopped download keeps what it has, also over a restart.
 5. Size and SHA-256 are checked before the file is renamed. What does not match is deleted, and an installed model stays as it was.
+
+A `[[set]]` in the manifest is several files that only work together. The screens show it as one model with one size, its files are fetched one after the other, and it can say how much memory it needs. On a device with less it is listed without a download button.
 
 Captions use *Whisper base* when it is installed, else *Whisper tiny*, which is the one that is offered. One model is downloaded at a time. There has to be room for the rest of the file and 64 MB more (on Windows the free space is not asked for; a full disk ends the download).

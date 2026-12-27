@@ -35,6 +35,9 @@ FocusScope {
     property bool takingFrom: false // the next press says where a repair takes from
     signal brushLookPicked(var look)
     property bool pickAway: false // a press says what does not belong to the thing
+    property var marking: ({ "with": "frame", size: 60, erase: false }) // how a part is marked for a model
+    property var extend: null // how far the edges of a picture are pulled out, or null
+    signal extendPicked(var sides)
     signal taken
     property bool showPivot: false // it covers the middle, so only when asked for
     property var guides: []
@@ -545,6 +548,24 @@ FocusScope {
         visible: pick !== null
         pick: root.graphic ? root.graphic.pick || null : null
         away: root.pickAway
+    }
+    MarkOverlay {
+        id: markOverlay
+        anchors.fill: parent
+        stage: root
+        visible: mark !== null
+        mark: root.graphic ? root.graphic.mark || null : null
+        marking: root.marking
+    }
+    ExtendOverlay {
+        anchors.fill: parent
+        stage: root
+        visible: root.extend !== null && root.single !== null
+        box: root.single
+        sides: root.extend
+        scale_: root.graphic ? root.graphic.scale || 1 : 1
+        onPulled: sides => root.extendPicked(sides)
+        onCanceled: root.extendPicked(null)
     }
 
     // ---- guides, the area being chosen or drawn, and the pen's path

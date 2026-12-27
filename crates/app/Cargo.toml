@@ -47,6 +47,7 @@ ndk-context = "0.1"
 reframe-update = { path = "../update", features = ["http"] }
 
 [dev-dependencies]
+base64 = "0.22"
 tempfile.workspace = true
 
 [features]

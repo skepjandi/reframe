@@ -11,6 +11,10 @@ Third-party software keeps its own licences:
 - **FFmpeg** is built from a pinned source tarball as an LGPL-only shared library (`vendor/ffmpeg.toml`),
   never with GPL or non-free options.
 - **Rust crates** are used under their permissive or MPL-2.0 licences, enforced by `cargo deny` (`deny.toml`).
+- **Models that make pictures and speech** are downloaded by the user, not bundled. The code that runs them
+  (`crates/generate`) follows the published code of FLUX.2 (Black Forest Labs), Kokoro (hexgrad) and Hugging
+  Face's transformers, all Apache-2.0, and through Kokoro that of StyleTTS 2 (Yinghao Aaron Li, MIT). The
+  pronunciations are from the CMU Pronouncing Dictionary (Carnegie Mellon University, BSD-2-Clause).
 - **Fonts, icons, effects, sounds, LUTs and models** bundled with the app carry their own licences, recorded
   with their source (for example `crates/app/assets/icons/LICENSE`).
 - **Skills by others** for the agent are under the MIT licence; each has its author's licence beside it

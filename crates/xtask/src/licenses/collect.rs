@@ -32,6 +32,12 @@ const BUNDLED: &[(&str, &str, Kind, &str)] = &[
         Kind::Asset,
         "crates/app/assets/icons",
     ),
+    (
+        "CMU Pronouncing Dictionary",
+        "BSD-2-Clause",
+        Kind::Asset,
+        "crates/generate/data",
+    ),
 ];
 
 /// Writes the folder for `target` to `out`. `qt_version` is the Qt inside the package.

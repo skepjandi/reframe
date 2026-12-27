@@ -35,6 +35,18 @@ ScrollArea {
     property bool pickAway: false
     signal pickAwayToggled(bool on)
     signal takingToggled(bool on)
+    // making pictures with a model
+    readonly property var remake: graphic ? graphic.remake || null : null
+    property var making: ({ makers: [], jobs: [] })
+    property var run: function (action, args) { return ({ ok: false }) }
+    property var clip: null
+    property var room: [0, 0]
+    property var marking: ({ "with": "frame", size: 60, erase: false })
+    property var extend: null
+    signal makeRequested(var asked)
+    signal setupRequested
+    signal markingPicked(var marking)
+    signal extendPicked(var sides)
     signal photoRan(string action, var args)
     signal cropRatioPicked(real ratio)
     signal levellingToggled(bool on)
@@ -143,7 +155,6 @@ ScrollArea {
                     name: modelData.name
                     size: Theme.touch ? Theme.hitMinTouch : Theme.controlHeight
                     selected: root.brush !== null ? modelData.id === "painting" && root.brush.what === "painting" : root.tool === modelData.id
-                    enabled: modelData.id !== "image" || root.pictures.length > 0
                     Rectangle {
                         anchors.fill: parent
                         z: -1
@@ -151,7 +162,7 @@ ScrollArea {
                         color: parent.selected ? Theme.selectedFill : Theme.transparent
                     }
                     onActivated: {
-                        if (modelData.id === "image")
+                        if (modelData.id === "image" && root.pictures.length > 0)
                             pictureMenu.openAt(this)
                         else if (modelData.id === "painting")
                             root.photoRan("open_brush", { "for": "painting" })
@@ -164,8 +175,8 @@ ScrollArea {
         PopupMenu {
             id: pictureMenu
             name: qsTr("Picture to put in")
-            model: root.pictures.map(function (picture) { return { id: picture.id, label: picture.name, icon: "image" } })
-            onTriggered: (index, entry) => root.toolPicked("image", entry.id)
+            model: [{ id: "", label: qsTr("An empty box, for a model to fill"), icon: "square-dashed" }].concat(root.pictures.map(function (picture) { return { id: picture.id, label: picture.name, icon: "image" } }))
+            onTriggered: (index, entry) => root.toolPicked("image", entry.id === "" ? null : entry.id)
         }
         Txt {
             visible: root.graphic === null
@@ -261,6 +272,29 @@ ScrollArea {
             away: root.pickAway
             onRan: (action, args) => root.photoRan(action, args)
             onAwayToggled: on => root.pickAwayToggled(on)
+        }
+        RemakeTools {
+            visible: remake !== null && root.crop === null && root.brush === null && root.pick === null
+            Layout.fillWidth: true
+            remake: root.remake
+            mark: root.graphic ? root.graphic.mark || null : null
+            node: root.selected === 1 ? root.graphic.nodes[0] : null
+            clip: root.clip
+            making: root.making
+            run: root.run
+            marking: root.marking
+            extend: root.extend
+            room: root.room
+            box: {
+                var one = root.graphic && (root.graphic.boxes || []).length === 1 ? root.graphic.boxes[0] : null
+                var by = root.graphic ? root.graphic.scale : 1
+                return one === null ? null : { x: (one.x - one.width / 2) / by, y: (one.y - one.height / 2) / by, width: one.width / by, height: one.height / by }
+            }
+            onRan: (action, args) => root.photoRan(action, args)
+            onMakeRequested: asked => root.makeRequested(asked)
+            onSetupRequested: root.setupRequested()
+            onMarkingPicked: marking => root.markingPicked(marking)
+            onExtendPicked: sides => root.extendPicked(sides)
         }
         BrushTools {
             visible: root.crop === null && root.pick === null && (root.brush !== null || root.selected === 1)

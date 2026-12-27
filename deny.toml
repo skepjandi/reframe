@@ -6,7 +6,9 @@ version = 2
 # ttf-parser is unmaintained (announced upstream, no vulnerability) and is a hard dependency of
 # fontdb, which cosmic-text 0.19 requires. Exit plan: drop the ignore when fontdb/cosmic-text move
 # to skrifa (see docs/wiki/fx-crate.md).
-ignore = ["RUSTSEC-2026-0192"]
+# paste is unmaintained (finished, no vulnerability): a macro that only runs while compiling, wanted by
+# gemm under candle. Exit plan: drop the ignore when gemm does without it (docs/wiki/generate-crate.md).
+ignore = ["RUSTSEC-2026-0192", "RUSTSEC-2024-0436"]
 
 [licenses]
 version = 2

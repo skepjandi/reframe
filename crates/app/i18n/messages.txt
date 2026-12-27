@@ -66,6 +66,9 @@ SKILL.md is longer than 64 KB
 SKILL.md is not text
 `%1` is not a regular file (symlinks are refused)
 `%1` of the brief is up to the user; leave it, or tell them what you suggest
+`area` needs three or more corners inside of the picture
+`extend` is how much to add left, top, right and bottom
+`frame` is left, top, width and height
 a %1 chart shows parts of a whole, so %2 cannot be in it; a bar chart takes numbers below zero
 a LUT is applied to a clip's color settings, it is not placed on the timeline
 a batch has at most %1 rows and %2 columns
@@ -133,7 +136,6 @@ choose a folder for the project first
 choose a folder to save the project in
 choose a photo
 choose a photo, not a video or a sound
-choose a picture first
 choose a place outside of the project folder
 choose a point first
 choose a size
@@ -179,6 +181,7 @@ degrees or a line are needed
 denominator must be non-zero
 domain minimum must be below domain maximum on every channel
 draw a frame around the thing
+draw a frame, a line around it, or paint over it
 draw a longer line
 expected %1 Hz / %2 ch, got %3 Hz / %4 ch
 feature unavailable in this build: %1
@@ -233,7 +236,9 @@ line %1: table size declared twice
 line %1: unknown or malformed keyword `%2`
 looking for moments
 malformed peak data: %1
+mark what is to be filled first
 marker %1 does not exist
+media %1 is no picture
 missing argument %1
 model %1 is not installed; place %2 in %3
 model `%1` is not installed
@@ -258,6 +263,7 @@ no export is running
 no folder for on-device models is known; start with --models, or name the settings folder of the app in REFRAME_CONFIG_DIR
 no line follows this point
 no model %1
+no picture came back
 no picture is being cropped
 no picture was made
 no preview picture yet
@@ -295,6 +301,7 @@ nothing in the project can be changed by a table; add a template first
 nothing in the project is named %1; there is %2
 nothing is being dragged
 nothing is being imported
+nothing of the picture is seen there
 nothing that is selected is cut by a mask
 nothing to stack
 nothing was added
@@ -342,10 +349,12 @@ save the project before recording a voice-over
 save the project first: the other editor reads its media folder
 save the project to a folder before adding this
 save the project to a folder before importing media
+save the project to a folder first
 saving the analysis
 say first in which picture to choose
 say first where to copy from: Alt and a click, or the button
 say where the thing is: places on it or a frame
+say which picture: `clip` and `layer`
 select a chart first
 select a clip first
 select a graphic first
@@ -388,6 +397,7 @@ stop the download first
 strip too wide
 table has %1 rows, expected %2
 take the picture out of its row or column first
+that are enough strokes
 that caption file is too large
 that clip cannot be timed
 that clip has no picture to match
@@ -402,11 +412,13 @@ that is not a graphic
 that is not a picture of this project
 that is too long to analyse
 that is too many frames
+that layer has no picture yet
 that layer is no picture
 that part is not in %1, which lasts %2 seconds
 that project is already open
 that track does not exist
 that video has too many frames to analyse
+that would be too large
 the %1 preset has no colours to choose
 the %1 preset has no video stream to rate-control
 the PDF could not be made: %1
@@ -424,6 +436,7 @@ the clip does not exist
 the clip has no mask; add one with the set_mask action first
 the clip was removed while it was analysed
 the collection of skills is damaged: %1
+the computation failed: %1
 the conversation could not be saved or read: %1
 the conversation is too long for this model
 the crop path has too many keyframes to apply atomically
@@ -433,6 +446,7 @@ the download does not match the published checksum
 the encoder is already finished
 the export range is empty or negative
 the file is no longer in the open project
+the file of the picture has changed
 the graphic has no control %1
 the graphic has no node %1
 the graphic is gone
@@ -442,7 +456,9 @@ the import created no asset
 the import needs %1 bytes of free space and %2 are free
 the import was cancelled
 the layer does not exist
+the layer is hidden
 the layer is locked
+the layer is not in the picture
 the layers could not be added
 the library has no %1
 the licence index %1 could not be read: %2
@@ -460,6 +476,8 @@ the media file could not be read
 the microphone is in use already
 the model declined to answer
 the model did not write a skill: %1
+the model file %1 could not be read: %2
+the model made nothing usable on this device
 the model sent an empty answer
 the model that finds things is not installed
 the model that reads text is not installed
@@ -477,6 +495,7 @@ the picture could not be kept
 the picture for the clipboard
 the picture is cut out already
 the picture is empty
+the picture it was made from is not there any more
 the preset %1 gives an invalid %2
 the preview scale must be 0.05 to 1, got %1
 the preview worker is not running
@@ -558,6 +577,7 @@ there is no filter %1
 there is no free folder name for the clips
 there is no free name for the picture
 there is no graphic
+there is no graphic %1
 there is no kind of project %1
 there is no layer %1 in this graphic
 there is no line there
@@ -587,6 +607,7 @@ there is no transition %1
 there is no video under the playhead to follow
 there is no voice preset %1
 there is no way to arrange %1
+there is not enough free memory for this; close other programs or choose a smaller size
 there is not enough space: it needs %1 MB and %2 MB are free
 there is nothing at this place
 there is nothing to discard
@@ -622,6 +643,9 @@ this note is there already
 this part is gone
 this photo is too small to work on
 this picture is gone
+this picture is large enough
+this picture is not there any more
+this picture was not made here
 this place is not in the picture
 this project has no folder yet; use save_project_as
 this project has no room for a draft

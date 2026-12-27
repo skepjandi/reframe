@@ -266,7 +266,9 @@ fn outside(tool: &str, arguments: Value, may_repeat: bool) -> Outside {
         name: "Stock".to_owned(),
         tool: tool.to_owned(),
         arguments,
+        parts: Vec::new(),
         may_repeat,
+        here: false,
     }
 }
 

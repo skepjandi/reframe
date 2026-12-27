@@ -19,7 +19,7 @@ use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, Stream
 use tokio::net::TcpListener;
 use tokio::sync::{Semaphore, oneshot};
 
-use crate::{RunningTurn, Server, Token};
+use crate::{Extra, RunningTurn, Server, Token};
 
 pub const PATH: &str = "/mcp";
 /// The first choice, so that a client's configuration stays right. Another one if it is taken.
@@ -37,6 +37,13 @@ pub enum LiveError {
     Port(String),
 }
 
+fn with(server: Server, extra: Option<&Arc<dyn Extra>>) -> Server {
+    match extra {
+        Some(extra) => server.with_extra(Arc::clone(extra)),
+        None => server,
+    }
+}
+
 /// Listens until it is dropped.
 pub struct Live {
     address: SocketAddr,
@@ -44,17 +51,26 @@ pub struct Live {
 }
 
 impl Live {
-    pub fn start(caller: &Caller, token: &Token) -> Result<Live, LiveError> {
+    pub fn start(
+        caller: &Caller,
+        token: &Token,
+        extra: Option<&Arc<dyn Extra>>,
+    ) -> Result<Live, LiveError> {
         // Whoever connects is one agent to the user. Turns have names, so calls need no session.
-        let server = || Server::new(caller.clone(), |_| true);
+        let server = || with(Server::new(caller.clone(), |_| true), extra);
         Live::on(PORT, server(), token).or_else(|_| Live::on(0, server(), token))
     }
 
     /// For an agent that works in the app's chat: it can do something only while `turn` runs, and
     /// all of it belongs to that turn.
-    pub fn for_chat(caller: &Caller, token: &Token, turn: &RunningTurn) -> Result<Live, LiveError> {
+    pub fn for_chat(
+        caller: &Caller,
+        token: &Token,
+        turn: &RunningTurn,
+        extra: Option<&Arc<dyn Extra>>,
+    ) -> Result<Live, LiveError> {
         let server = Server::for_chat(caller.clone(), turn.clone(), |_| true);
-        Live::on(0, server, token)
+        Live::on(0, with(server, extra), token)
     }
 
     fn on(port: u16, server: Server, token: &Token) -> Result<Live, LiveError> {

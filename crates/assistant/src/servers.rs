@@ -495,7 +495,9 @@ impl<T: Tools> Reaching<T> {
             name: server.config.name.clone(),
             tool: wanted.tool.clone(),
             arguments: arguments.clone(),
+            parts: Vec::new(),
             may_repeat: trust == Some(Trust::Repeat),
+            here: false,
         };
         let allowed = self.caller.may_call_outside(&turn, call, cancel);
         allowed.map_err(|error| error.message)?;

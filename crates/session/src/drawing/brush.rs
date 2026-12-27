@@ -313,6 +313,7 @@ impl EditorState {
         self.paper(&node, what)?;
         self.stop_cropping();
         self.close_pick();
+        self.close_mark();
         self.drawing.points = None;
         self.drawing.brush = Some(Open {
             node: node.id,

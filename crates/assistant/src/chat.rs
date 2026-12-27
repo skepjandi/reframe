@@ -10,7 +10,7 @@ use reframe_agent::model::{Block as Part, ToolCall};
 use reframe_agent::notes::{Proposal, REMEMBER};
 use reframe_agent::plan::{self, PLAN, PlanStep};
 use reframe_tools::desk::{Ask, Asked};
-use reframe_tools::{Call, Effect};
+use reframe_tools::{Call, Effect, policy};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -221,6 +221,9 @@ pub enum Question {
         /// The server of the user that gets them.
         server: Option<String>,
         may_repeat: bool,
+        /// What each part would send. Any of them can be left out.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        parts: Vec<policy::Part>,
     },
     Choice {
         question: String,
@@ -616,6 +619,7 @@ impl Chat {
                     arguments: approval.arguments.clone(),
                     server: approval.server.clone(),
                     may_repeat: approval.may_repeat,
+                    parts: approval.parts.clone(),
                 },
                 Asked::Question(question) => Question::Choice {
                     question: question.question.clone(),
