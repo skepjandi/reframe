@@ -262,7 +262,8 @@ FocusScope {
         if (kind === "graphic" && !many)
             list.push({ action: "save_vector", label: qsTr("Save as SVG"), icon: "download" })
         if (kind === "page" && !many)
-            list.push({ action: "save_page", label: qsTr("Save as HTML"), icon: "download" })
+            list.push({ action: "page_to_layers", label: qsTr("Turn into layers"), icon: "layers" },
+                { action: "save_page", label: qsTr("Save as HTML"), icon: "download" })
         if ((kind === "text" || kind === "sticker") && !many)
             list.push({ action: "follow_motion", label: qsTr("Track the motion under it"), icon: "crosshair" })
         if (kind === "compound" && !many)

@@ -5369,6 +5369,7 @@ dependencies = [
  "blitz-html",
  "blitz-paint",
  "blitz-traits",
+ "cssparser",
  "image",
  "kurbo",
  "parley",

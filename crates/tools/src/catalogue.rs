@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use reframe_core::{Clip, Ticks};
+use reframe_core::{Clip, ClipKind, Ticks};
 use reframe_session::state::EditorState;
 use reframe_session::turns::AgentEdits;
 use schemars::JsonSchema;
@@ -304,6 +304,12 @@ fn edit_page(state: &mut EditorState, turn: &str, args: &EditPage) -> Result<cra
         edits,
         |state| page::run(state, args),
     )?;
+    // It may have become a graphic.
+    let clip = state.project().clip(done.clip);
+    if clip.is_some_and(|clip| matches!(clip.kind, ClipKind::Graphic(_))) {
+        let parts = |clip: &Clip| graphic::parts(state.project(), clip);
+        return placed(state, &done, revision, "graphic", parts);
+    }
     placed(state, &done, revision, "page", page::parts)
 }
 
@@ -722,6 +728,7 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("add_ready_page", Left(BY_HAND)),
         ("import_page", Left("only the user picks files")),
         ("page_words_at", Left(GESTURE)),
+        ("page_to_layers", By("edit_page")),
         ("save_page", Left("only the user picks files")),
         ("paste_page", By("edit_page")),
         ("set_page", By("edit_page")),

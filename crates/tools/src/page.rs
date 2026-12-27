@@ -40,6 +40,8 @@ pub struct EditPage {
     /// The whole page, with `<meta name="size" content="1920x1080">`
     pub html: Option<String>,
     pub edits: Option<Vec<PageEdit>>,
+    /// Makes a graphic of the page in `clip`, for `edit_graphic`. It no longer lays itself out
+    pub to_graphic: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
@@ -210,6 +212,12 @@ pub fn run(state: &mut EditorState, args: &EditPage) -> Result<Done> {
         }
         None => new(state, args, &html)?,
     };
+    if args.to_graphic == Some(true) {
+        let done = state.page_to_layers(Some(clip))?;
+        let told = done.data["notes"].as_array();
+        let told = told.into_iter().flatten().filter_map(Value::as_str);
+        notes.extend(told.map(str::to_owned));
+    }
     Ok(Done { clip, notes })
 }
 

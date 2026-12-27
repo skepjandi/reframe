@@ -9,6 +9,7 @@ use reframe_core::page::Page;
 use reframe_core::project::{Id, Project};
 use reframe_core::time::{TICKS_PER_SECOND, Ticks};
 use reframe_frame::Frame;
+use reframe_page::parts::{Look, Part};
 use reframe_page::{MAX_SIDE, PageError, Placed, Props, Stage};
 
 use crate::error::{RenderError, Result};
@@ -68,6 +69,16 @@ pub struct Boxes {
     /// Pixels of the canvas for one of the page, before the clip is moved or scaled.
     pub by: f64,
     pub elements: Vec<Placed>,
+}
+
+/// What a page is made of.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Layers {
+    /// What the page is laid out for. All sizes are in its pixels.
+    pub size: [u32; 2],
+    pub whole: Part,
+    /// One list for each time.
+    pub looks: Vec<Vec<Look>>,
 }
 
 fn seconds(at: Ticks) -> f64 {
@@ -134,6 +145,41 @@ impl Renderer {
         lock(&self.state).pages.put(key, stage);
         let elements = elements.map_err(|source| failed(clip, source))?;
         Ok(Some(Boxes { size, by, elements }))
+    }
+
+    /// What a page is made of at the last of `times`, and how everything looks at each of them. Times
+    /// count from the start of the clip. `None` for another clip, and for a page that is not allowed.
+    pub fn page_layers(
+        &self,
+        project: &Project,
+        clip: Id,
+        times: &[Ticks],
+    ) -> Result<Option<Layers>> {
+        let found = project.timeline.clip(clip);
+        let clip = found.ok_or(RenderError::NoSuchClip(clip.0))?;
+        let ClipKind::Page(page) = &clip.kind else {
+            return Ok(None);
+        };
+        let quality = Quality {
+            scale: 1.0,
+            use_proxies: false,
+        };
+        let ctx = self.ctx(project, quality, self.next_render());
+        let times: Result<Vec<Ticks>> = times.iter().map(|at| self.query_time(clip, *at)).collect();
+        let times = times?;
+        let first = times.first().copied().unwrap_or_default();
+        let Some((key, mut stage, _)) = self.page_stage(&ctx, clip, page, first, 1.0)? else {
+            return Ok(None);
+        };
+        let times: Vec<f64> = times.into_iter().map(seconds).collect();
+        let looks = stage.looks(&times).map_err(|source| failed(clip, source))?;
+        let whole = stage.parts(times.last().copied().unwrap_or_default());
+        let whole = whole.map_err(|source| failed(clip, source))?;
+        Ok(whole.map(|whole| Layers {
+            size: key.layout,
+            whole,
+            looks,
+        }))
     }
 
     /// A stage for the page that is at `at` or before, and the pixels of the canvas for one of the

@@ -136,6 +136,7 @@ pub const ACTIONS: &[&str] = &[
     "import_page",
     "paste_page",
     "page_words_at",
+    "page_to_layers",
     "save_page",
     "set_page",
     "set_page_element",
@@ -1152,6 +1153,7 @@ impl EditorState {
                 let name = self.page_words_at(a.opt_id("clip")?, a.point("x", "y")?)?;
                 Ok(Outcome::data(json!({ "name": name })))
             }
+            "page_to_layers" => self.page_to_layers(a.opt_id("clip")?),
             "save_page" => self.save_page(a.opt_id("clip")?, &a.path("path")?),
             "set_page" => self.set_page(a.opt_id("clip")?, a.str("html")?),
             "set_page_element" => {

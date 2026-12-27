@@ -1020,6 +1020,11 @@ impl Run {
             O::SetPagePicture { clip, old, new } => with_clip_result(p, *clip, |c| {
                 page::change(c, |page| page.with_picture(*old, *new))
             }),
+            O::PageToGraphic { clip, graphic } => {
+                let mut graphic = graphic.clone();
+                graphic.refresh_ids(&mut || p.alloc_id());
+                with_clip_result(p, *clip, |c| page::to_graphic(c, graphic))
+            }
             O::SetControls { clip, controls } => {
                 with_clip_result(p, *clip, |c| nodes::set_controls(c, controls))
             }

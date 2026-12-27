@@ -2,6 +2,8 @@
 //! file and out to one.
 
 mod foreign;
+mod layers;
+mod motion;
 pub mod ready;
 
 use std::collections::HashMap;

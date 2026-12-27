@@ -8,6 +8,8 @@ mod boxes;
 mod engine;
 mod loading;
 mod painter;
+pub mod parts;
+pub mod values;
 
 use std::sync::Arc;
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
@@ -20,6 +22,8 @@ use reframe_html::Problem;
 const PATIENCE: Duration = Duration::from_secs(20);
 /// Working out styles goes deep into nested elements.
 const STACK: usize = 16 << 20;
+/// Moments that are read at once, so that a page that is too slow is found out.
+const MOMENTS: usize = 40;
 /// Pixels on the longer side.
 pub const MAX_SIDE: f64 = 8192.0;
 
@@ -162,6 +166,28 @@ impl Stage {
     pub fn boxes(&mut self, seconds: f64) -> Result<Vec<Placed>> {
         let seconds = self.moment(seconds);
         self.ask(move |engine| engine.boxes(seconds))
+    }
+
+    /// What the page is made of at a time, for turning it into layers.
+    ///
+    /// # Errors
+    /// [`PageError::TooSlow`] and [`PageError::Crashed`], and the same again from then on.
+    pub fn parts(&mut self, seconds: f64) -> Result<Option<parts::Part>> {
+        let seconds = self.moment(seconds);
+        self.ask(move |engine| engine.parts(seconds))
+    }
+
+    /// How everything looks at each of these times.
+    ///
+    /// # Errors
+    /// Those of [`Stage::parts`].
+    pub fn looks(&mut self, times: &[f64]) -> Result<Vec<Vec<parts::Look>>> {
+        let mut found = Vec::with_capacity(times.len());
+        for some in times.chunks(MOMENTS) {
+            let some: Vec<f64> = some.iter().map(|at| self.moment(*at)).collect();
+            found.extend(self.ask(move |engine| engine.looks(&some))?);
+        }
+        Ok(found)
     }
 
     fn moment(&self, seconds: f64) -> f64 {

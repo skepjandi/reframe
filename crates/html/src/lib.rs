@@ -12,6 +12,8 @@ mod tags;
 mod time;
 mod tree;
 
+pub use style::media;
+
 use std::collections::BTreeSet;
 use std::fmt;
 use std::ops::Range;

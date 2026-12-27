@@ -2122,6 +2122,7 @@ ApplicationWindow {
                 saveVectorDialog.clip = selectionData.clips[0]
                 saveVectorDialog.open()
             }
+            else if (action === "page_to_layers") win.pageToLayers(selectionData.clips[0])
             else if (action === "save_page") savePageDialog.save(selectionData.clips[0])
             else if (action === "reverse") act("reverse", { on: !(shell.selectedClip && shell.selectedClip.reversed) })
             else if (action === "follow_motion") act("follow_motion", {})
@@ -2363,6 +2364,13 @@ ApplicationWindow {
         shell.tool = "pages"
         if (Theme.phone && !shell.toolPanel.opened)
             shell.toolPanel.open()
+    }
+    function pageToLayers(clip) {
+        var made = act("page_to_layers", { clip: clip })
+        if (made.ok && made.data.notes.length > 0) {
+            lost.lines = made.data.notes
+            lost.open()
+        }
     }
     function pastePage() {
         var text = Clipboard.page()
@@ -3093,6 +3101,7 @@ ApplicationWindow {
             onImportRequested: openPageDialog.open()
             onPasteRequested: win.pastePage()
             onSaveRequested: savePageDialog.save(inspectorData.clip)
+            onLayersRequested: win.pageToLayers(inspectorData.clip)
         }
     }
     Component {

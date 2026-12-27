@@ -341,6 +341,8 @@ pub struct TextMetrics {
     /// Total height: line count times line height.
     pub height: f32,
     pub lines: usize,
+    /// From the top to where the letters of the first line stand.
+    pub baseline: f32,
     /// True when the first line's paragraph direction is right-to-left.
     pub rtl: bool,
 }

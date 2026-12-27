@@ -18,9 +18,10 @@ use crate::brand::Brand;
 use crate::clip::{Clip, ClipKind};
 use crate::color::Rgba;
 use crate::graphic::control::{Control, ControlKind};
-use crate::graphic::{Fit, Source};
+use crate::graphic::{Fit, Graphic, Source};
 use crate::op::OpError;
 use crate::project::{Id, Timeline};
+use crate::speed::Speed;
 use crate::time::{TICKS_PER_SECOND, Ticks};
 use crate::visual::{FieldResult, check, is_default};
 
@@ -71,6 +72,17 @@ pub(crate) fn change(
     };
     let new = how(page)?;
     **page = new;
+    Ok(())
+}
+
+/// Puts a graphic in its place. Its own time begins with the clip.
+pub(crate) fn to_graphic(clip: &mut Clip, graphic: Box<Graphic>) -> Result<(), OpError> {
+    if !matches!(clip.kind, ClipKind::Page(_)) {
+        return Err(OpError::NotAPage(clip.id));
+    }
+    clip.kind = ClipKind::Graphic(graphic);
+    clip.trim_in = Ticks::ZERO;
+    clip.speed = Speed::default();
     Ok(())
 }
 
