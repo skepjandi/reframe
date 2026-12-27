@@ -19,6 +19,7 @@ All notable changes to reframe are documented here.
 - *Models and services* replaces *Generated media* in *AI settings*. What you set up there for Google Gemini stays.
 
 Not verified: a real request to a service, pictures and speech on Windows, Linux and phones.
+
 ### feat(graphics): choose a thing in a photo and lift it out
 
 **Area:** `feat(graphics)`, `feat(app)`, `feat(agent)`

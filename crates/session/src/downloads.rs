@@ -319,7 +319,7 @@ impl Drop for Downloads {
 pub struct ModelJson {
     pub id: String,
     pub name: String,
-    /// `transcribe`, `voice-activity`, `matte`, `faces`, `speak` or `paint`.
+    /// `transcribe`, `voice-activity`, `matte`, `faces`, `speak`, `paint` or `choose`.
     pub feature: String,
     /// Of all its files.
     pub bytes: u64,

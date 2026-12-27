@@ -212,20 +212,6 @@ source_url = "https://huggingface.co/black-forest-labs/FLUX.2-small-decoder/reso
 attribution = "FLUX.2 small decoder (c) Black Forest Labs, Apache License 2.0; the unchanged file."
 runtime = "candle"
 
-[[set]]
-id = "kokoro"
-name = "Kokoro"
-feature = "speak"
-memory = 2_000_000_000
-models = ["kokoro-82m", "kokoro-heart", "kokoro-bella", "kokoro-nicole", "kokoro-sarah", "kokoro-michael", "kokoro-fenrir", "kokoro-puck"]
-
-[[set]]
-id = "flux-2-klein"
-name = "FLUX.2 klein"
-feature = "paint"
-memory = 12_000_000_000
-models = ["qwen3-4b-q4", "flux-2-klein-4b-q4", "flux-2-small-decoder"]
-
 [[model]]
 id = "sam2-1-tiny-picture"
 name = "SAM 2.1 tiny, picture"
@@ -277,6 +263,20 @@ license_url = "https://raw.githubusercontent.com/facebookresearch/sam2/main/LICE
 source_url = "https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX/resolve/b9034919d2d898944252ac8984061e0efa48ed21/onnx/prompt_encoder_mask_decoder_fp16.onnx"
 attribution = "SAM 2.1 Hiera tiny (c) Meta Platforms, Apache License 2.0; ONNX export in half precision by onnx-community."
 runtime = "tract-onnx"
+
+[[set]]
+id = "kokoro"
+name = "Kokoro"
+feature = "speak"
+memory = 2_000_000_000
+models = ["kokoro-82m", "kokoro-heart", "kokoro-bella", "kokoro-nicole", "kokoro-sarah", "kokoro-michael", "kokoro-fenrir", "kokoro-puck"]
+
+[[set]]
+id = "flux-2-klein"
+name = "FLUX.2 klein"
+feature = "paint"
+memory = 12_000_000_000
+models = ["qwen3-4b-q4", "flux-2-klein-4b-q4", "flux-2-small-decoder"]
 
 [[set]]
 id = "sam2-1-tiny"

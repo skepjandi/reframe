@@ -9,7 +9,8 @@ QtObject {
         "matte": qsTr("Cuts people out of their background."),
         "faces": qsTr("Finds faces and whether their eyes are open, for suggested thumbnails. It does not know who somebody is."),
         "speak": qsTr("Speaks English text, for voice-overs. Seven voices."),
-        "paint": qsTr("Makes pictures from a description. It takes from half a minute to several minutes for each.")
+        "paint": qsTr("Makes pictures from a description. It takes from half a minute to several minutes for each."),
+        "choose": qsTr("Finds the thing in a photo that you press on.")
     })
     function purpose(model) {
         return (_purposes[model.feature] || "")
