@@ -1,15 +1,16 @@
 import QtQuick
 
-// Before an SVG or Lottie file comes in as a graphic: where it is from. Afterwards: what is not as in
-// the file. Properties: files (paths), run (an action). Everything goes on the timeline at the playhead.
+// Before an SVG, Lottie or HTML file comes in: where it is from. Afterwards: what is not as in the
+// file. Properties: files (paths), run (an action). Everything goes on the timeline at the playhead.
 Modal {
     id: root
     property var files: []
     property var notes: []
     property var run: function (action, args) { return ({ ok: false }) }
     readonly property bool done: notes.length > 0
+    function isPage(file) { return /\.(html?|zip)$/i.test(file) }
 
-    title: files.length === 1 ? qsTr("Import %1").arg(String(files[0]).replace(/^.*[\\/]/, "")) : qsTr("Import %1 graphics").arg(files.length)
+    title: files.length === 1 ? qsTr("Import %1").arg(String(files[0]).replace(/^.*[\\/]/, "")) : qsTr("Import %1 files").arg(files.length)
     acceptText: done ? qsTr("Done") : qsTr("Import")
     rejectText: done ? "" : qsTr("Cancel")
 
@@ -24,7 +25,7 @@ Modal {
             return
         var told = []
         for (var i = 0; i < files.length; i++) {
-            var result = run("import_vector", { path: files[i], credit: credit.text })
+            var result = run(isPage(files[i]) ? "import_page" : "import_vector", { path: files[i], credit: credit.text })
             if (result.ok)
                 told = told.concat(result.data.notes.map(Format.told))
         }
@@ -43,7 +44,8 @@ Modal {
             muted: true
             wrapMode: Text.WordWrap
             elide: Text.ElideNone
-            text: qsTr("It becomes a graphic at the playhead. Its shapes, colours and texts can be changed.")
+            text: root.files.some(root.isPage) ? qsTr("It becomes a scene at the playhead, with the pictures beside it. Programs in it do not run, and nothing is loaded from the internet.")
+                    : qsTr("It becomes a graphic at the playhead. Its shapes, colours and texts can be changed.")
         }
         Field {
             id: credit

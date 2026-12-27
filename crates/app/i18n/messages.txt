@@ -325,6 +325,7 @@ open a still first
 open the brush first
 open the points of a path first
 opening the file
+opening the folder
 parameter %1 needs a number
 parameter %1 needs a whole number
 parameter `%1` is out of range or not finite
@@ -424,6 +425,7 @@ that would be too large
 the %1 preset has no colours to choose
 the %1 preset has no video stream to rate-control
 the PDF could not be made: %1
+the ZIP file is broken
 the address is not allowed
 the address is not usable: %1
 the animation cannot be changed: %1
@@ -525,6 +527,7 @@ the provider's answer was not understood: %1
 the reference is no video of this project
 the release is not usable: %1
 the resolution must be 16 to 8192 pixels, got %1
+the scene is not shown now
 the secure store did not work
 the secure store is locked, or access to it was refused
 the selected caption lane has no captions
@@ -569,7 +572,9 @@ there are no cuts, transitions or entrances that a sound would suit
 there are no numbers in it
 there are no videos or images to cut
 there are no visible frames to analyse
+there are too many files in it
 there is no %1 animation %2
+there is no HTML file in it
 there is no action %1
 there is no animation %1 for %2
 there is no aspect %1
@@ -607,6 +612,7 @@ there is no still %1
 there is no such brand kit
 there is no such draft; it was applied or thrown away
 there is no such note
+there is no such page
 there is no such template
 there is no template %1; give a .json file or one of %2
 there is no text animation %1
@@ -623,6 +629,8 @@ there is nothing to export
 there is nothing to import
 there is nothing to recover
 there is nothing to see in what is selected
+there is nothing to show in this page
+there is too much in this page
 these clips are not linked
 these files are there already: %1
 these models are installed already

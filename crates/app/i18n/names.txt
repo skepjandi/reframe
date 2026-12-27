@@ -7,6 +7,9 @@ A name and what the person does
 A name on a label
 A number and a name before the next part
 A number that counts up, and what it means
+A phone with a list, and words beside it
+A sentence and who said it
+A window with code that comes line by line
 Add
 Amber
 Amount
@@ -22,6 +25,7 @@ App Store, iPad
 App Store, iPhone
 App Store, iPhone Duo
 App Store, large iPhone
+App screen
 Ass
 Back
 Band
@@ -168,6 +172,7 @@ Kaleidoscope
 Ken burns
 Kinetic title
 Label
+Large quote
 Lean
 Length
 Level
@@ -179,6 +184,7 @@ Lighten
 Line
 Line jitter
 Linear
+Lines of code
 Link preview
 List
 Logo reveal
@@ -218,6 +224,7 @@ Night Vision
 Noir
 Noise
 Normal
+Numbered list
 Ogg audio
 Opacity
 Orange
@@ -236,6 +243,7 @@ Pill
 Pinch
 Pixelate
 Plain
+Points that come one after another
 Pop
 Pop Words
 Post
@@ -267,6 +275,7 @@ Rise
 Rise Lines
 Robot
 Rotation
+Rows that come one after another
 Saturation
 Scanlines
 Screen
@@ -321,6 +330,7 @@ Sunlit
 Sunset Wash
 Sway
 Swirl
+Table
 Tasty
 Teal & Orange
 Telephone
@@ -330,6 +340,8 @@ Tilt shift
 Tint
 Title
 Tritone
+Two sides
+Two things next to each other, with a number each
 Two things side by side
 Type
 Typewriter

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="size" content="1920x1080">
+<title>Quote</title>
+<style>
+:root { --background: #e8ede4; --text: #22301f; --accent: #b5522b; }
+* { box-sizing: border-box; margin: 0; }
+html { font-size: calc(0.16vw + 0.72vh); }
+body { width: 100vw; height: 100vh; overflow: hidden; display: flex; flex-direction: column; gap: 4rem; padding: 8rem; background: var(--background); color: var(--text); font-family: Inter, sans-serif; overflow-wrap: anywhere; }
+body > :first-child { margin-top: auto; }
+body > :last-child { margin-bottom: auto; }
+@keyframes rise { from { opacity: 0; transform: translateY(3rem); } to { opacity: 1; transform: none; } }
+hr { flex: none; width: 14rem; height: 0.7rem; margin: 0; border: 0; background: var(--accent); transform-origin: left; animation: draw 0.7s ease-out both; }
+blockquote { font: 400 9.5rem/1.16 "DM Serif Display", serif; text-wrap: balance; animation: rise 0.9s ease-out 0.2s both; }
+p { font-size: 3.8rem; font-weight: 600; animation: rise 0.6s ease-out 0.9s both; }
+@keyframes draw { from { transform: scaleX(0); } to { transform: none; } }
+</style>
+</head>
+<body>
+<hr>
+<blockquote id="quote" data-control="Quote">We went for the waterfall and stayed for the bakery next to it.</blockquote>
+<p id="person" data-control="Person">Your name here</p>
+</body>
+</html>

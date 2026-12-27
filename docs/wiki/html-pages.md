@@ -1,6 +1,6 @@
 # HTML Pages
 
-> **Status: in progress.** The check (`reframe-html`), the clip ([Project Format](./project-format.md#pages)) and the drawing (`reframe-page`) work. Asking the agent for a page ([#359](https://github.com/skepjandi/reframe/issues/359)) and changing it by hand ([#360](https://github.com/skepjandi/reframe/issues/360)) follow. Why Blitz draws them, and what it cannot do: [HTML Trial](./html-trial.md).
+> **Status: in progress.** The check (`reframe-html`), the clip ([Project Format](./project-format.md#pages)), the drawing (`reframe-page`) and changing by hand (`PagePanel.qml`, `reframe_session::page`) work. Asking the agent for a page ([#359](https://github.com/skepjandi/reframe/issues/359)) and turning one into layers ([#361](https://github.com/skepjandi/reframe/issues/361)) follow. Why Blitz draws them, and what it cannot do: [HTML Trial](./html-trial.md).
 
 A scene can be a page of HTML and CSS. It is data: no script runs, nothing is loaded from the network, and only the pictures of the project can be used.
 
@@ -22,6 +22,15 @@ The crate draws nothing and knows neither the engine nor the project.
 
 - `data-control="Headline"` on an element with words only makes the words changeable. New words go through `escaped`.
 - Custom properties of `:root` are values: a colour, a length, a number or a text.
+
+## Pages from elsewhere
+
+`reframe_html::clean` makes a page that somebody else wrote into one that is allowed, and says what was left out. It is no second way in: what it makes goes through `check` like every page.
+
+1. `html5ever` reads the file as a browser would, with all repairs. It is written anew with allowed elements: `<a>` and unknown ones become `<span>`, `<form>` a `<div>`, a `<caption>` a line above its table. Scripts, players and fields go, with a note.
+2. `check` reads the result. What it refuses is taken out, as little as possible (a line, a rule, an attribute), until it refuses nothing. So what is allowed stands in one place only. `@layer` and `@supports` are opened, because browsers of today would read what is in them.
+
+`EditorState::import_page` opens an `.html` file, a folder with one, or a ZIP file. Pictures (PNG, JPEG, WebP) and styles beside the page come along, but nothing from outside of its folder and nothing from the internet; `data:` pictures in the page do too. Page and pictures are one undo step. `save_page` writes one `.html` file with the pictures in it, which opens in a browser and comes in again as it was.
 
 ## Limits
 
@@ -83,6 +92,8 @@ The end of the last animation: delay and duration times rounds. An endless one c
 A page uses the bundled fonts and those imported into the project, **never the installed ones**: it would look different on another device. A family that is missing, and a sign that no font has, are named when the project is opened (`unavailable`, `font` and `sign`), and boxes are drawn for such signs. The bundled fonts have no emoji. A font with colour emoji is 25 MB, which is too much for every download, so whoever wants them imports one.
 
 ## Tests
+
+`crates/html/tests/clean.rs`: whatever random pieces come in, what comes out is allowed. `crates/session/tests/page.rs`: in from a folder, a ZIP file and the clipboard, out and in again.
 
 `crates/html/tests/check.rs`: tables of pages that run, load, never finish or are read differently by a browser, each refused with a reason; the pages of the trial; and random pieces in any order. The nightly run tries 50 times as many.
 

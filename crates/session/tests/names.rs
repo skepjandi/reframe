@@ -7,6 +7,7 @@ use std::path::Path;
 
 use reframe_core::still::purpose::PURPOSES;
 use reframe_core::template::{template, template_ids};
+use reframe_session::page::ready::READY;
 use serde_json::Value;
 
 /// Keys whose texts are shown. Lists of plain ids (`animations_loop`) are shown through `Format.label`.
@@ -62,6 +63,9 @@ fn the_list_of_names_is_up_to_date() {
     names.extend(PURPOSES.iter().map(|purpose| purpose.name.to_owned()));
     for template in template_ids().filter_map(template) {
         names.extend([template.name, template.description]);
+    }
+    for page in READY {
+        names.extend([page.name.to_owned(), page.description.to_owned()]);
     }
     // "16:9" and "srt" are the same everywhere.
     names.retain(|name| name.chars().filter(|c| c.is_alphabetic()).count() > 1);

@@ -28,16 +28,6 @@ ScrollArea {
     signal tableRequested
     signal batchRequested
 
-    readonly property var pictureChoices: [{ value: null, label: qsTr("No picture") }].concat(pictures.map(function (picture) {
-        return { value: Number(picture.id), label: picture.name }
-    }))
-    function _indexOf(list, value) {
-        for (var i = 0; i < list.length; i++)
-            if (list[i].value === value)
-                return i
-        return -1
-    }
-
     ColumnLayout {
         width: root.width - (Theme.phone ? 0 : Theme.space3)
         spacing: Theme.space2
@@ -47,71 +37,12 @@ ScrollArea {
             Layout.fillWidth: true
             spacing: Theme.space2
             Txt { text: qsTr("The selected graphic"); font.weight: Font.Medium }
-            Repeater {
-                model: root.controls || []
-                delegate: ColumnLayout {
-                    id: control
-                    required property var modelData
-                    readonly property string kind: modelData.kind
-                    readonly property bool tall: kind === "list" || kind === "table"
-                    Layout.fillWidth: true
-                    spacing: Theme.space1
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Txt { text: control.modelData.name; muted: true; elide: Text.ElideRight; Layout.fillWidth: true }
-                        Field {
-                            visible: control.kind === "text"
-                            name: control.modelData.name
-                            Layout.preferredWidth: Theme.space6 * 5
-                            follows: control.kind === "text" ? String(control.modelData.value || "") : ""
-                            onCommitted: text => root.controlEdited(control.modelData.name, text)
-                        }
-                        NumberField {
-                            visible: control.kind === "number"
-                            name: control.modelData.name
-                            from: control.kind === "number" ? control.modelData.min : 0
-                            to: control.kind === "number" ? control.modelData.max : 1
-                            follows: control.kind === "number" ? control.modelData.value : 0
-                            onEdited: value => root.controlEdited(control.modelData.name, value)
-                        }
-                        ColorField {
-                            visible: control.kind === "color"
-                            name: control.modelData.name
-                            kit: root.kit
-                            follows: control.kind === "color" ? String(control.modelData.value || "") : ""
-                            onPicked: hex => root.controlEdited(control.modelData.name, hex)
-                        }
-                        Toggle {
-                            visible: control.kind === "toggle"
-                            name: control.modelData.name
-                            follows: control.modelData.value === true
-                            onToggled: on => root.controlEdited(control.modelData.name, on)
-                        }
-                        Dropdown {
-                            visible: control.kind === "choice"
-                            name: control.modelData.name
-                            model: control.modelData.options || []
-                            selection: (control.modelData.options || []).indexOf(control.modelData.value)
-                            onPicked: (index, value) => root.controlEdited(control.modelData.name, control.modelData.options[index])
-                        }
-                        Dropdown {
-                            visible: control.kind === "image"
-                            name: control.modelData.name
-                            model: root.pictureChoices
-                            selection: root._indexOf(root.pictureChoices, control.modelData.value)
-                            onPicked: (index, value) => root.controlEdited(control.modelData.name, root.pictureChoices[index].value)
-                        }
-                    }
-                    TextBox {
-                        visible: control.tall
-                        Layout.fillWidth: true
-                        name: control.modelData.name
-                        wrapMode: control.kind === "table" ? TextArea.NoWrap : TextArea.Wrap
-                        font.family: control.kind === "table" ? Theme.monoFamily : Theme.fontFamily
-                        follows: !control.tall ? "" : control.kind === "list" ? (control.modelData.value || []).join("\n") : String(control.modelData.value || "")
-                        onCommitted: text => root.controlEdited(control.modelData.name, control.kind === "list" ? text.split("\n") : text)
-                    }
-                }
+            ControlList {
+                Layout.fillWidth: true
+                controls: root.controls || []
+                kit: root.kit
+                pictures: root.pictures
+                onEdited: (name, value) => root.controlEdited(name, value)
             }
             Txt {
                 visible: root.controls !== null && root.controls.length === 0

@@ -547,6 +547,14 @@ pub const REASONS: &[(&str, &str)] = &[
     ("font-face", "nothing is loaded; name a font of the app"),
 ];
 
+/// Between the cells of a table no words can stand.
+pub fn is_table_part(name: &str) -> bool {
+    matches!(
+        name,
+        "table" | "thead" | "tbody" | "tfoot" | "tr" | "colgroup"
+    )
+}
+
 pub fn why(name: &str) -> String {
     let name = name.to_ascii_lowercase();
     let reason = REASONS.iter().find(|(known, _)| *known == name);

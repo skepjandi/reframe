@@ -772,7 +772,7 @@ ApplicationWindow {
     // It arrives in the background; what was dropped is placed where it was dropped once it is there.
     property var importTargets: ({})
     function importPaths(paths, drop, picked) {
-        var drawn = paths.filter(function (path) { return /\.(svg|lottie|json)$/i.test(path) })
+        var drawn = paths.filter(function (path) { return /\.(svg|lottie|json|html?|zip)$/i.test(path) })
         if (drawn.length > 0)
             withFolder(function () { vectorDialog.start(drawn) })
         paths = paths.filter(function (path) { return drawn.indexOf(path) < 0 })
@@ -1817,8 +1817,12 @@ ApplicationWindow {
                             act("select_under", { x: x * stageContent.canvas.width, y: y * stageContent.canvas.height })
                     }
                     function onPictureOpened(x, y) {
-                        if (!taken(x, y) && win.canOpenGraphic)
+                        if (taken(x, y))
+                            return
+                        if (win.canOpenGraphic)
                             win.openGraphic()
+                        else if (inspectorData.kind === "page")
+                            win.typeInPage(x * stageContent.canvas.width, y * stageContent.canvas.height)
                     }
                 }
                 Image {
@@ -2046,6 +2050,7 @@ ApplicationWindow {
             draw: drawPanel,
             templates: templatePanel,
             charts: chartPanel,
+            pages: pagePanel,
             adjust: inspectorPanel,
             speed: inspectorPanel,
             volume: inspectorPanel,
@@ -2117,6 +2122,7 @@ ApplicationWindow {
                 saveVectorDialog.clip = selectionData.clips[0]
                 saveVectorDialog.open()
             }
+            else if (action === "save_page") savePageDialog.save(selectionData.clips[0])
             else if (action === "reverse") act("reverse", { on: !(shell.selectedClip && shell.selectedClip.reversed) })
             else if (action === "follow_motion") act("follow_motion", {})
             else if (action === "ask_agent") win.askAbout(win.selectedNames())
@@ -2322,6 +2328,55 @@ ApplicationWindow {
             if (result.ok)
                 shell.toasts.show(result.data.notes.length > 0 ? qsTr("Saved. %1").arg(result.data.notes.map(Format.told).join(" ")) : qsTr("Saved"), "info")
         }
+    }
+    FileDialog {
+        id: savePageDialog
+        property var clip: 0
+        function save(page) {
+            clip = page
+            open()
+        }
+        title: qsTr("Save as HTML")
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "html"
+        nameFilters: [qsTr("HTML (*.html)")]
+        onAccepted: {
+            var result = win.act("save_page", { clip: clip, path: selectedFile.toString() })
+            if (result.ok)
+                shell.toasts.show(result.data.notes.length > 0 ? qsTr("Saved. %1").arg(result.data.notes.map(Format.told).join(" ")) : qsTr("Saved"), "info")
+        }
+    }
+    FileDialog {
+        id: openPageDialog
+        title: qsTr("Open an HTML file")
+        fileMode: FileDialog.OpenFiles
+        nameFilters: [qsTr("HTML and ZIP files (%1)").arg(["html", "htm", "zip"].map(function (e) { return "*." + e }).join(" ")), qsTr("All files (*)")]
+        onAccepted: win.importPaths(selectedFiles.map(function (file) { return file.toString() }))
+    }
+    // Opens the field of the words at a place of the picture.
+    property string wordsWanted: ""
+    function typeInPage(x, y) {
+        var found = act("page_words_at", { x: x, y: y })
+        if (!found.ok || !found.data.name)
+            return
+        wordsWanted = found.data.name
+        shell.tool = "pages"
+        if (Theme.phone && !shell.toolPanel.opened)
+            shell.toolPanel.open()
+    }
+    function pastePage() {
+        var text = Clipboard.page()
+        if (text === "")
+            return shell.toasts.show(qsTr("There is no HTML page on the clipboard"), "info")
+        var paste = function () {
+            var made = act("paste_page", { text: text })
+            if (made.ok && made.data.notes.length > 0) {
+                lost.lines = made.data.notes
+                lost.open()
+            }
+        }
+        // Only pictures need a place.
+        text.indexOf("data:image/") >= 0 ? withFolder(paste) : paste()
     }
     FlatDialog {
         id: flatDialog
@@ -3001,6 +3056,43 @@ ApplicationWindow {
             onExportRequested: templateExportDialog.open()
             onTableRequested: tableSaveDialog.open()
             onBatchRequested: tableOpenDialog.open()
+        }
+    }
+    Component {
+        id: pagePanel
+        PagePanel {
+            id: pageView
+            readonly property string subject: String(inspectorData.clip) + ":" + win.project.revision
+            function reload() {
+                var result = inspectorData.kind === "page" ? act("controls", {}) : null
+                show(String(inspectorData.clip), result !== null && result.ok ? result.data : { controls: null })
+            }
+            onSubjectChanged: reload()
+            Component.onCompleted: { reload(); typeWanted() }
+            pages: win.named((act("pages", {}).data || { pages: [] }).pages, Language.shown)
+            kit: win.project.brand
+            pictures: assetData.assets.filter(function (asset) { return asset.kind === "image" && !asset.missing })
+            function typeWanted() {
+                if (win.wordsWanted === "")
+                    return
+                wanted = win.wordsWanted
+                win.wordsWanted = ""
+            }
+            Connections {
+                target: win
+                function onWordsWantedChanged() { pageView.typeWanted() }
+            }
+            onAddRequested: id => act("add_ready_page", { page: id })
+            onControlEdited: (name, value) => act("set_control", { name: name, value: value })
+            onCodeEdited: text => {
+                var done = act("set_page", { html: text })
+                codeError = done.ok ? "" : done.error
+                if (done.ok)
+                    pageView.showCode()
+            }
+            onImportRequested: openPageDialog.open()
+            onPasteRequested: win.pastePage()
+            onSaveRequested: savePageDialog.save(inspectorData.clip)
         }
     }
     Component {

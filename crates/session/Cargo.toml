@@ -24,6 +24,9 @@ reframe-fx = { path = "../fx" }
 reframe-ai = { path = "../ai" }
 reframe-neural = { path = "../neural" }
 reframe-vector = { path = "../vector" }
+reframe-html = { path = "../html" }
+base64 = { version = "0.22", default-features = false, features = ["std"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tempfile.workspace = true
 thiserror.workspace = true
 serde.workspace = true

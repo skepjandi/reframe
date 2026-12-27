@@ -491,6 +491,12 @@ Effect: file.
 | `import_vector` | only the user picks files |
 | `save_vector` | only the user picks files |
 | `add_page` | for working on the picture by hand; the operations under it are the same |
+| `pages` | for working on the picture by hand; the operations under it are the same |
+| `add_ready_page` | for working on the picture by hand; the operations under it are the same |
+| `import_page` | only the user picks files |
+| `page_words_at` | for dragging with the mouse |
+| `save_page` | only the user picks files |
+| `paste_page` | for working on the picture by hand; the operations under it are the same |
 | `set_page` | for working on the picture by hand; the operations under it are the same |
 | `set_page_element` | for working on the picture by hand; the operations under it are the same |
 | `copy_as` | the clipboard is the user's |

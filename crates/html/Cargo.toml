@@ -15,6 +15,8 @@ name = "reframe_html"
 [dependencies]
 # The same reader of CSS as the engine's (Stylo), so both see the same tokens.
 cssparser = "0.38"
+# Reads foreign pages as a browser does. Only `clean` uses them.
+html5ever = "0.40.1"
 
 [dev-dependencies]
 proptest.workspace = true

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="size" content="1920x1080">
+<title>Code</title>
+<style>
+:root { --background: #dfe7ef; --text: #17212b; --window: #17212b; --code: #e6edf3; --mark: #ffd166; }
+* { box-sizing: border-box; margin: 0; }
+html { font-size: calc(0.16vw + 0.72vh); }
+body { width: 100vw; height: 100vh; overflow: hidden; display: flex; flex-direction: column; gap: 4rem; padding: 8rem; background: var(--background); color: var(--text); font-family: Inter, sans-serif; overflow-wrap: anywhere; }
+body > :first-child { margin-top: auto; }
+body > :last-child { margin-bottom: auto; }
+@keyframes rise { from { opacity: 0; transform: translateY(3rem); } to { opacity: 1; transform: none; } }
+h1 { font: 600 6.5rem/1.15 "Space Grotesk", sans-serif; animation: rise 0.6s ease-out both; }
+pre { padding: 5rem; border-radius: 2.4rem; background: var(--window); color: var(--code); font: 400 3.8rem/1.65 "JetBrains Mono", monospace; white-space: pre-wrap; animation: rise 0.7s ease-out 0.2s both; }
+code { display: block; font: inherit; animation: rise 0.4s ease-out both; }
+code:nth-child(1) { animation-delay: 0.6s; }
+code:nth-child(2) { animation-delay: 1s; }
+code:nth-child(3) { animation-delay: 1.4s; color: var(--mark); }
+code:nth-child(4) { animation-delay: 1.8s; }
+</style>
+</head>
+<body>
+<h1 id="title" data-control="Title">Three lines are enough</h1>
+<pre><code data-control="Line 1">const photos = await load("trip")</code><code data-control="Line 2">const best = photos.filter(p =&gt; p.stars &gt; 3)</code><code data-control="Line 3">show(best)</code><code data-control="Line 4">// done</code></pre>
+</body>
+</html>

@@ -5270,6 +5270,7 @@ name = "reframe-html"
 version = "1.1.3"
 dependencies = [
  "cssparser",
+ "html5ever",
  "proptest",
 ]
 
@@ -5406,6 +5407,7 @@ dependencies = [
 name = "reframe-session"
 version = "1.1.3"
 dependencies = [
+ "base64 0.22.1",
  "proptest",
  "reframe-access",
  "reframe-ai",
@@ -5414,6 +5416,7 @@ dependencies = [
  "reframe-engine",
  "reframe-frame",
  "reframe-fx",
+ "reframe-html",
  "reframe-media",
  "reframe-neural",
  "reframe-render",
@@ -5423,6 +5426,7 @@ dependencies = [
  "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.21",
+ "zip",
 ]
 
 [[package]]

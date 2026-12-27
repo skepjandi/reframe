@@ -287,6 +287,7 @@ pub fn build() -> RegistriesJson {
             .iter()
             .flat_map(|(_, endings)| endings.iter())
             .chain(&crate::vector::ENDINGS)
+            .chain(&crate::page::ENDINGS)
             .map(|ending| (*ending).to_owned())
             .collect(),
         export_presets,
