@@ -53,7 +53,7 @@ windows-native-keyring-store = "1"
 zbus-secret-service-keyring-store = { version = "2", features = ["crypto-rust"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
-android-native-keyring-store = "1"
+android-native-keyring-store = "2"
 
 [dev-dependencies]
 reframe-agent = { path = "../agent", features = ["project", "fake"] }
