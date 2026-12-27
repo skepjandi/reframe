@@ -32,6 +32,7 @@ reframe is a local-first video editor for **iOS, Android, macOS, Windows and Lin
 | [Classical AI Crate](./ai-crate.md) | Implemented model-free scene, beat, VAD, tracking, stabilization, flow/interpolation, auto-reframe, audio cleanup, colour, deflicker, upscaling and planners |
 | [Neural Crate](./neural-crate.md) | The on-device model runtime: Whisper transcription, Silero VAD, U2-Net-P matte, optional RNNoise, the model store |
 | [HTML Pages](./html-pages.md) | Scenes written in HTML and CSS: what a page may contain, limits, and what is refused |
+| [HTML Trial](./html-trial.md) | Can Blitz draw scenes written in HTML and CSS? Pages, speed, size, faults and conditions, on five platforms |
 | [Generate Crate](./generate-crate.md) | Pictures (FLUX.2 klein) and speech (Kokoro) on the user's own device: how, memory and time, limits |
 | [Update Crate](./update-crate.md) | Self-update from GitHub Releases on Windows and Linux: release check, verified download, in-place install, the opt-in setting |
 | [Agent Crate](./agent-crate.md) | The model layer of the built-in agent: streamed, tool-using conversations with the user's own provider (Anthropic, OpenAI, Gemini, OpenAI-compatible servers) |
