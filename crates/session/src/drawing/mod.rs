@@ -57,6 +57,8 @@ pub(crate) struct Drawing {
     brush: Option<brush::Open>,
     /// The picture in which something is being chosen.
     pub(crate) pick: Option<crate::pick::Open>,
+    /// What is marked to be filled.
+    pub(crate) mark: Option<crate::remake::Mark>,
     /// A small copy of a photo that is being repaired, with the project and asset it is of.
     small: Option<((u64, Id), Arc<Frame>)>,
     /// Pictures are shown without what was done to their colours.
@@ -284,6 +286,7 @@ impl EditorState {
         self.stop_cropping();
         self.close_brush();
         self.close_pick();
+        self.close_mark();
         self.end_drag();
         self.try_motion(None);
         self.drawing.clip = None;
@@ -301,6 +304,7 @@ impl EditorState {
         self.stop_cropping();
         self.close_brush();
         self.close_pick();
+        self.close_mark();
         self.drawing.points = None;
         if !add {
             self.drawing.nodes = nodes;

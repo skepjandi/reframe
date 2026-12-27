@@ -1148,6 +1148,107 @@ QtObject {
         t.pause(400)
         t.clear()
 
+        var parts = '[{ arguments: [["prompt", "One"]], pictures: [""] }, { arguments: [["prompt", "Two"]], pictures: [] }]'
+        var card = t.make('ChatCard { width: 320; property var log: []; onDecided: (decision, without) => log.push([decision, without]); item: ({ agent: "reframe", answer: null, question: { asks: "approval", server: "Google Gemini", tool: "Make 2 files", effect: "network", arguments: [["cost", "about $0.12 for all"]], may_repeat: false, parts: ' + parts + ' } }) }')
+        t.settle()
+        t.check(findByAccessibleName(card, "Picture 1 of 1 that goes to Google Gemini") !== null, "the question shows the pictures that leave")
+        t.check(findByName(card, "Allow for this conversation") === null, "and is asked every time")
+        findByName(card, "2 of 2").activated()
+        findByName(card, "Allow").activated()
+        findByName(card, "1 of 2").activated()
+        t.eq(findByName(card, "Allow").enabled, false, "nothing is left to allow")
+        t.same(card.log, [["once", [1]]], "one of them can be left out")
+        t.clear()
+
+        var send = t.make('SendDialog { property var log: []; service: "OpenAI"; job: ({ id: 4, cents: 9, pictures: [""], sent: { prompt: "Red" } }); onAnswered: yes => log.push(yes) }')
+        send.open()
+        t.settle()
+        t.eq(send.acceptText, "Send for about $0.09", "the button says what it costs")
+        send.accept()
+        t.pause(400)
+        send.open()
+        t.settle()
+        t.key(Qt.Key_Escape)
+        t.pause(400)
+        t.same(send.log, [true, false], "closing it sends nothing")
+        t.clear()
+
+        var can = '{ kind: "picture", model: "", name: "One", voices: [], shapes: ["16:9", "1:1"], seconds: null, style: false, most: 99, tasks: ["new", "cutout"], references: 2, sizes: true }'
+        var jobs = '[{ id: 1, maker: "x", kind: "picture", words: "Lake", state: "done", asset: "7", layers: [], note: "" }, { id: 2, maker: "x", kind: "picture", words: "Boat", state: "done", asset: "8", layers: [3], note: "it did not come see-through" }]'
+        var make = t.make('GeneratePanel { width: 320; height: 900; design: "5"; property var log: []; assets: [{ id: 7, kind: "image", name: "Lake.png", missing: false }, { id: 9, kind: "video", name: "Clip.mp4", missing: false }];'
+                          + ' making: ({ makers: [{ id: "x", name: "X", here: false, can: [' + can + '] }], jobs: ' + jobs + ', notes: [], cents: 0, limit: 200 });'
+                          + ' run: (action, args) => action === "price_making" ? { ok: true, result: { cents: 6, pictures: 1 } } : { ok: true }; onMakeRequested: asked => log.push(asked); onAssetPlaced: id => log.push(id) }')
+        t.settle()
+        findByName(make, "One thing without a background").activated()
+        make.likes = ["7", "9"]
+        findByName(make, "Description").text = "A boat"
+        findWhere(make, function (it) { return it.prompts !== undefined }).make()
+        t.same(make.log, [{ maker: "x", cents: 6, wish: { kind: "picture", prompt: "A boat", shape: "16:9", task: "cutout" }, site: { clip: 5, references: [7] } }], "it goes into the open design, with the pictures that show how")
+        findByName(make, "Add Lake to the design").activated()
+        t.eq(make.log[1], "7", "one that is only in the media can still be added")
+        t.check(findByName(make, "Add Boat to the design") === null, "one that is there already cannot")
+        t.clear()
+
+        var took = '{ kind: "picture", model: "", name: "One", voices: [], shapes: [], seconds: null, style: false, most: 99, tasks: ["new", "cutout", "change", "fill", "extend"], references: 2, sizes: true }'
+        var remake = '{ task: "change", words: "Dusk", model: "One", empty: false, size: [100, 50], stretched: 2, results: [{ asset: 1, file: "", words: "", original: true, shown: false }, { asset: 2, file: "", words: "Dusk", original: false, shown: true }, { asset: 3, file: "", words: "Dusk", original: false, shown: false }] }'
+        var tools = t.make('RemakeTools { width: 320; node: 9; clip: 5; property var log: []; remake: (' + remake + '); room: [400, 200]; box: ({ x: 100, y: 0, width: 200, height: 150 });'
+                           + ' making: ({ makers: [{ id: "x", name: "X", here: false, can: [' + took + '] }], jobs: [] });'
+                           + ' run: (action, args) => action === "price_making" ? { ok: true, result: { cents: 6 * args.count, pictures: 1 } } : { ok: true };'
+                           + ' onRan: (action, args) => log.push([action, args]); onMakeRequested: asked => log.push(asked); onExtendPicked: sides => extend = sides }')
+        t.settle()
+        tools.show(0)
+        tools.show(tools.shownAt + 1)
+        t.same(tools.log, [["show_result", { node: 9, asset: 1 }], ["show_result", { node: 9, asset: 3 }]], "the arrows go through the pictures")
+        tools.log = []
+        var press = function () { findWhere(tools, function (it) { return it.prompts !== undefined }).make() }
+        findByName(tools, "Change").activated()
+        press()
+        t.same(tools.log, [], "nothing is made of no words")
+        tools.words = "Night"
+        tools.count = 2
+        press()
+        t.same(tools.log, [{ maker: "x", cents: 12, count: 2, wish: { kind: "picture", task: "change", prompt: "Night" }, site: { clip: 5, layer: 9 } }], "a change of the chosen layer")
+        tools.log = []
+        findByName(tools, "Extend at the edges").activated()
+        findByName(tools, "As far as the design goes").activated()
+        t.same(tools.extend, [100, 0, 100, 50], "a picture is pulled to the edges of the design")
+        press()
+        t.same(tools.log[0].site, { clip: 5, layer: 9, extend: [100, 0, 100, 50] }, "and that is what is asked for")
+        tools.log = []
+        findByName(tools, "Again, or a bit different").activated()
+        t.eq(tools.words, "Dusk", "the words from before are there to change")
+        press()
+        t.same(tools.log[0].site, { clip: 5, layer: 9, again: true }, "and it begins with the picture before")
+        findByName(tools, "Enlarge").activated()
+        t.check(findByName(tools, "Choose how") !== null, "what nobody can do says what it needs")
+        t.clear()
+
+        var pull = t.make('Item { width: 600; height: 400; property var got: null; property alias it: over; ExtendOverlay { id: over; anchors.fill: parent; stage: ({ canvasScale: 1, stageX: x => x, stageY: y => y }); box: ({ x: 300, y: 200, width: 200, height: 100 }); sides: [0, 0, 0, 0]; scale_: 2; onPulled: sides => parent.got = sides } }')
+        t.settle()
+        pull.it.pull(0, 40)
+        t.same(pull.got, [20, 0, 0, 0], "an edge is pulled out, in units of the graphic")
+        pull.it.pull(2, -40)
+        t.same(pull.got, [0, 0, 0, 0], "and never in")
+        t.clear()
+
+        var stage = '({ canvasScale: 2, stageX: x => x * 2, stageY: y => y * 2, toCanvas: (x, y) => ({ x: x / 2, y: y / 2 }), run: (action, args) => holder.log.push([action, args]) })'
+        var marks = t.make('Item { id: holder; width: 400; height: 300; property var log: []; property alias it: over; MarkOverlay { id: over; anchors.fill: parent; mark: ({ strokes: [] }); stage: ' + stage + ' } }')
+        t.settle()
+        marks.it.begin(20, 20)
+        marks.it.go(100, 60)
+        marks.it.end(false)
+        t.same(marks.log, [["mark", { "with": "frame", points: [[10, 10], [50, 30]], size: 60, erase: false }]], "a frame is marked")
+        marks.log = []
+        marks.it.forceActiveFocus()
+        t.key(Qt.Key_Space)
+        t.key(Qt.Key_Right, Qt.ShiftModifier)
+        t.key(Qt.Key_Down, Qt.ShiftModifier)
+        t.key(Qt.Key_Space)
+        t.key(Qt.Key_Backspace)
+        t.key(Qt.Key_Escape)
+        t.same(marks.log.map(function (own) { return own[0] }), ["mark", "mark_back", "close_mark"], "and everything goes by keys")
+        t.clear()
+
         var list = t.make('GradientList { width: 280; gradient: ' + fade + '; property var log: []; onEdited: args => log.push(args) }')
         t.settle()
         t.near(list.room(), 0.3, 1e-9, "one more colour goes into the largest gap")

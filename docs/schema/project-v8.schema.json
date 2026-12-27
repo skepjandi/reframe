@@ -834,7 +834,7 @@
         },
         "strokes": {
           "items": {
-            "$ref": "#/$defs/Stroke2"
+            "$ref": "#/$defs/Stroke"
           },
           "type": "array"
         }
@@ -1529,7 +1529,7 @@
             "outlines": {
               "description": "More outlines around `stroke`, each outside of the one before.",
               "items": {
-                "$ref": "#/$defs/Stroke"
+                "$ref": "#/$defs/Stroke2"
               },
               "type": "array"
             },
@@ -1586,7 +1586,7 @@
             "stroke": {
               "anyOf": [
                 {
-                  "$ref": "#/$defs/Stroke"
+                  "$ref": "#/$defs/Stroke2"
                 },
                 {
                   "type": "null"
@@ -2604,6 +2604,73 @@
         }
       ]
     },
+    "How": {
+      "additionalProperties": false,
+      "description": "What a picture was made from, beside the words.",
+      "properties": {
+        "area": {
+          "description": "What was marked to be filled, in parts of the first picture.",
+          "items": {
+            "$ref": "#/$defs/Stroke"
+          },
+          "type": "array"
+        },
+        "from": {
+          "description": "The pictures of the project that went in, the one that was changed first. They may be gone by now.",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "type": "array"
+        },
+        "group": {
+          "description": "The same for all answers to one wish. The user chooses among them.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "grown": {
+          "description": "What was added to it left, top, right and bottom, in its pixels.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "height": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "Where the maker says which one of many answers it gives.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "task": {
+          "description": "`new`, `cutout`, `change`, `fill`, `extend`, `split` or `enlarge`.",
+          "type": "string"
+        },
+        "width": {
+          "description": "The size that was asked for, in pixels.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "task",
+        "width",
+        "height"
+      ],
+      "type": "object"
+    },
     "HslQualifier": {
       "additionalProperties": false,
       "properties": {
@@ -3154,6 +3221,17 @@
         "by": {
           "description": "The service.",
           "type": "string"
+        },
+        "how": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/How"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What else is needed to ask for the same again (v8)."
         },
         "model": {
           "type": "string"
@@ -3899,7 +3977,7 @@
           "properties": {
             "strokes": {
               "items": {
-                "$ref": "#/$defs/Stroke2"
+                "$ref": "#/$defs/Stroke"
               },
               "type": "array"
             },
@@ -4450,7 +4528,7 @@
         "cutout_strokes": {
           "description": "Puts right what the model took for the subject or missed: strokes show, those that erase hide.",
           "items": {
-            "$ref": "#/$defs/Stroke2"
+            "$ref": "#/$defs/Stroke"
           },
           "type": "array"
         },
@@ -4670,7 +4748,7 @@
           "type": "boolean"
         },
         "stroke": {
-          "$ref": "#/$defs/Stroke2"
+          "$ref": "#/$defs/Stroke"
         }
       },
       "required": [
@@ -5232,23 +5310,6 @@
     "Stroke": {
       "additionalProperties": false,
       "properties": {
-        "color": {
-          "$ref": "#/$defs/Rgba"
-        },
-        "width": {
-          "format": "double",
-          "type": "number"
-        }
-      },
-      "required": [
-        "color",
-        "width"
-      ],
-      "type": "object"
-    },
-    "Stroke2": {
-      "additionalProperties": false,
-      "properties": {
         "area": {
           "description": "What its way goes around is covered as well.",
           "type": "boolean"
@@ -5269,7 +5330,7 @@
           "type": "boolean"
         },
         "points": {
-          "$ref": "#/$defs/Track2"
+          "$ref": "#/$defs/Track"
         },
         "size": {
           "description": "How broad it is where the pen presses fully.",
@@ -5289,6 +5350,23 @@
       "required": [
         "points",
         "size"
+      ],
+      "type": "object"
+    },
+    "Stroke2": {
+      "additionalProperties": false,
+      "properties": {
+        "color": {
+          "$ref": "#/$defs/Rgba"
+        },
+        "width": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "color",
+        "width"
       ],
       "type": "object"
     },
@@ -5500,7 +5578,7 @@
         "outlines": {
           "description": "More outlines around `stroke`, each outside of the one before.",
           "items": {
-            "$ref": "#/$defs/Stroke"
+            "$ref": "#/$defs/Stroke2"
           },
           "type": "array"
         },
@@ -5557,7 +5635,7 @@
         "stroke": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Stroke"
+              "$ref": "#/$defs/Stroke2"
             },
             {
               "type": "null"
@@ -5621,7 +5699,7 @@
       "properties": {
         "audio": {
           "items": {
-            "$ref": "#/$defs/Track"
+            "$ref": "#/$defs/Track2"
           },
           "type": "array"
         },
@@ -5630,11 +5708,11 @@
           "type": "boolean"
         },
         "main": {
-          "$ref": "#/$defs/Track"
+          "$ref": "#/$defs/Track2"
         },
         "overlay": {
           "items": {
-            "$ref": "#/$defs/Track"
+            "$ref": "#/$defs/Track2"
           },
           "type": "array"
         }
@@ -5713,6 +5791,11 @@
       "type": "object"
     },
     "Track": {
+      "description": "Points of a stroke with commas between: across, down and, where it is not 1, how hard it presses.",
+      "pattern": "^[-0-9. ,]+$",
+      "type": "string"
+    },
+    "Track2": {
       "additionalProperties": false,
       "properties": {
         "clips": {
@@ -5747,11 +5830,6 @@
         "clips"
       ],
       "type": "object"
-    },
-    "Track2": {
-      "description": "Points of a stroke with commas between: across, down and, where it is not 1, how hard it presses.",
-      "pattern": "^[-0-9. ,]+$",
-      "type": "string"
     },
     "Transform": {
       "additionalProperties": false,

@@ -110,7 +110,7 @@ fn fixed(hold: Hold) -> Hold {
 }
 
 /// The group of a node and its place in it. Rows and columns have no room for more on the same place.
-pub(super) fn home_of(graphic: &Graphic, node: Id) -> Result<(Option<Id>, usize)> {
+pub(crate) fn home_of(graphic: &Graphic, node: Id) -> Result<(Option<Id>, usize)> {
     let found = home(&graphic.nodes, node, None);
     let (parent, index, stacked) =
         found.ok_or_else(|| AppError::missing("the layer does not exist"))?;

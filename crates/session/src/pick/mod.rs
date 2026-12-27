@@ -9,6 +9,7 @@ mod shape;
 use std::sync::Arc;
 
 use reframe_core::graphic::NodeKind;
+use reframe_core::graphic::brush::Stroke;
 use reframe_core::{ClipKind, Id, Ticks};
 use reframe_frame::Frame;
 use reframe_media::ImageSource;
@@ -17,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 pub use finder::{CHOICE_MODELS, Finder, Network};
 pub use flat::{FlatLine, FlatRequest, READ_MODELS, ReadNetwork, Reader};
+pub(crate) use lift::home_of;
 pub use lift::{Then, ThingRequest};
 pub use shape::Shape;
 
@@ -126,6 +128,7 @@ impl EditorState {
         self.on_file(&node)?;
         self.stop_cropping();
         self.close_brush();
+        self.close_mark();
         self.drawing.pick = Some(Open {
             node: node.id,
             points: Vec::new(),
@@ -333,6 +336,14 @@ impl EditorState {
             name: None,
             by_agent: false,
         })
+    }
+
+    /// What was found, in parts of the file of which picture.
+    pub(crate) fn picked_shape(&self) -> Result<(Id, Vec<Stroke>)> {
+        let open = self.drawing.pick.as_ref().ok_or_else(closed)?;
+        let shape = open.shape.as_ref().filter(|_| open.asked.is_none());
+        let shape = shape.ok_or_else(|| AppError::state("choose something first"))?;
+        Ok((open.node, shape.outlines.clone()))
     }
 
     /// Does something with what was chosen.

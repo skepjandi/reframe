@@ -42,6 +42,9 @@ struct Begun {
 #[serde(default, deny_unknown_fields)]
 struct Record {
     on: bool,
+    /// Pictures of the user may go to services. They are asked every time all the same.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pictures: bool,
     next: u64,
     projects: BTreeMap<PathBuf, Spending>,
     begun: Vec<Begun>,
@@ -67,6 +70,7 @@ pub(crate) struct OwnServer {
 /// What the interface shows.
 pub(crate) struct Told {
     pub on: bool,
+    pub pictures: bool,
     pub cents: u64,
     pub limit: u64,
     pub notes: Vec<String>,
@@ -156,6 +160,18 @@ impl Purse {
             .on
     }
 
+    pub fn sends_pictures(&self) -> bool {
+        let record = self.record.lock().unwrap_or_else(PoisonError::into_inner);
+        record.pictures
+    }
+
+    pub fn send_pictures(&self, on: bool) -> Outcome {
+        self.change(|record| {
+            record.pictures = on;
+            Ok(())
+        })
+    }
+
     pub fn switch(&self, on: bool) -> Outcome {
         self.change(|record| {
             record.on = on;
@@ -184,6 +200,7 @@ impl Purse {
         let spending = spending.unwrap_or_default();
         Told {
             on: record.on,
+            pictures: record.pictures,
             cents: spending.cents,
             limit: spending.limit.unwrap_or(LIMIT),
             notes: record.notes.clone(),

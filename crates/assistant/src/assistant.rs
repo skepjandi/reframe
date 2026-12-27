@@ -69,6 +69,7 @@ pub const ACTIONS: &[&str] = &[
     "add_server",
     "agree_agent",
     "answer",
+    "answer_making",
     "change_note",
     "change_waiting",
     "changes",
@@ -113,6 +114,7 @@ pub const ACTIONS: &[&str] = &[
     "revoke",
     "save_skill",
     "send",
+    "send_pictures",
     "sent",
     "set_address",
     "set_agent_option",
@@ -239,6 +241,11 @@ pub struct Assistant {
     settings_changed: bool,
     #[cfg(feature = "connect")]
     connection: crate::connect::Connection,
+    /// What programs from outside make media with, and for which project that was told.
+    #[cfg(feature = "connect")]
+    makers_out: crate::connect::Makers,
+    #[cfg(feature = "connect")]
+    makers_for: Option<PathBuf>,
     /// The user's own agent, while it runs.
     #[cfg(feature = "connect")]
     outside: Option<Outside>,
@@ -301,6 +308,7 @@ impl Assistant {
             store: None,
             folder: None,
             turn: Arc::default(),
+            tries: Arc::default(),
             elsewhere: None,
         };
         Assistant {
@@ -353,6 +361,10 @@ impl Assistant {
             #[cfg(feature = "connect")]
             connection: crate::connect::Connection::default(),
             #[cfg(feature = "connect")]
+            makers_out: crate::connect::Makers::default(),
+            #[cfg(feature = "connect")]
+            makers_for: None,
+            #[cfg(feature = "connect")]
             outside: None,
             #[cfg(feature = "connect")]
             notice: None,
@@ -374,8 +386,12 @@ impl Assistant {
         self.look_for_key();
         self.after_settings();
         #[cfg(feature = "connect")]
-        self.connection
-            .set(self.settings.connect, &mut self.desk, Some(folder));
+        self.connection.set(
+            self.settings.connect,
+            &mut self.desk,
+            Some(folder),
+            &self.makers_out,
+        );
     }
 
     /// `~/.agents/skills`, which agents on a desktop share.
@@ -593,7 +609,7 @@ impl Assistant {
     fn change_making(&mut self, state: &EditorState, action: &str, arguments: &Value) -> Outcome {
         self.making_changed = true;
         let result = match action {
-            "price_making" => return Ok(self.works.price(arguments)),
+            "price_making" => return Ok(self.works.price(state, arguments)),
             "make" => {
                 let works = self.works.clone();
                 let id = self.jobs.begin(works, state, arguments)?;
@@ -603,12 +619,18 @@ impl Assistant {
                 self.jobs.dismiss(number(arguments, "job")?);
                 return Ok(Value::Null);
             }
+            "answer_making" => {
+                let yes = flag(arguments, "yes")?;
+                self.jobs.answer(number(arguments, "job")?, yes);
+                return Ok(Value::Null);
+            }
             "connect_studio" => self.works.connect(arguments),
             "disconnect_studio" => {
                 let chat = self.settings.service.map(Service::id);
                 self.works.disconnect(arguments, chat)
             }
             "switch_making" => self.works.purse.switch(flag(arguments, "on")?),
+            "send_pictures" => self.works.purse.send_pictures(flag(arguments, "on")?),
             "set_making_limit" => {
                 let project = self.project.as_deref().ok_or("save the project first")?;
                 let cents = number(arguments, "cents")?;
@@ -631,6 +653,7 @@ impl Assistant {
         let known = self.works.store.as_ref().map(ModelStore::dir);
         if folder.as_deref() != known {
             self.works.store = state.model_store().ok();
+            self.making_changed = true;
         }
         let makers: Vec<_> = self.works.ready().iter().map(|maker| maker.id()).collect();
         if makers != self.makers {
@@ -639,6 +662,11 @@ impl Assistant {
             self.making_changed = true;
         }
         self.making_changed |= self.jobs.poll(&self.works, state);
+        #[cfg(feature = "connect")]
+        if self.making_changed || self.makers_for != self.project {
+            self.makers_out.set(&self.works, self.project.as_deref());
+            self.makers_for.clone_from(&self.project);
+        }
     }
 
     pub fn making_changed(&mut self) -> bool {
@@ -1033,6 +1061,7 @@ impl Assistant {
             caller: caller.clone(),
             conversation,
             wake: Arc::clone(&self.wake),
+            makers: self.makers_out.clone(),
         });
         match opened {
             Ok(outside) => {
@@ -1441,7 +1470,9 @@ impl Assistant {
             "sign_in" => self.sign_in(),
             "connect_studio"
             | "disconnect_studio"
+            | "answer_making"
             | "dismiss_making"
+            | "send_pictures"
             | "forget_making_notes"
             | "make"
             | "price_making"
@@ -1581,13 +1612,14 @@ impl Assistant {
                 let on = flag(arguments, "on")?;
                 self.change_settings(|settings| settings.connect = on)?;
                 self.connection
-                    .set(on, &mut self.desk, self.folder.as_deref());
+                    .set(on, &mut self.desk, self.folder.as_deref(), &self.makers_out);
                 Ok(Value::Null)
             }
             #[cfg(feature = "connect")]
             "renew_token" => {
                 let folder = self.folder.clone().ok_or("there is no settings folder")?;
-                self.connection.renew(&mut self.desk, &folder);
+                self.connection
+                    .renew(&mut self.desk, &folder, &self.makers_out);
                 self.settings_changed = true;
                 Ok(Value::Null)
             }
@@ -1644,6 +1676,15 @@ impl Assistant {
                     return Ok(Value::Null);
                 }
                 let (answer, given) = match arguments["decision"].as_str() {
+                    // Yes, but not to all of it.
+                    Some("once")
+                        if arguments["without"]
+                            .as_array()
+                            .is_some_and(|own| !own.is_empty()) =>
+                    {
+                        let without: Vec<usize> = read(&arguments["without"])?;
+                        (Answer::Without(without), "once".to_owned())
+                    }
                     Some(decision) => {
                         let known: Decision = read(&arguments["decision"])?;
                         (Answer::Decision(known), decision.to_owned())

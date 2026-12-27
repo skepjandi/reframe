@@ -1,8 +1,8 @@
 import QtQuick
 
 // Something of the agent that waits for the user. Properties: item (the published question).
-// comparable (it is about versions that are still there). Signals: decided(decision) with once,
-// conversation or no; replied(text); compareRequested().
+// comparable (it is about versions that are still there). Signals: decided(decision, without) with once,
+// conversation or no, and which of its parts were left out; replied(text); compareRequested().
 Rectangle {
     id: root
     property var item: ({})
@@ -13,7 +13,15 @@ Rectangle {
     readonly property string title: choice ? asked.question : ChatText.question(asked)
     readonly property var answers: models ? ({ once: qsTr("Downloading"), no: qsTr("Not now"), over: qsTr("No longer needed") }) : ({ once: qsTr("Allowed"), conversation: qsTr("Allowed for this conversation"), no: qsTr("Not allowed"), over: qsTr("No longer needed") })
     property bool comparable: false
-    signal decided(string decision)
+    readonly property var parts: asked.parts || []
+    property var without: []
+    function leaveOut(index, out) {
+        var next = without.filter(function (at) { return at !== index })
+        if (out)
+            next.push(index)
+        without = next
+    }
+    signal decided(string decision, var without)
     signal compareRequested
     signal replied(string text)
 
@@ -99,6 +107,42 @@ Rectangle {
                 maximumLineCount: root.asked.server ? 1000 : 6
             }
         }
+        Repeater {
+            model: root.choice || root.models ? [] : root.parts
+            Column {
+                id: part
+                required property var modelData
+                required property int index
+                readonly property bool wanted: root.without.indexOf(index) < 0
+                width: body.width
+                spacing: Theme.space1
+                Check {
+                    visible: root.parts.length > 1
+                    text: qsTr("%1 of %2").arg(part.index + 1).arg(root.parts.length)
+                    follows: part.wanted
+                    onToggled: on => root.leaveOut(part.index, !on)
+                }
+                Repeater {
+                    model: part.modelData.arguments
+                    Txt {
+                        required property var modelData
+                        width: body.width
+                        text: ChatText.tool(modelData[0]) + ": " + modelData[1]
+                        textFormat: Text.PlainText
+                        muted: true
+                        opacity: part.wanted ? 1 : Theme.disabledOpacity
+                        wrapMode: Text.Wrap
+                        elide: Text.ElideNone
+                    }
+                }
+                SentPictures {
+                    width: body.width
+                    files: part.modelData.pictures
+                    receiver: root.asked.server || ""
+                    opacity: part.wanted ? 1 : Theme.disabledOpacity
+                }
+            }
+        }
         Btn {
             visible: root.comparable
             width: parent.width
@@ -110,9 +154,9 @@ Rectangle {
         Flow {
             width: parent.width
             spacing: Theme.gap
-            Btn { visible: !root.choice; text: root.models ? qsTr("Download") : qsTr("Allow"); variant: "primary"; onActivated: root.decided("once") }
-            Btn { visible: !root.choice && root.asked.may_repeat === true; text: qsTr("Allow for this conversation"); onActivated: root.decided("conversation") }
-            Btn { visible: !root.choice; text: root.models ? qsTr("Not now") : qsTr("Do not allow"); onActivated: root.decided("no") }
+            Btn { visible: !root.choice; text: root.models ? qsTr("Download") : qsTr("Allow"); variant: "primary"; enabled: root.parts.length === 0 || root.without.length < root.parts.length; onActivated: root.decided("once", root.without) }
+            Btn { visible: !root.choice && root.asked.may_repeat === true; text: qsTr("Allow for this conversation"); onActivated: root.decided("conversation", []) }
+            Btn { visible: !root.choice; text: root.models ? qsTr("Not now") : qsTr("Do not allow"); onActivated: root.decided("no", []) }
             Repeater {
                 model: root.choice ? root.asked.options : []
                 Btn {

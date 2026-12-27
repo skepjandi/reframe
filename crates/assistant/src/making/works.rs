@@ -3,10 +3,11 @@
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
-use reframe_agent::generate::{self, Kind, Model, Order, Shape, Studio, Wish};
+use reframe_agent::generate::{self, Kind, Model, Order, Shape, Studio, Task, Wish};
 use reframe_agent::model::{ApiKey, Cancel, Endpoint, ModelError};
 use reframe_audio::library::wav;
 use reframe_core::Made;
@@ -14,12 +15,15 @@ use reframe_generate::picture::{self, Files};
 use reframe_generate::{GenerateError, Progress, speech};
 use reframe_media::encode_png;
 use reframe_neural::models::ModelStore;
-use reframe_session::models::{PAINT_SET, SPEAK_SET};
+use reframe_session::models::{CUTOUT_MODEL, PAINT_SET, SPEAK_SET};
+use reframe_session::remake::{Landing, Site, Source, Want};
+use reframe_session::state::EditorState;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
 use super::device::Engine;
+use super::pictures::{Finish, Ready};
 use super::purse::{OwnServer, Purse, money};
 use super::{Outcome, now, pace};
 use crate::secrets::SecretStore;
@@ -60,6 +64,10 @@ const HERE: [Can; 2] = [
         seconds: None,
         style: false,
         most: generate::MAX_PROMPT,
+        tasks: &[],
+        references: 0,
+        sizes: false,
+        see_through: false,
     },
     Can {
         kind: Kind::Picture,
@@ -70,6 +78,17 @@ const HERE: [Can; 2] = [
         seconds: None,
         style: false,
         most: 1_500,
+        tasks: &[
+            Task::New,
+            Task::Cutout,
+            Task::Change,
+            Task::Fill,
+            Task::Extend,
+        ],
+        // The picture that is changed is one of them.
+        references: picture::MOST_REFERENCES - 1,
+        sizes: true,
+        see_through: false,
     },
 ];
 
@@ -85,6 +104,12 @@ pub(crate) struct Can {
     pub seconds: Option<(u32, u32)>,
     pub style: bool,
     pub most: usize,
+    /// Of a picture.
+    pub tasks: &'static [Task],
+    pub references: usize,
+    /// Whether it makes any size, and not only its shapes.
+    pub sizes: bool,
+    pub see_through: bool,
 }
 
 impl Can {
@@ -98,6 +123,10 @@ impl Can {
             seconds: model.seconds,
             style: model.style,
             most: model.max_prompt,
+            tasks: model.tasks(),
+            references: model.painting.map_or(0, |own| own.references),
+            sizes: model.painting.is_some(),
+            see_through: model.painting.is_some_and(|own| own.see_through),
         }
     }
 
@@ -112,6 +141,9 @@ impl Can {
             "seconds": self.seconds,
             "style": self.style,
             "most": self.most,
+            "tasks": self.tasks,
+            "references": self.references,
+            "sizes": self.sizes,
         })
     }
 }
@@ -147,7 +179,8 @@ impl Maker {
         !matches!(self, Maker::Studio(_))
     }
 
-    pub fn can(self) -> Vec<Can> {
+    /// What it could do. What it may is [`Works::can`].
+    fn all_it_can(self) -> Vec<Can> {
         match self {
             Maker::Speaker => vec![HERE[0]],
             Maker::Painter => vec![HERE[1]],
@@ -162,24 +195,70 @@ impl Maker {
 struct Asking {
     maker: String,
     wish: Wish,
+    #[serde(default)]
+    site: Site,
     /// The price that was shown.
     #[serde(default)]
     cents: u64,
+    /// How many to choose from.
+    #[serde(default = "one")]
+    count: u32,
 }
+
+fn one() -> u32 {
+    1
+}
+
+/// The most answers to one wish.
+const MOST_ANSWERS: u32 = 4;
 
 pub(crate) struct Asked {
     pub maker: Maker,
     pub wish: Wish,
+    pub site: Site,
+    /// Of all of them.
     pub cents: u64,
+    pub count: u32,
+}
+
+/// What of a design a task needs.
+pub(crate) fn want(task: Task) -> Want {
+    match task {
+        Task::New | Task::Cutout => Want::New,
+        Task::Change => Want::Change,
+        Task::Fill => Want::Fill,
+        Task::Extend => Want::Extend,
+        Task::Split => Want::Split,
+        Task::Enlarge => Want::Enlarge,
+    }
+}
+
+/// What the project has to say to a wish.
+pub(crate) fn source(state: &EditorState, wish: &Wish, site: &Site) -> Outcome<Option<Source>> {
+    if wish.kind != Kind::Picture {
+        return match *site == Site::default() {
+            true => Ok(None),
+            false => Err("only a picture has a place in a design".to_owned()),
+        };
+    }
+    let source = state.source(want(wish.task), site);
+    source.map(Some).map_err(|error| error.to_string())
 }
 
 impl Asked {
     pub fn read(arguments: &Value) -> Outcome<Asked> {
         let asking = Asking::deserialize(arguments).map_err(|error| error.to_string())?;
+        let count = match (asking.wish.kind, asking.count) {
+            (Kind::Picture, count) if (1..=MOST_ANSWERS).contains(&count) => count,
+            (_, 1) => 1,
+            _ => return Err(format!("1 to {MOST_ANSWERS} pictures can be made at once")),
+        };
         Ok(Asked {
             maker: Maker::from_id(&asking.maker).ok_or("nobody has this name")?,
             wish: asking.wish,
+            site: asking.site,
             cents: asking.cents,
+            count,
         })
     }
 }
@@ -192,9 +271,28 @@ fn studio(arguments: &Value) -> Outcome<Studio> {
 /// A wish that can be carried out.
 #[derive(Debug)]
 pub(crate) enum Plan {
-    Speak { voice: String, words: String },
-    Paint(picture::Order),
+    Speak {
+        voice: String,
+        words: String,
+    },
+    /// `asked` is what the user wrote.
+    Paint {
+        order: picture::Order,
+        /// As much work as it, without its pictures.
+        outline: picture::Order,
+        asked: String,
+        task: Task,
+    },
     Order(Order),
+}
+
+/// A wish with all that belongs to it.
+pub(crate) struct Work {
+    pub plan: Plan,
+    /// The exact size a new picture gets.
+    pub size: Option<[u32; 2]>,
+    /// Of a picture.
+    pub source: Option<Source>,
 }
 
 impl Plan {
@@ -208,7 +306,7 @@ impl Plan {
     pub fn kind(&self) -> Kind {
         match self {
             Plan::Speak { .. } => Kind::VoiceOver,
-            Plan::Paint(_) => Kind::Picture,
+            Plan::Paint { .. } => Kind::Picture,
             Plan::Order(order) => order.kind(),
         }
     }
@@ -216,8 +314,16 @@ impl Plan {
     pub fn words(&self) -> &str {
         match self {
             Plan::Speak { words, .. } => words,
-            Plan::Paint(order) => &order.prompt,
+            Plan::Paint { asked, .. } => asked,
             Plan::Order(order) => &order.wish().prompt,
+        }
+    }
+
+    pub fn task(&self) -> Task {
+        match self {
+            Plan::Speak { .. } => Task::New,
+            Plan::Paint { task, .. } => *task,
+            Plan::Order(order) => order.wish().task,
         }
     }
 
@@ -225,7 +331,7 @@ impl Plan {
     pub fn told(&self) -> Value {
         match self {
             Plan::Speak { voice, words } => json!({ "voice": voice, "prompt": words }),
-            Plan::Paint(order) => {
+            Plan::Paint { order, .. } => {
                 let size = format!("{} x {}", order.width, order.height);
                 json!({ "size": size, "prompt": order.prompt })
             }
@@ -234,14 +340,21 @@ impl Plan {
     }
 }
 
+/// Pictures with their sizes, in pixels. A sound or a video has none.
+pub(super) type Pictured = Vec<(PathBuf, [u32; 2])>;
+
 /// A file that is not in the project yet. Give it to [`Works::settle`].
 #[must_use]
 pub(crate) struct Fresh {
-    pub file: PathBuf,
+    /// With the size of a picture. Several when one was taken apart.
+    pub files: Pictured,
+    pub landing: Landing,
+    /// What is not as it was asked for.
+    pub note: Option<&'static str>,
     pub made: Made,
     pub cents: u64,
     /// In the purse.
-    number: Option<u64>,
+    numbers: Vec<u64>,
 }
 
 /// Everything that is needed to make something. Copies share it.
@@ -255,8 +368,21 @@ pub(crate) struct Works {
     pub folder: Option<PathBuf>,
     /// The models here fill the memory, so one works at a time.
     pub turn: Arc<Mutex<()>>,
+    /// Counts pictures, so that no two begin alike.
+    pub tries: Arc<AtomicU64>,
     /// Instead of the address of a service, in tests.
     pub elsewhere: Option<String>,
+}
+
+impl Fresh {
+    /// Several answers to one wish become one.
+    pub fn with(mut self, other: Fresh) -> Fresh {
+        self.files.extend(other.files);
+        self.numbers.extend(other.numbers);
+        self.cents += other.cents;
+        self.note = self.note.or(other.note);
+        self
+    }
 }
 
 impl Works {
@@ -282,14 +408,28 @@ impl Works {
     }
 
     /// What it would cost, or `problem`, for the panel. It asks while the user still writes.
-    pub fn price(&self, arguments: &Value) -> Value {
-        let asked = Asked::read(arguments);
-        match asked.and_then(|asked| self.plan(asked.maker, asked.wish)) {
-            Ok(plan) => json!({
-                "cents": plan.cents(),
-                "sent": plan.told(),
-                "takes": self.takes(&plan),
-            }),
+    pub fn price(&self, state: &EditorState, arguments: &Value) -> Value {
+        let work = Asked::read(arguments).and_then(|asked| {
+            let source = source(state, &asked.wish, &asked.site)?;
+            let work = self.work(asked.maker, asked.wish, source)?;
+            Ok((work.plan, u64::from(asked.count)))
+        });
+        match work {
+            Ok((plan, count)) => {
+                let takes = self.takes(&plan);
+                let pictures = match &plan {
+                    Plan::Order(order) => order.sent(),
+                    _ => 0,
+                };
+                #[expect(clippy::cast_precision_loss)]
+                let takes = takes.map(|takes| takes * count as f64);
+                json!({
+                    "cents": plan.cents() * count,
+                    "sent": plan.told(),
+                    "pictures": pictures,
+                    "takes": takes,
+                })
+            }
             Err(problem) => json!({ "problem": problem }),
         }
     }
@@ -297,7 +437,7 @@ impl Works {
     /// Seconds, when something like it was made on this device before.
     fn takes(&self, plan: &Plan) -> Option<f64> {
         match (plan, &self.folder) {
-            (Plan::Paint(order), Some(folder)) => pace::seconds(folder, order.work()),
+            (Plan::Paint { outline, .. }, Some(folder)) => pace::seconds(folder, outline.work()),
             _ => None,
         }
     }
@@ -385,11 +525,12 @@ impl Works {
                 "id": maker.id(),
                 "name": maker.name(),
                 "here": maker.is_here(),
-                "can": maker.can().iter().map(Can::json).collect::<Vec<_>>(),
+                "can": self.can(maker).iter().map(Can::json).collect::<Vec<_>>(),
             })
         });
         json!({
             "on": told.on,
+            "pictures": told.pictures,
             "cents": told.cents,
             "limit": told.limit,
             "notes": told.notes,
@@ -398,9 +539,79 @@ impl Works {
         })
     }
 
+    /// What it can do now: a service that gets no pictures does only what needs none, and nothing is cut out
+    /// without the model for that.
+    pub fn can(&self, maker: Maker) -> Vec<Can> {
+        let mut can = maker.all_it_can();
+        let closed = !maker.is_here() && !self.purse.sends_pictures();
+        for can in &mut can {
+            if closed {
+                can.references = 0;
+            }
+            let cuts = can.see_through || self.has_cutout();
+            can.tasks = match (can.tasks, closed, cuts) {
+                (&[], ..) => &[],
+                (_, true, true) => &[Task::New, Task::Cutout],
+                (_, true, false) | (&[Task::New, Task::Cutout], _, false) => &[Task::New],
+                ([Task::New, Task::Cutout, rest @ ..], _, false) if !rest.is_empty() => NO_CUTOUTS,
+                (all, ..) => all,
+            };
+        }
+        can
+    }
+
+    pub fn has_cutout(&self) -> bool {
+        let store = self.store.as_ref();
+        store.is_some_and(|store| store.path(CUTOUT_MODEL).is_ok())
+    }
+
     /// # Errors
     /// What to change, in words for whoever asked.
-    pub fn plan(&self, maker: Maker, mut wish: Wish) -> Outcome<Plan> {
+    pub fn work(&self, maker: Maker, mut wish: Wish, source: Option<Source>) -> Outcome<Work> {
+        let base = source.as_ref().and_then(Source::size);
+        if wish.kind == Kind::Picture {
+            wish.references = source.as_ref().map_or(0, Source::references);
+            wish.fits_in = source.as_ref().is_some_and(Source::has_scene);
+            if base.is_some() && (wish.size.is_some() || wish.shape.is_some()) {
+                return Err("the picture keeps its size; leave out `size` and `shape`".to_owned());
+            }
+            let sends = base.is_some() || wish.references > 0;
+            if sends && !maker.is_here() && !self.purse.sends_pictures() {
+                return Err(CLOSED.to_owned());
+            }
+            let mut can = self.can(maker).into_iter();
+            let own = can.find(|can| {
+                can.kind == wish.kind && wish.model.as_deref().is_none_or(|own| own == can.model)
+            });
+            if wish.task == Task::Cutout
+                && own.is_some_and(|own| !own.see_through)
+                && !self.has_cutout()
+            {
+                return Err(NO_CUTOUT.to_owned());
+            }
+            let wanted = source.as_ref().and_then(|source| source.wanted);
+            // One that makes only its own shapes fills the box as well as it can.
+            let sizes = own.is_some_and(|own| own.sizes);
+            if let Some([w, h]) = wanted.filter(|_| !sizes && wish.shape.is_none()) {
+                let ratio = f64::from(w) / f64::from(h);
+                wish.shape = Some(match ratio {
+                    ratio if ratio > 1.3 => Shape::Wide,
+                    ratio if ratio < 0.77 => Shape::Tall,
+                    _ => Shape::Square,
+                });
+            }
+            let wanted = wanted.filter(|_| sizes && wish.shape.is_none());
+            wish.size = base.or(wish.size).or(wanted);
+        }
+        let size = wish.size.filter(|_| base.is_none());
+        Ok(Work {
+            size,
+            plan: self.plan(maker, wish)?,
+            source,
+        })
+    }
+
+    fn plan(&self, maker: Maker, mut wish: Wish) -> Outcome<Plan> {
         if let Maker::Studio(studio) = maker {
             if studio == Studio::Server && wish.model.as_ref().is_none_or(String::is_empty) {
                 let server = self.purse.server().unwrap_or_default();
@@ -412,11 +623,16 @@ impl Works {
             }
             return Order::new(studio, wish).map(Plan::Order);
         }
-        let Some(can) = maker.can().into_iter().find(|can| can.kind == wish.kind) else {
+        let Some(can) = self
+            .can(maker)
+            .into_iter()
+            .find(|can| can.kind == wish.kind)
+        else {
             return Err("this one makes something else".to_owned());
         };
         let letters = wish.prompt.chars().count();
-        if wish.prompt.trim().is_empty() || letters > can.most {
+        let silent = wish.kind == Kind::Picture && wish.task.has_mask();
+        if (wish.prompt.trim().is_empty() && !silent) || letters > can.most {
             let most = can.most;
             return Err(format!("it needs 1 to {most} letters; there are {letters}"));
         }
@@ -434,16 +650,32 @@ impl Works {
                 Ok(Plan::Speak { voice, words })
             }
             _ => {
-                let (width, height) = size(wish.shape.unwrap_or_default());
+                if !can.tasks.contains(&wish.task) || wish.references > can.references {
+                    return Err("the model on this device cannot do this yet".to_owned());
+                }
+                let shape = wish.shape.unwrap_or_default();
+                let (width, height) = wish.size.map_or_else(|| size(shape), size_like);
                 let order = picture::Order {
-                    prompt: wish.prompt,
+                    // The model has words of its own around a change or a gap.
+                    prompt: match wish.task.has_picture() {
+                        true => wish.prompt.trim().to_owned(),
+                        false => generate::words(wish.task, &wish.prompt, 0, false),
+                    },
                     width,
                     height,
                     seed: now(),
                     ..picture::Order::default()
                 };
-                order.check().map_err(|error| error.to_string())?;
-                Ok(Plan::Paint(order))
+                if !wish.task.has_picture() {
+                    order.check().map_err(|error| error.to_string())?;
+                }
+                let outline = outline(&order, wish.task, wish.references);
+                Ok(Plan::Paint {
+                    order,
+                    outline,
+                    asked: wish.prompt,
+                    task: wish.task,
+                })
             }
         }
     }
@@ -454,16 +686,18 @@ impl Works {
     /// What went wrong, and whether it may have been charged.
     pub fn make(
         &self,
-        plan: &Plan,
+        ready: &Ready,
         project: &Path,
         cancel: &Cancel,
         progress: &mut Progress<'_>,
     ) -> Outcome<Fresh> {
+        let (plan, finish) = (&ready.plan, &ready.finish);
         if let Plan::Order(order) = plan {
-            return self.order(order, project, cancel);
+            return self.order(order, finish, project, cancel);
         }
         let _turn = self.wait_for_turn(cancel)?;
         let mut watched = |done: f32| progress(done) && !cancel.is_cancelled();
+        let mut seed = None;
         let (bytes, set) = match plan {
             Plan::Speak { voice, words } => {
                 let voice = self.file(&format!("kokoro-{}", voice.to_ascii_lowercase()))?;
@@ -471,7 +705,13 @@ impl Works {
                 let audio = self.engine.speak(&model, &voice, words, &mut watched);
                 (wav(&audio.map_err(said)?), SPEAK_SET)
             }
-            Plan::Paint(order) => {
+            Plan::Paint { order, .. } => {
+                // Each answer to a wish is another one.
+                let order = &picture::Order {
+                    seed: order.seed + self.tries.fetch_add(1, Ordering::Relaxed),
+                    ..order.clone()
+                };
+                seed = Some(order.seed);
                 let files = Files {
                     encoder: self.file("qwen3-4b-q4")?,
                     transformer: self.file("flux-2-klein-4b-q4")?,
@@ -494,17 +734,22 @@ impl Works {
             Some((set.name.clone(), manifest.get(manifest.first_of(set)?)?))
         });
         let (model, entry) = entry.ok_or(GONE)?;
+        let raw = self.keep(plan.kind(), &bytes)?;
+        let (files, note) = self.finish(finish, &[raw])?;
         Ok(Fresh {
-            file: self.keep(plan.kind(), &bytes)?,
             made: Made {
+                how: finish.how(plan.task(), &files, seed),
                 by: HERE_NAME.to_owned(),
                 model,
                 prompt: plan.words().to_owned(),
                 at: now(),
                 terms: entry.license_url.clone(),
             },
+            files,
+            landing: finish.landing.clone(),
+            note,
             cents: 0,
-            number: None,
+            numbers: Vec::new(),
         })
     }
 
@@ -535,7 +780,13 @@ impl Works {
         Endpoint::parse(&address).map_err(|error| error.to_string())
     }
 
-    fn order(&self, order: &Order, project: &Path, cancel: &Cancel) -> Outcome<Fresh> {
+    fn order(
+        &self,
+        order: &Order,
+        finish: &Finish,
+        project: &Path,
+        cancel: &Cancel,
+    ) -> Outcome<Fresh> {
         let studio = order.studio();
         let key = self.secrets.get(studio.id()).ok().flatten();
         let key = key.and_then(|key| ApiKey::new(&**key).ok());
@@ -570,23 +821,29 @@ impl Works {
             }
         };
         let cents = bytes.cents.unwrap_or(cents);
-        let kept = self.keep(order.kind(), &bytes.bytes);
-        let file = kept.inspect_err(|error| {
+        let answers = [&bytes.bytes].into_iter().chain(&bytes.more);
+        let kept = answers.map(|bytes| self.keep(order.kind(), bytes));
+        let kept: Outcome<Vec<_>> = kept.collect();
+        let kept = kept.and_then(|raw| self.finish(finish, &raw));
+        let (files, note) = kept.inspect_err(|error| {
             // It was paid for either way, and that is told even if it cannot be written down.
             let note = (cents > 0).then(|| format!("{what} was paid for, but {error}"));
             let _ = self.purse.end(number, Some(cents), note);
         })?;
         Ok(Fresh {
-            file,
             made: Made {
+                how: finish.how(order.wish().task, &files, None),
                 by: studio.name().to_owned(),
                 model: what.to_owned(),
                 prompt: order.wish().prompt.clone(),
                 at: now(),
                 terms: studio.terms().unwrap_or_default().to_owned(),
             },
+            files,
+            landing: finish.landing.clone(),
+            note,
             cents,
-            number: Some(number),
+            numbers: vec![number],
         })
     }
 
@@ -594,25 +851,41 @@ impl Works {
     pub fn settle(&self, fresh: Fresh, problem: Option<&str>) {
         if problem.is_none() {
             // The project has its own copy.
-            let _ = fs::remove_file(&fresh.file);
+            for (file, _) in &fresh.files {
+                let _ = fs::remove_file(file);
+            }
         }
-        let Some(number) = fresh.number else {
-            return;
-        };
         let note = problem.map(|problem| {
-            let (model, file) = (&fresh.made.model, fresh.file.display());
+            let file = fresh
+                .files
+                .first()
+                .map(|(file, _)| file.display().to_string());
+            let (model, file) = (&fresh.made.model, file.unwrap_or_default());
             format!("{model} was paid for but is not in the project: {problem}. The file is {file}")
         });
-        // The file matters more than the record.
-        let _ = self.purse.end(number, Some(fresh.cents), note);
+        for (at, number) in fresh.numbers.iter().enumerate() {
+            // The sum is written down with the first. The file matters more than the record.
+            let first = at == 0;
+            let (cents, note) = (
+                if first { fresh.cents } else { 0 },
+                note.clone().filter(|_| first),
+            );
+            let _ = self.purse.end(*number, Some(cents), note);
+        }
     }
 
-    /// Writes the file, if it is what was asked for by its content.
-    fn keep(&self, wanted: Kind, bytes: &[u8]) -> Outcome<PathBuf> {
-        let ending = kind_of_file(bytes).ok_or("what came back is no picture, sound or video")?;
+    /// The folder for files that are not in a project.
+    pub(super) fn waiting_room(&self) -> Outcome<PathBuf> {
         let folder = self.folder.clone().unwrap_or_else(std::env::temp_dir);
         let folder = folder.join(FOLDER);
         fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+        Ok(folder)
+    }
+
+    /// Writes the file, if it is what was asked for by its content.
+    pub(super) fn keep(&self, wanted: Kind, bytes: &[u8]) -> Outcome<PathBuf> {
+        let ending = kind_of_file(bytes).ok_or("what came back is no picture, sound or video")?;
+        let folder = self.waiting_room()?;
         let name = wanted.id().replace('_', "-");
         // Several can be made in one second.
         let file = tempfile::Builder::new()
@@ -629,11 +902,47 @@ impl Works {
 }
 
 const GONE: &str = "the model is not on this device any more; the user can download it again";
+const CLOSED: &str = "pictures may not be sent to services; the user can allow it under Generate, Models and services, and is then asked each time";
+const NO_CUTOUT: &str = "this one leaves the ground behind the thing, and the model that cuts it away is not on this device; the user can download it";
 /// Who made it, when nobody else did.
 const HERE_NAME: &str = "This device";
 
 fn said(error: GenerateError) -> String {
     error.to_string()
+}
+
+/// What the model here can make of these proportions, in as many pixels as it always makes.
+fn size_like([w, h]: [u32; 2]) -> (usize, usize) {
+    let (wide, high) = size(Shape::Wide);
+    let pixels = (wide * high) as f64;
+    let ratio = (f64::from(w) / f64::from(h)).clamp(0.25, 4.0);
+    let side = |side: f64| ((side / 16.0).round() as usize * 16).max(256);
+    (side((pixels * ratio).sqrt()), side((pixels / ratio).sqrt()))
+}
+
+/// The tasks of the model here without the one that cuts things out.
+const NO_CUTOUTS: &[Task] = &[Task::New, Task::Change, Task::Fill, Task::Extend];
+
+/// The same order with the sizes of its pictures and nothing in them, to work out how long it takes.
+fn outline(order: &picture::Order, task: Task, references: usize) -> picture::Order {
+    let empty = |width, height| picture::Picture {
+        width,
+        height,
+        rgb: Vec::new(),
+    };
+    let own = || empty(order.width, order.height);
+    let mut like = vec![empty(1_024, 1_024); references];
+    if task == Task::Change {
+        like.insert(0, own());
+    }
+    picture::Order {
+        references: like,
+        gap: task.has_mask().then(|| picture::Gap {
+            picture: own(),
+            mask: Vec::new(),
+        }),
+        ..order.clone()
+    }
 }
 
 /// In pixels. A processor alone takes many minutes for the larger ones.
