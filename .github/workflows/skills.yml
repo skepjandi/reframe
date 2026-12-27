@@ -1,0 +1,79 @@
+name: Community skills
+
+# Looks once a week whether the skills that others wrote (crates/skills/community/sources.toml) have changed. When
+# they have, the new texts are on the branch `bot/community-skills`, and an issue links to the difference.
+#
+# It merges nothing: these texts are instructions for the agent, and an installed app loads them from `main`.
+# A person reads the difference and opens the pull request, which also starts CI for it.
+
+on:
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: community-skills
+  cancel-in-progress: false
+
+jobs:
+  look:
+    name: Look for newer versions
+    if: github.repository == 'skepjandi/reframe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust, the version in rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          prefix-key: v1-rust
+      - name: Load the newest texts
+        run: cargo xtask skills
+      - name: Push them and say so
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: bot/community-skills
+          TITLE: Community skills have newer versions
+        run: |
+          set -euo pipefail
+          git add -A crates/skills
+          if git diff --cached --quiet; then
+            echo "Nothing is newer"
+            exit 0
+          fi
+          if git fetch --quiet origin "$BRANCH" && git diff --cached --quiet FETCH_HEAD -- crates/skills; then
+            echo "The branch has these texts already"
+            exit 0
+          fi
+          files="$(git diff --cached --name-only -- crates/skills/community | sed 's/^/- /')"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --quiet -m "chore(agent): newer community skills"
+          git push --force origin "HEAD:refs/heads/$BRANCH"
+
+          body="$RUNNER_TEMP/body.md"
+          {
+            echo "The authors have changed:"
+            echo
+            echo "$files"
+            echo
+            echo "Read the difference: the agent will do what these texts say. Look for orders that have nothing to do"
+            echo "with the skill, for addresses, and for programs or services it wants to have used."
+            echo
+            echo "[Read it and open the pull request](https://github.com/$REPO/compare/main...$BRANCH?expand=1)."
+            echo "Once it is merged, installed apps load it when they look for newer versions."
+          } > "$body"
+          issue="$(gh issue list --repo "$REPO" --state open --search "\"$TITLE\" in:title" --json number --jq '.[0].number // empty')"
+          if [ -n "$issue" ]; then
+            gh issue edit "$issue" --repo "$REPO" --body-file "$body"
+          else
+            gh issue create --repo "$REPO" --title "$TITLE" --body-file "$body" --label agent
+          fi

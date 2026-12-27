@@ -20,6 +20,7 @@ path = "src/main.rs"
 clap.workspace = true
 image = { version = "0.25", default-features = false, features = ["png"] }
 reframe-core = { path = "../core", features = ["schema"] }
+reframe-skills = { path = "../skills" }
 reframe-update = { path = "../update" }
 # Signs releases with the same library the updater checks them with.
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys", "alloc", "ring-sig-verify"] }

@@ -17,6 +17,8 @@ Third-party software keeps its own licences:
   pronunciations are from the CMU Pronouncing Dictionary (Carnegie Mellon University, BSD-2-Clause).
 - **Fonts, icons, effects, sounds, LUTs and models** bundled with the app carry their own licences, recorded
   with their source (for example `crates/app/assets/icons/LICENSE`).
+- **Skills by others** for the agent are under the MIT licence; each has its author's licence beside it
+  (`crates/skills/community/`).
 
 Every package carries the full texts in its `licenses/` folder, and the app shows them under **More actions,
 Licences**. `cargo xtask licenses` writes that folder from `Cargo.lock`, `vendor/ffmpeg.toml` and the bundled

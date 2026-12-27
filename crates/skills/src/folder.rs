@@ -1,5 +1,6 @@
 //! Reads a skill from its folder: text only, within limits, and never through a link.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Read};
 use std::path::Path;
@@ -40,6 +41,8 @@ pub enum Refusal {
     NotText,
     #[error("it is a link to another place")]
     Link,
+    #[error("it has letters that nobody can see")]
+    Hidden,
     #[error("it could not be read: {0}")]
     Unreadable(String),
 }
@@ -78,6 +81,27 @@ impl Pack {
             return Err(Refusal::TooLong);
         }
         Pack::new(text.to_owned(), Vec::new(), false, folder)
+    }
+
+    /// A skill whose files are at hand, by path.
+    pub(crate) fn from_files(
+        files: &BTreeMap<String, String>,
+        name: &str,
+    ) -> Result<Pack, Refusal> {
+        let text = files.get(MAIN).ok_or(Refusal::NoMain)?;
+        let total: usize = files.values().map(String::len).sum();
+        if files.values().any(|text| text.len() as u64 > MAX_FILE) {
+            return Err(Refusal::TooLong);
+        }
+        if files.len() > MAX_FILES || total as u64 > MAX_TOTAL {
+            return Err(Refusal::TooMuch);
+        }
+        let others = files.iter().filter(|(path, _)| *path != MAIN);
+        let others = others.map(|(path, text)| File {
+            path: path.clone(),
+            text: text.clone(),
+        });
+        Pack::new(text.clone(), others.collect(), false, Some(name))
     }
 
     fn new(

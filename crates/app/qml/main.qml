@@ -2298,6 +2298,7 @@ ApplicationWindow {
         skills: win.agentSettings.skills
         problem: win.agentSettings.skill_problem
         canDraft: win.agentStatus.ready === "ready" && !win.agentStatus.working && chatStore.rows.count > 0
+        keepsNew: win.agentSettings.skill_updates === true
         run: win.agent
     }
     VectorDialog {

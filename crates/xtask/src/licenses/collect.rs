@@ -7,7 +7,7 @@ use super::{Entry, Kind, from_manifest, io, library_stems, licences, readme, wri
 use crate::build::Layout;
 use crate::error::XtaskError;
 use crate::manifest::Manifest;
-use crate::platform;
+use crate::{platform, skills};
 
 /// Where `cargo xtask ffmpeg` keeps the licence texts of what it built, one folder per component.
 pub const FFMPEG_TEXTS: &str = "share/licenses";
@@ -65,6 +65,7 @@ pub fn collect(
     for (name, licence, kind, folder) in BUNDLED {
         entries.push(bundled(name, licence, *kind, &root.join(folder))?);
     }
+    entries.extend(community_skills(root)?);
     let allowed = Allowed::parse(&read(root.join("deny.toml"))?)?;
     let metadata = crates::metadata(root, target)?;
     entries.extend(crates::entries(&metadata, &allowed, &spdx, work.path())?);
@@ -80,6 +81,24 @@ pub fn collect(
         &readme(target, qt_version, &manifest.ffmpeg),
     )?;
     Ok(count)
+}
+
+fn community_skills(root: &Path) -> Result<Vec<Entry>, XtaskError> {
+    let packed = skills::packed(root)?;
+    let entries = packed.skills.into_iter().map(|skill| Entry {
+        kind: Kind::Asset,
+        texts: vec![
+            root.join(skills::FOLDER)
+                .join(&skill.name)
+                .join(skills::NOTICE),
+        ],
+        name: format!("Skill {}", skill.name),
+        version: skill.commit,
+        license: skill.license,
+        source: format!("https://github.com/{}", skill.repository),
+        libraries: Vec::new(),
+    });
+    Ok(entries.collect())
 }
 
 fn app(root: &Path) -> Entry {

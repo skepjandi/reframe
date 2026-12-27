@@ -24,7 +24,7 @@ use reframe_outside::{
 };
 use reframe_session::state::EditorState;
 use reframe_session::versions::PICTURES;
-use reframe_skills::hand;
+use reframe_skills::{ADDRESS, MAX_BYTES, hand};
 use reframe_tools::desk::{Answer, Caller, Desk, Wake};
 use reframe_tools::policy::{Decision, Mode, Policy};
 use reframe_tools::{OFFER, Tool, export};
@@ -34,7 +34,7 @@ use zeroize::Zeroizing;
 
 use crate::chat::Chat;
 use crate::context;
-use crate::making::{ForAgent, Jobs, Making, OnDevice, Purse, Works};
+use crate::making::{ForAgent, Jobs, Making, OnDevice, Purse, Works, now};
 #[cfg(feature = "connect")]
 use crate::outside::{self, Heard, Opening, Outside};
 use crate::provider::{Chosen, Gate, Rules};
@@ -59,6 +59,8 @@ const ROOM: Room = if cfg!(any(target_os = "ios", target_os = "android")) {
 };
 const MAX_MESSAGE: usize = 50_000;
 const MAX_SKILL: usize = 64 * 1024;
+/// Newer community skills are looked for this often by themselves, in seconds.
+const SKILLS_EVERY: u64 = 24 * 60 * 60;
 
 /// Every action [`Assistant::act`] knows.
 pub const ACTIONS: &[&str] = &[
@@ -125,6 +127,7 @@ pub const ACTIONS: &[&str] = &[
     "set_price",
     "set_reviews",
     "set_sending",
+    "set_skill_updates",
     "set_versions",
     "show_skill",
     "sign_in",
@@ -143,6 +146,7 @@ pub const ACTIONS: &[&str] = &[
     "trust_server_tool",
     "trust_skill",
     "undo_turn",
+    "update_skills",
 ];
 
 /// What a thread worked out for the settings.
@@ -155,6 +159,8 @@ enum Done {
     Server(String, Result<Option<Vec<OutsideTool>>, OutsideError>),
     /// The text of a skill, or why there is none.
     Skill(Result<String, String>),
+    /// The newest community skills, and whether the user asked for them just now.
+    Community(bool, Result<String, String>),
 }
 
 /// What the agent and its helpers say from their threads.
@@ -392,6 +398,10 @@ impl Assistant {
             Some(folder),
             &self.makers_out,
         );
+        let since = now().saturating_sub(self.settings.skills_checked);
+        if self.settings.skill_updates && since >= SKILLS_EVERY {
+            self.update_skills(false);
+        }
     }
 
     /// `~/.agents/skills`, which agents on a desktop share.
@@ -588,6 +598,7 @@ impl Assistant {
             "agent": self.own_agent(),
             "skills": self.skills.json(),
             "skill_problem": self.problem,
+            "skill_updates": self.settings.skill_updates,
             "servers": self.servers.json(self.project.as_deref()),
             "notes": self.notes.all(),
         })
@@ -822,6 +833,15 @@ impl Assistant {
                 self.problem = result.as_ref().err().cloned();
                 self.skills.arrived(result.ok());
             }
+            Done::Community(asked, result) => match self.skills.newer_arrived(result) {
+                Ok(changed) => {
+                    self.outdated |= changed;
+                    // Not written down, it is only looked for again at the next start.
+                    let _ = self.change_settings(|settings| settings.skills_checked = now());
+                }
+                Err(error) if asked => self.problem = Some(error),
+                Err(_) => {}
+            },
             Done::SignedIn(result) => {
                 self.signing = None;
                 match result {
@@ -1894,6 +1914,19 @@ impl Assistant {
                     text.map_err(|error| error.to_string())
                 })
             }
+            "update_skills" => {
+                self.update_skills(true);
+                Ok(Value::Null)
+            }
+            "set_skill_updates" => {
+                let on = flag(arguments, "on")?;
+                self.change_settings(|settings| settings.skill_updates = on)?;
+                self.settings_changed = true;
+                if on {
+                    self.update_skills(true);
+                }
+                Ok(Value::Null)
+            }
             "draft_skill" => {
                 self.refuse_while_working()?;
                 if self.readiness() != "ready" {
@@ -1970,6 +2003,23 @@ impl Assistant {
         self.settings_changed = true;
         self.on_thread(name, move || Done::Skill(work()));
         Ok(Value::Null)
+    }
+
+    /// Loads the collection of community skills that reframe's repository has now. Nothing is sent but
+    /// the request.
+    fn update_skills(&mut self, asked: bool) {
+        if self.skills.is_updating() {
+            return;
+        }
+        if asked {
+            self.problem = None;
+        }
+        self.skills.look_for_newer();
+        self.settings_changed = true;
+        self.on_thread("skill-update", move || {
+            let text = fetch_text(ADDRESS, MAX_BYTES, &Cancel::new());
+            Done::Community(asked, text.map_err(|error| error.to_string()))
+        });
     }
 
     fn refuse_while_working(&self) -> Result<(), String> {

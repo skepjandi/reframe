@@ -2,11 +2,13 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::Serialize;
 
 use crate::built_in;
 use crate::choices::Choices;
+use crate::community::{Community, Entry};
 use crate::folder::{Pack, Refusal};
 
 /// Skill folders of one place. More are left out, which is said.
@@ -22,6 +24,8 @@ pub enum Source {
     Project,
     /// Part of reframe.
     BuiltIn,
+    /// Written by others for many programs, read here, and part of reframe: [`Community`].
+    Community,
     /// `~/.agents/skills`, which many agents share.
     Shared,
 }
@@ -32,6 +36,7 @@ impl Source {
             Source::Mine => "mine",
             Source::Project => "project",
             Source::BuiltIn => "built-in",
+            Source::Community => "community",
             Source::Shared => "shared",
         }
     }
@@ -60,6 +65,8 @@ pub struct Skill {
     /// It brings programs, which reframe does not run.
     pub scripts: bool,
     pub license: Option<String>,
+    /// Who wrote it, for [`Source::Community`]: `owner/name` on GitHub.
+    pub origin: Option<String>,
     pub compatibility: Option<String>,
     /// Mistakes that were forgiven.
     pub notes: Vec<String>,
@@ -96,6 +103,8 @@ pub struct Places {
     pub shared: Option<PathBuf>,
     /// The folder of the open project.
     pub project: Option<PathBuf>,
+    /// The app's settings, where newer [`Source::Community`] skills are kept.
+    pub settings: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -111,6 +120,7 @@ pub enum NotFound {
 pub struct Library {
     skills: Vec<Skill>,
     refused: Vec<Refused>,
+    community: Arc<Vec<Entry>>,
 }
 
 impl Library {
@@ -121,11 +131,20 @@ impl Library {
 
     /// Reads all places again.
     pub fn read(places: &Places, choices: &Choices) -> Library {
-        let mut library = Library::default();
+        let mut library = Library {
+            community: Arc::new(Community::current(places.settings.as_deref()).skills),
+            ..Library::default()
+        };
         for (folder, text) in built_in::ALL {
             match Pack::from_text(text, Some(folder)) {
                 Ok(pack) => library.add(Source::BuiltIn, pack, None, choices),
                 Err(refusal) => library.refuse(Source::BuiltIn, folder, &refusal),
+            }
+        }
+        for entry in Arc::clone(&library.community).iter() {
+            match entry.pack() {
+                Ok(pack) => library.add(Source::Community, pack, None, choices),
+                Err(refusal) => library.refuse(Source::Community, &entry.name, &refusal),
             }
         }
         if let Some(folder) = &places.mine {
@@ -209,15 +228,22 @@ impl Library {
             });
             return;
         }
+        let entry = self
+            .community
+            .iter()
+            .find(|entry| source == Source::Community && entry.name == document.name);
         self.skills.push(Skill {
             state: choices.state(source, &id, &pack.digest),
             source,
+            origin: entry.map(|entry| entry.repository.clone()),
+            license: document
+                .license
+                .or_else(|| entry.map(|entry| entry.license.clone())),
             name: document.name,
             description: document.description,
             manual: document.manual,
             tools: document.tools,
             scripts: pack.scripts,
-            license: document.license,
             compatibility: document.compatibility,
             notes: document.notes,
             digest: pack.digest,
@@ -248,6 +274,7 @@ impl Library {
         Library {
             skills: skills.cloned().collect(),
             refused: Vec::new(),
+            community: Arc::clone(&self.community),
         }
     }
 
@@ -285,9 +312,10 @@ impl Library {
     /// # Errors
     /// When it is gone, or not the same any more: what the user trusted is what the agent reads.
     pub fn open(&self, skill: &Skill) -> Result<Pack, Refusal> {
-        let pack = match &skill.folder {
-            Some(folder) => Pack::read(folder)?,
-            None => {
+        let pack = match (&skill.folder, skill.source) {
+            (Some(folder), _) => Pack::read(folder)?,
+            (None, Source::Community) => self.entry(skill).ok_or(Refusal::NoMain)?.pack()?,
+            (None, _) => {
                 let found = built_in::ALL.iter().find(|(name, _)| *name == skill.name);
                 let (name, text) = found.ok_or(Refusal::NoMain)?;
                 Pack::from_text(text, Some(name))?
@@ -297,5 +325,15 @@ impl Library {
             return Err(Refusal::Unreadable("it was changed meanwhile".to_owned()));
         }
         Ok(pack)
+    }
+
+    fn entry(&self, skill: &Skill) -> Option<&Entry> {
+        let mut entries = self.community.iter();
+        entries.find(|entry| skill.source == Source::Community && entry.name == skill.name)
+    }
+
+    /// The text of the licence that a [`Source::Community`] skill came with.
+    pub fn notice(&self, skill: &Skill) -> Option<&str> {
+        self.entry(skill).map(|entry| entry.notice.as_str())
     }
 }

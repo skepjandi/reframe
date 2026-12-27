@@ -216,6 +216,7 @@ it cannot be this small or large
 it could not be read: %1
 it does not begin with a front matter between two lines of ---
 it does not say what it is for: the description is missing
+it has letters that nobody can see
 it has no SKILL.md
 it has no points to spare
 it has no usable name
@@ -436,6 +437,7 @@ the clip could not be split
 the clip does not exist
 the clip has no mask; add one with the set_mask action first
 the clip was removed while it was analysed
+the collection of skills is damaged: %1
 the computation failed: %1
 the conversation could not be saved or read: %1
 the conversation is too long for this model
@@ -481,6 +483,7 @@ the model made nothing usable on this device
 the model sent an empty answer
 the model that finds things is not installed
 the model that reads text is not installed
+the newest skills need a newer version of reframe
 the node cannot be changed: %1
 the numbers of the ease are out of range
 the old download
@@ -535,7 +538,9 @@ the server has no such tool
 the server needs sign-in
 the server took too long
 the size of the picture is not known
+the skill %1 cannot be used: %2
 the skill could not be saved: %1
+the skills could not be saved: %1
 the sound thread did not start: %1
 the sources are too short to cut
 the span must be inside the asset, and not empty

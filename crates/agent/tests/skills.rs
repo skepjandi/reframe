@@ -69,6 +69,7 @@ impl Bench {
             mine: Some(self.folder.path().join("mine")),
             shared: None,
             project: Some(self.folder.path().join("project")),
+            settings: None,
         };
         Library::read(&places, &Choices::default())
     }

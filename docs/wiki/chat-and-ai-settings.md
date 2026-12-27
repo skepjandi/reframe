@@ -68,6 +68,8 @@ Where taste decides, the agent can offer 2 to 4 versions with `offer_versions` i
 
 `/name` at the start of a message starts a [skill](./agent-skills.md); the chat offers the ones that fit while the name is typed. *Skills* lists all of them with a switch, and shows the whole text of each. One's own can be written, changed, imported from a file or an address, or drafted from the conversation. All of these are a draft until the user saves the text they see.
 
+*Skills* also has the [skills by others](./agent-skills.md#skills-by-others) that come with the app, with the name of the author. *Look for newer versions* loads them from reframe's repository, and a switch does that once a day.
+
 A skill that came with the project is not named to any model before the user opened it and let the agent follow it. What is trusted is the text that was shown: if it changes in between, that is refused.
 
 ## Limits and cost
