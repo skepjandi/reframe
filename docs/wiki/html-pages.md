@@ -1,6 +1,6 @@
 # HTML Pages
 
-> **Status: in progress.** The check (`reframe-html`), the clip ([Project Format](./project-format.md#pages)), the drawing (`reframe-page`) and changing by hand (`PagePanel.qml`, `reframe_session::page`) work. Asking the agent for a page ([#359](https://github.com/skepjandi/reframe/issues/359)) and turning one into layers ([#361](https://github.com/skepjandi/reframe/issues/361)) follow. Why Blitz draws them, and what it cannot do: [HTML Trial](./html-trial.md).
+> **Status: in progress.** The check (`reframe-html`), the clip ([Project Format](./project-format.md#pages)), the drawing (`reframe-page`) changing by hand (`PagePanel.qml`, `reframe_session::page`) and by the agent (`edit_page`) work. Turning one into layers ([#361](https://github.com/skepjandi/reframe/issues/361)) follows. Why Blitz draws them, and what it cannot do: [HTML Trial](./html-trial.md).
 
 A scene can be a page of HTML and CSS. It is data: no script runs, nothing is loaded from the network, and only the pictures of the project can be used.
 

@@ -3,7 +3,7 @@ name: drafter
 description: 'Edits a copy of the project while you go on: one short out of a long video, the captions in another language, another opening. One for each version, never two for parts of the same version. What it made waits in a draft for you to look at.'
 license: MPL-2.0
 tools: get_project get_clips find_media get_transcript list_catalog look listen apply_edits smart_edit check_edit history
-skills: rough-cut short-form talking-head captions titles-and-motion design-in-layers sound music-edit colour
+skills: rough-cut short-form talking-head captions titles-and-motion web-scenes design-in-layers sound music-edit colour
 model: main
 drafts: yes
 limits:

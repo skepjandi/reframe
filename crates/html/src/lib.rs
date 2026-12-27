@@ -5,6 +5,7 @@
 //! page cannot read it differently.
 
 pub mod clean;
+pub mod edit;
 mod lists;
 mod style;
 mod tags;

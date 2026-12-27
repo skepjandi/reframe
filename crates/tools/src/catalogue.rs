@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use reframe_core::Ticks;
+use reframe_core::{Clip, Ticks};
 use reframe_session::state::EditorState;
 use reframe_session::turns::AgentEdits;
 use schemars::JsonSchema;
@@ -17,10 +17,11 @@ use crate::edit::AgentEdit;
 use crate::error::{Code, PrivateFolders, Result, ToolError};
 use crate::export::Export;
 use crate::find::FindMedia;
-use crate::graphic::EditGraphic;
+use crate::graphic::{Done, EditGraphic};
 use crate::layers::Locks;
 use crate::listen::Listen;
 use crate::look::Look;
+use crate::page::EditPage;
 use crate::read::{GetClips, GetProject, ListCatalog};
 use crate::smart::SmartEdit;
 use crate::speech::GetTranscript;
@@ -29,8 +30,8 @@ use crate::versions::{self, OfferVersions};
 use crate::view::{AskUser, History, ShowUser};
 use crate::watch::Watch;
 use crate::{
-    Started, check, draft, export, find, graphic, listen, look, read, schema, smart, speech, view,
-    watch,
+    Started, check, draft, export, find, graphic, listen, look, page, read, schema, smart, speech,
+    view, watch,
 };
 
 /// The tool that lets the user choose. Only where there is a window.
@@ -144,6 +145,8 @@ tools! {
         "Change the project. All edits happen in order or none does, and together they are one undo step. Clips are named by their numbers; `as` gives something new a name that later edits of the same batch use as `$name`. Where the main track closes gaps, a cut moves what comes after it: give times as they are at that point of the batch, or work from the end."
     "edit_graphic" EditGraphic(EditGraphic) Edit
         "Draw and animate titles, shapes, diagrams and whole designs: write SVG, then change parts by their ids. Name each for what it is. Pictures of the project go in as `<image href=\"media:12\" …>`. The answer lists the parts from the bottom to the top; `get_clips` gives a graphic back as SVG. Then `look` and `check_edit`."
+    "edit_page" EditPage(EditPage) Edit
+        "Tables, lists, comparisons, code or app screens as a page of HTML and CSS with `@keyframes`: write it once, then change single elements. No scripts or links; pictures are `media:12`; `data-control=\"Name\"` lets the user change words. Mistakes come back with their line."
     "smart_edit" SmartEdit(SmartEdit) Edit
         "Edits that need to watch or listen to the media first, and take a while: transcribe, remove pauses, cut to music, stabilize and more. One at a time."
     "history" History(History) Edit
@@ -181,9 +184,11 @@ impl Call {
         match self {
             Call::ApplyEdits(args) if args.dry_run == Some(true) => Effect::Read,
             Call::History(args) if args.undo_own_turn != Some(true) => Effect::Read,
-            Call::ApplyEdits(_) | Call::EditGraphic(_) | Call::SmartEdit(_) | Call::History(_) => {
-                Effect::Edit
-            }
+            Call::ApplyEdits(_)
+            | Call::EditGraphic(_)
+            | Call::EditPage(_)
+            | Call::SmartEdit(_)
+            | Call::History(_) => Effect::Edit,
             Call::ShowUser(_) | Call::AskUser(_) | Call::OfferVersions(_) => Effect::View,
             Call::Draft(args) => args.effect(),
             Call::Export(_) => Effect::File,
@@ -233,6 +238,7 @@ impl Call {
             Call::CheckEdit(args) => Started::Work(check::check(state, args)?),
             Call::ApplyEdits(args) => Started::Done(apply_edits(state, turn, args)?),
             Call::EditGraphic(args) => Started::Done(edit_graphic(state, turn, args)?),
+            Call::EditPage(args) => Started::Done(edit_page(state, turn, args)?),
             Call::SmartEdit(args) => {
                 label(&args.label)?;
                 Started::Job(smart::start(state, turn, args)?)
@@ -277,32 +283,68 @@ fn apply_edits(state: &mut EditorState, turn: &str, args: &ApplyEdits) -> Result
 }
 
 fn edit_graphic(state: &mut EditorState, turn: &str, args: &EditGraphic) -> Result<crate::Reply> {
-    label(&args.label)?;
-    if args
-        .edits
-        .as_ref()
-        .is_some_and(|edits| edits.len() > MAX_EDITS)
-    {
+    let edits = args.edits.as_ref().map_or(0, Vec::len);
+    let (done, revision) = drawn(
+        state,
+        turn,
+        (&args.label, args.base_revision),
+        edits,
+        |state| graphic::run(state, args),
+    )?;
+    let parts = |clip: &Clip| graphic::parts(state.project(), clip);
+    placed(state, &done, revision, "graphic", parts)
+}
+
+fn edit_page(state: &mut EditorState, turn: &str, args: &EditPage) -> Result<crate::Reply> {
+    let edits = args.edits.as_ref().map_or(0, Vec::len);
+    let (done, revision) = drawn(
+        state,
+        turn,
+        (&args.label, args.base_revision),
+        edits,
+        |state| page::run(state, args),
+    )?;
+    placed(state, &done, revision, "page", page::parts)
+}
+
+/// Runs the change of one clip as a step of the agent.
+fn drawn(
+    state: &mut EditorState,
+    turn: &str,
+    (name, base_revision): (&str, u64),
+    edits: usize,
+    change: impl FnOnce(&mut EditorState) -> Result<Done>,
+) -> Result<(Done, u64)> {
+    label(name)?;
+    if edits > MAX_EDITS {
         let reason = format!("a batch has at most {MAX_EDITS} edits");
         return Err(ToolError::invalid(reason).at("edits"));
     }
     let edits = AgentEdits {
         turn: turn.to_owned(),
-        label: Some(args.label.trim().to_owned()),
-        base_revision: args.base_revision,
+        label: Some(name.trim().to_owned()),
+        base_revision,
         dry_run: false,
     };
     let (done, receipt) = state.agent_edit(edits, |state| {
         let locks = Locks::of(state.project());
-        let done = graphic::run(state, args)?;
+        let done = change(state)?;
         locks.check(state.project()).map(|()| done)
     })?;
+    Ok((done, receipt.revision))
+}
+
+/// Where the clip is now and what is in it.
+fn placed(
+    state: &EditorState,
+    done: &Done,
+    revision: u64,
+    kind: &str,
+    parts: impl Fn(&Clip) -> Value,
+) -> Result<crate::Reply> {
     let clip = state.project().clip(done.clip);
-    let mut out = json!({
-        "revision": receipt.revision,
-        "clip": done.clip.0,
-        "graphic": clip.map(|clip| graphic::parts(state.project(), clip)),
-    });
+    let mut out = json!({ "revision": revision, "clip": done.clip.0 });
+    out[kind] = clip.map(parts).into();
     if let Some(clip) = clip {
         out["from"] = show(clip.start).into();
         out["to"] = show(Ticks(clip.start.0 + clip.duration.0)).into();
@@ -675,15 +717,15 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("import_vector", Left("only the user picks files")),
         ("save_vector", Left("only the user picks files")),
         ("paste_svg", By("edit_graphic")),
-        ("add_page", Left(BY_HAND)),
+        ("add_page", By("edit_page")),
         ("pages", Left(BY_HAND)),
         ("add_ready_page", Left(BY_HAND)),
         ("import_page", Left("only the user picks files")),
         ("page_words_at", Left(GESTURE)),
         ("save_page", Left("only the user picks files")),
-        ("paste_page", Left(BY_HAND)),
-        ("set_page", Left(BY_HAND)),
-        ("set_page_element", Left(BY_HAND)),
+        ("paste_page", By("edit_page")),
+        ("set_page", By("edit_page")),
+        ("set_page_element", By("edit_page")),
         ("copy_as", Left("the clipboard is the user's")),
         ("still_to_video", Left(BY_HAND)),
         ("start_export", By("export")),

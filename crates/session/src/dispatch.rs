@@ -1139,7 +1139,7 @@ impl EditorState {
                 a.opt_ticks("start")?,
             ),
             "paste_svg" => self.paste_svg(a.str("text")?),
-            "add_page" => self.add_page(a.str("html")?, None, false, a.opt_ticks("start")?),
+            "add_page" => self.add_page(a.str("html")?, None, false, a.opt_ticks("start")?, None),
             "pages" => Ok(self.pages()),
             "add_ready_page" => self.add_ready_page(a.str("page")?, a.opt_ticks("start")?),
             "import_page" => self.import_page(

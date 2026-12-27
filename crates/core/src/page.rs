@@ -14,6 +14,7 @@ use reframe_html::{Problem, ValueKind, check as check_html, escaped};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::brand::Brand;
 use crate::clip::{Clip, ClipKind};
 use crate::color::Rgba;
 use crate::graphic::control::{Control, ControlKind};
@@ -310,6 +311,19 @@ impl Page {
                 .zip(&page.values)
                 .all(|(new, old)| new.name == old.name && new.kind == old.kind);
         same.then_some(changed).ok_or_else(refuse)
+    }
+
+    /// What the brand kit says for the variables of the page with a name of [`Brand::variables`], or
+    /// nothing when it says so already.
+    pub(crate) fn branded(&self, brand: &Brand) -> Option<Page> {
+        let page = self.checked().as_ref().ok()?;
+        let known = brand.variables();
+        let changes = page.values.iter().filter_map(|value| {
+            let (_, new) = known.iter().find(|(name, _)| *name == value.name)?;
+            (value.value.trim() != new).then(|| (value.at.clone(), new.clone()))
+        });
+        let changes: Vec<_> = changes.collect();
+        (!changes.is_empty()).then(|| self.replaced(changes).ok())?
     }
 
     /// Whether an operation may bring it in: whole, and with nothing that is refused.

@@ -112,7 +112,7 @@ impl EditorState {
         });
         let mut page = Page::new(html.map_err(|error| AppError::invalid(error.to_string()))?);
         page.source = Some(source);
-        let mut made = self.place_page(plan, page, start)?;
+        let mut made = self.place_page(plan, page, start, None)?;
         made.data = json!({ "notes": notes });
         Ok(made)
     }
@@ -130,7 +130,7 @@ impl EditorState {
     pub fn add_ready_page(&mut self, id: &str, start: Option<Ticks>) -> Result<Outcome> {
         let page = ready::ready(id);
         let page = page.ok_or_else(|| AppError::missing("there is no such page"))?;
-        self.add_page(page.html, None, false, start)
+        self.add_page(page.html, None, false, start, None)
     }
 
     /// Writes a page as a file that opens in a browser, with its pictures in it. `data.notes` says
@@ -175,30 +175,37 @@ impl EditorState {
 }
 
 impl EditorState {
-    /// Puts a page above the main track at `start`, or at the playhead, for as long as it moves.
-    /// `own` keeps its shape in place of laying it out for the canvas.
+    /// Puts a page above the main track at `start`, or at the playhead, for `duration` or as long as it
+    /// moves. `own` keeps its shape in place of laying it out for the canvas.
     pub fn add_page(
         &mut self,
         html: &str,
         source: Option<Source>,
         own: bool,
         start: Option<Ticks>,
+        duration: Option<Ticks>,
     ) -> Result<Outcome> {
         let mut page = Page::new(html);
         page.source = source;
         if own {
             page.fit = Fit::Own;
         }
-        self.place_page(Plan::new(self), page, start)
+        self.place_page(Plan::new(self), page, start, duration)
     }
 
     /// Finishes a plan with a page in it, as one undo step.
-    fn place_page(&mut self, mut plan: Plan, page: Page, start: Option<Ticks>) -> Result<Outcome> {
+    fn place_page(
+        &mut self,
+        mut plan: Plan,
+        page: Page,
+        start: Option<Ticks>,
+        duration: Option<Ticks>,
+    ) -> Result<Outcome> {
         let start = start.unwrap_or(self.playhead());
         // A text that is refused is told by the operation, which also knows how long it may be.
         let small = page.html().len() <= reframe_core::page::MAX_PAGE_BYTES;
         let length = small.then(|| page.length()).flatten();
-        let duration = length.unwrap_or(STILL_DURATION);
+        let duration = duration.or(length).unwrap_or(STILL_DURATION);
         let kind = ClipKind::Page(Box::new(page));
         let clip = plan.place(TrackKind::Overlay, kind, start, duration)?;
         self.follow_new(&mut plan.ops, start);

@@ -124,6 +124,7 @@ A `page` clip (v8) is a scene in HTML with CSS animations: `{html, fit?: canvas 
 
 - **Pictures** are `media:<id>` of the project's media and must be images of the project. What a page shows cannot be removed from the project.
 - **What can be changed by name** are the texts with `data-control="Name"`, the CSS variables on `:root` (`--title-color` is shown as "Title color") and the pictures, named by the `id` of the nearest element. `set_control` writes the new value into the text, at that place only. A value that would bring in anything else, such as a second declaration, is refused.
+- **Brand kit.** `--brand-background`, `--brand-surface`, `--brand-text`, `--brand-muted`, `--brand-accent`, `--font-heading` and `--font-body` on `:root` follow the brand kit of the project, like colours with a role.
 - **Time.** A page has a time of its own, like a compound clip: `trim_in` and `speed` say which moment is shown, so a split goes on where it stopped. After the last animation it stands still; its length counts an endless animation once. Seconds in CSS become ticks in one place (`page::ticks`).
 - **Refused pages.** No operation brings one in. A project that has one all the same, from a newer version or changed by hand, opens and keeps it: the clip stays empty and `controls` and the message on opening say why, with the line. Media that its text mentions stays in the project.
 

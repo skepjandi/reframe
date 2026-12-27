@@ -94,7 +94,7 @@ pub fn run(command: PageCommand) -> Result<(), String> {
             };
             let mut state = open(&folder)?;
             let start = at(state.project(), start)?;
-            let made = state.add_page(&text, Some(source), own, Some(start));
+            let made = state.add_page(&text, Some(source), own, Some(start), None);
             made.map_err(|e| e.to_string())?;
             let clip = state.selection().primary().ok_or("nothing was added")?;
             set(&mut state, clip, &values)?;

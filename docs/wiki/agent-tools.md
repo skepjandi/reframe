@@ -250,6 +250,22 @@ Effect: edit.
 | `mark` | `color`?, `first_word`?, `last_word`?, `name`?, `on`, `shape`, `width`? | Marks a part, or words of a text, by hand; it goes along |
 | `particles` | `colors`?, `count`?, `look`, `name`?, `size`?, `speed`? |  |
 
+## `edit_page`
+
+Tables, lists, comparisons, code or app screens as a page of HTML and CSS with `@keyframes`: write it once, then change single elements. No scripts or links; pictures are `media:12`; `data-control="Name"` lets the user change words. Mistakes come back with their line.
+
+Effect: edit.
+
+| Argument | Kind | About |
+|---|---|---|
+| `at` | string, optional |  |
+| `base_revision` | integer |  |
+| `clip` | number or text, optional | A page to change; else a new one from `html` |
+| `duration` | string, optional | Else as long as it moves |
+| `edits` | list of object, optional |  |
+| `html` | string, optional | The whole page, with `<meta name="size" content="1920x1080">` |
+| `label` | string | A few words for the user |
+
 ## `smart_edit`
 
 Edits that need to watch or listen to the media first, and take a while: transcribe, remove pauses, cut to music, stabilize and more. One at a time.
@@ -490,15 +506,11 @@ Effect: file.
 | `close_dictation` | only the user switches the microphone on |
 | `import_vector` | only the user picks files |
 | `save_vector` | only the user picks files |
-| `add_page` | for working on the picture by hand; the operations under it are the same |
 | `pages` | for working on the picture by hand; the operations under it are the same |
 | `add_ready_page` | for working on the picture by hand; the operations under it are the same |
 | `import_page` | only the user picks files |
 | `page_words_at` | for dragging with the mouse |
 | `save_page` | only the user picks files |
-| `paste_page` | for working on the picture by hand; the operations under it are the same |
-| `set_page` | for working on the picture by hand; the operations under it are the same |
-| `set_page_element` | for working on the picture by hand; the operations under it are the same |
 | `copy_as` | the clipboard is the user's |
 | `still_to_video` | for working on the picture by hand; the operations under it are the same |
 | `cancel_export` | stopping the turn stops its tools |

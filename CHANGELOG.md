@@ -15,6 +15,15 @@ All notable changes to reframe are documented here.
 - **Six more skills are in the app:** `cinetic-studio` for launch films and moving type, `motion-design`, `animation-principles`, `motion-art-direction`, `shot-composition` and `beat-sync-editing`. Each names its author and licence, and can be read and switched off in *Skills*.
 - **They stay up to date between versions of the app:** *Look for newer versions* in *Skills*, or a switch that does it once a day (off at first). They come from reframe's own repository, after a person has read what changed.
 - For maintainers: `cargo xtask skills` loads the authors' newest texts, and a weekly workflow opens an issue when something changed.
+### feat(agent): write and correct HTML scenes
+
+**Area:** `feat(agent)`, `feat(tools)`, `feat(core)`
+
+- **The agent writes scenes as HTML and CSS** and then changes single words, colours or parts of them. What you did not ask for stays as it is (#359).
+- Mistakes come back to it with their line and what to use instead.
+- **Scenes follow your brand kit** when they use its colours and fonts by name (`--brand-accent`, `--font-heading`).
+- A skill, *web-scenes*, says when HTML is the better choice and what works in it.
+
 ### feat(app): add, change and import HTML scenes by hand
 
 **Area:** `feat(app)`, `feat(session)`, `feat(html)`

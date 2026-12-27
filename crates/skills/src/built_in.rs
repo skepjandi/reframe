@@ -1,7 +1,7 @@
 //! The skills that are part of reframe. They are written around its tools and are ours.
 
 /// The name of the folder, and the text.
-pub const ALL: [(&str, &str); 11] = [
+pub const ALL: [(&str, &str); 12] = [
     ("rough-cut", include_str!("../skills/rough-cut/SKILL.md")),
     (
         "talking-head",
@@ -24,6 +24,7 @@ pub const ALL: [(&str, &str); 11] = [
         "titles-and-motion",
         include_str!("../skills/titles-and-motion/SKILL.md"),
     ),
+    ("web-scenes", include_str!("../skills/web-scenes/SKILL.md")),
     (
         "review-and-deliver",
         include_str!("../skills/review-and-deliver/SKILL.md"),
