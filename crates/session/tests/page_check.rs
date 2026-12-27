@@ -129,7 +129,7 @@ fn every_mistake_is_found() {
             Code::TextTooBrief,
             page(
                 "#a { left: 100px; top: 200px; animation: in 0.3s linear 3.6s both; }",
-                r#"<div id="a">A sentence that comes far too late</div>"#,
+                r#"<div id="a">It comes too late</div>"#,
             ),
         ),
         (
@@ -142,7 +142,7 @@ fn every_mistake_is_found() {
         (
             Code::TooMuchAtOnce,
             page(
-                "p { margin: 20px 100px; animation: in 0.6s ease-out both; }",
+                "body { padding-top: 200px; } p { margin: 20px 100px; animation: in 0.6s ease-out both; }",
                 "<p>One</p><p>Two</p><p>Three</p><p>Four</p><p>Five</p><p>Six</p><p>Seven</p>",
             ),
         ),

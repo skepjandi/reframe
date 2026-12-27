@@ -130,8 +130,7 @@ impl EditorState {
     }
 }
 
-/// What a page would be as a graphic, with its movement. `tight` makes texts only as wide as their
-/// letters.
+/// What a page would be as a graphic, with its movement.
 fn made_of(renderer: &Renderer, project: &Project, clip: &Clip, maker: Maker) -> Result<Made> {
     let nothing = || AppError::invalid("there is nothing to show in this page");
     let ClipKind::Page(page) = &clip.kind else {
