@@ -106,6 +106,7 @@ fn number(nodes: &mut [Node], next: &mut u64, known: &mut HashMap<Id, Id>) {
 
 /// Lets usvg decode embedded PNG and JPEG pictures only. Links to files are
 /// never followed, so the resolver for them always answers nothing.
+#[allow(clippy::needless_update)] // The feature `text`, which the drawing of pages turns on, adds a field.
 fn resolvers(rejected: &AtomicBool) -> Resolvers<'_> {
     Resolvers {
         image_href: ImageHrefResolver {
@@ -121,6 +122,7 @@ fn resolvers(rejected: &AtomicBool) -> Resolvers<'_> {
             }),
             resolve_string: Box::new(|_, _, _| None),
         },
+        ..Resolvers::default()
     }
 }
 
