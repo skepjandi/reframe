@@ -8,7 +8,10 @@ version = 2
 # to skrifa (see docs/wiki/fx-crate.md).
 # paste is unmaintained (finished, no vulnerability): a macro that only runs while compiling, wanted by
 # gemm under candle. Exit plan: drop the ignore when gemm does without it (docs/wiki/generate-crate.md).
-ignore = ["RUSTSEC-2026-0192", "RUSTSEC-2024-0436"]
+# chrono is unmaintained (announced upstream, no vulnerability) and is a hard dependency of oauth2 5.0,
+# which rmcp uses to sign in to servers for the agent. Exit plan: drop the ignore when oauth2 or rmcp do
+# without it (docs/wiki/roadmap.md).
+ignore = ["RUSTSEC-2026-0192", "RUSTSEC-2024-0436", "RUSTSEC-2026-0543"]
 
 [licenses]
 version = 2
