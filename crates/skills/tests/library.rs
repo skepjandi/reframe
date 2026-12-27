@@ -7,9 +7,10 @@ use std::path::{Path, PathBuf};
 use reframe_skills::hand::{about, answer, command, give};
 use reframe_skills::install::{Change, install, plan};
 use reframe_skills::{
-    Choices, Library, Mine, MineError, NotFound, Pack, Places, Refusal, Source, State,
+    Choices, Community, CommunityError, FORMAT, Library, Mine, MineError, NotFound, Pack, Places,
+    Refusal, Source, State,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
 struct Disk {
@@ -45,6 +46,7 @@ impl Disk {
             mine: Some(self.place(Source::Mine)),
             shared: Some(self.place(Source::Shared)),
             project: Some(self.folder.path().join("project")),
+            settings: None,
         };
         Library::read(&places, &self.choices)
     }
@@ -90,8 +92,13 @@ fn link(target: &Path, link: &Path) -> bool {
 fn the_built_in_skills_follow_the_format() {
     let library = Library::built_in();
     assert!(library.refused().is_empty(), "{:?}", library.refused());
-    assert_eq!(library.all().len(), 11);
-    for skill in library.all() {
+    let ours: Vec<_> = library
+        .all()
+        .iter()
+        .filter(|skill| skill.source == Source::BuiltIn)
+        .collect();
+    assert_eq!(ours.len(), 11);
+    for skill in ours {
         assert_eq!(skill.notes, Vec::<String>::new(), "{}", skill.name);
         assert_eq!(skill.state, State::On);
         let pack = library.open(skill).unwrap();
@@ -116,10 +123,134 @@ fn the_built_in_skills_follow_the_format() {
     }
     let list = about(&library).unwrap();
     assert!(
-        list.contains("\n- rough-cut: Turns") && list.len() < 3_500,
+        list.contains("\n- rough-cut: Turns") && list.len() < 7_000,
         "{}",
         list.len()
     );
+}
+
+#[test]
+fn the_community_skills_come_with_their_authors_and_licences() {
+    let library = Library::built_in();
+    let skills = library.all().iter();
+    let skills: Vec<_> = skills
+        .filter(|skill| skill.source == Source::Community)
+        .collect();
+    assert_eq!(skills.len(), Community::bundled().skills.len());
+    let cinetic = library.find("cinetic-studio").unwrap();
+    assert_eq!(cinetic.origin.as_deref(), Some("Leonxlnx/cinetic"));
+    for skill in skills {
+        assert_eq!(skill.state, State::On, "{}", skill.name);
+        assert_eq!(skill.license.as_deref(), Some("MIT"));
+        assert!(library.notice(skill).unwrap().contains("Copyright (c)"));
+        assert_eq!(library.call_name(skill), skill.name);
+        let given = give(&library, skill, None).unwrap().text;
+        assert!(given.contains("part of reframe says something else"));
+        assert!(!given.contains("- LICENSE"));
+        for file in library.open(skill).unwrap().files {
+            assert!(give(&library, skill, Some(&file.path)).is_ok());
+        }
+    }
+    let given = give(&library, library.find("rough-cut").unwrap(), None);
+    assert!(!given.unwrap().text.contains("more than one program"));
+}
+
+/// A collection as it could be loaded: one skill, with `words` in its text.
+fn collection(revision: u64, name: &str, words: &str) -> Value {
+    json!({
+        "format": FORMAT,
+        "revision": revision,
+        "skills": [{
+            "name": name,
+            "repository": "o/r",
+            "commit": "c",
+            "license": "MIT",
+            "notice": "MIT License",
+            "files": { "SKILL.md": text(name, words) },
+        }],
+    })
+}
+
+#[test]
+fn a_newer_collection_is_used_and_an_older_one_is_not() {
+    let settings = TempDir::new().unwrap();
+    let update = |value: Value| Community::update(settings.path(), &value.to_string());
+    let names = || -> Vec<String> {
+        let current = Community::current(Some(settings.path()));
+        current.skills.into_iter().map(|skill| skill.name).collect()
+    };
+    let bundled = Community::bundled();
+    assert!(bundled.revision > 0);
+    let before = names();
+    // Not newer than what came with the app: nothing is written.
+    assert_eq!(
+        update(collection(bundled.revision, "fresh", "x")).unwrap(),
+        Vec::<String>::new()
+    );
+    assert_eq!(fs::read_dir(settings.path()).unwrap().count(), 0);
+
+    let changed = update(collection(bundled.revision + 1, "fresh", "x")).unwrap();
+    assert!(changed.contains(&"fresh".to_owned()) && changed.len() == before.len() + 1);
+    assert_eq!(names(), ["fresh"]);
+    let places = Places {
+        settings: Some(settings.path().to_owned()),
+        ..Places::default()
+    };
+    let library = Library::read(&places, &Choices::default());
+    let given = answer(&library, &json!({ "name": "community/fresh" }), &[]).unwrap();
+    assert!(given.text.contains("Do x."));
+
+    // What was kept is damaged: back to what came with the app.
+    let kept = settings.path().join("community-skills.json");
+    fs::write(&kept, "{ half").unwrap();
+    assert_eq!(names(), before);
+    // The app was updated and brings a newer one than was loaded before.
+    fs::write(
+        &kept,
+        collection(bundled.revision, "fresh", "x").to_string(),
+    )
+    .unwrap();
+    assert_eq!(names(), before);
+}
+
+#[test]
+fn a_damaged_or_hostile_collection_changes_nothing() {
+    let settings = TempDir::new().unwrap();
+    let next = Community::bundled().revision + 1;
+    let good = collection(next, "good", "x");
+    let with = |change: &dyn Fn(&mut Value)| {
+        let mut value = good.clone();
+        change(&mut value);
+        Community::update(settings.path(), &value.to_string()).unwrap_err()
+    };
+    let newer = with(&|value| {
+        *value = json!({ "format": FORMAT + 1, "revision": next, "things": [] });
+    });
+    assert!(matches!(newer, CommunityError::Newer));
+    let twice = with(&|value| {
+        let skill = value["skills"][0].clone();
+        value["skills"].as_array_mut().unwrap().push(skill);
+    });
+    assert!(matches!(twice, CommunityError::Damaged(_)), "{twice}");
+    for (path, words, refusal) in [
+        ("SKILL.md", "no front".to_owned(), Refusal::NoFront),
+        ("SKILL.md", text("other", "x"), Refusal::BadName),
+        ("a.md", "x".repeat(70_000), Refusal::TooLong),
+        // Not to be seen when the text is read, and still an order to the model.
+        ("a.md", "See\u{200b}".to_owned(), Refusal::Hidden),
+        ("a.md", "See\u{e0041}".to_owned(), Refusal::Hidden),
+        ("a.md", "See\u{202e}".to_owned(), Refusal::Hidden),
+    ] {
+        let error = with(&|value| value["skills"][0]["files"][path] = json!(words));
+        assert!(
+            matches!(&error, CommunityError::Refused(name, why) if name == "good" && *why == refusal),
+            "{refusal:?}: {error}"
+        );
+    }
+    for text in ["", "<html>", "[]", "{}"] {
+        assert!(Community::update(settings.path(), text).is_err(), "{text}");
+    }
+    assert_eq!(fs::read_dir(settings.path()).unwrap().count(), 0);
 }
 
 #[test]

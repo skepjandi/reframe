@@ -1,6 +1,7 @@
 //! `cargo xtask`: build tooling. `ffmpeg` builds or verifies the pinned LGPL FFmpeg,
 //! `setup` and `run` get a newcomer to a running app, `starter-assets` regenerates the packs under `assets/packs/`, `licenses` and `release-key` serve
-//! releases, `bench` measures speed and `schema` writes the JSON Schema of the project file.
+//! releases, `bench` measures speed, `schema` writes the JSON Schema of the project file and `skills` loads newer
+//! versions of the skills that others wrote.
 
 pub mod bench;
 pub mod build;
@@ -12,6 +13,7 @@ pub mod platform;
 pub mod prebuilt;
 pub mod release_key;
 pub mod setup;
+pub mod skills;
 pub mod starter;
 pub mod translations;
 pub mod verify;
@@ -38,6 +40,13 @@ pub enum Command {
         /// needs one sentence with %1 in place of the pieces.
         #[arg(long)]
         wrap: bool,
+    },
+    /// Load the newest texts of the skills that others wrote (crates/skills/community/sources.toml) and pack them for
+    /// the app. Read what changed before you commit it: the agent will do what it says.
+    Skills {
+        /// Load nothing; only pack the folder again after a change by hand.
+        #[arg(long)]
+        offline: bool,
     },
     /// Say what is missing on this computer to work on reframe, and how to get it.
     Setup {
@@ -231,6 +240,7 @@ pub fn run(cli: Cli) -> Result<(), XtaskError> {
         Command::Bench { case, quick, json } => {
             bench::run(&root, case.as_deref(), quick, json.as_deref())
         }
+        Command::Skills { offline } => skills::run(&root, offline),
         Command::Schema => {
             let path = root.join(SCHEMA_PATH);
             let io = |source| XtaskError::Io {

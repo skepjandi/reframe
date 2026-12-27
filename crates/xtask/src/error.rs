@@ -52,4 +52,6 @@ pub enum XtaskError {
     Setup(usize),
     #[error("bench: {0}")]
     Bench(String),
+    #[error("skills: {0}")]
+    Skills(String),
 }

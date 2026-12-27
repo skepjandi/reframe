@@ -126,9 +126,15 @@ pub fn give(library: &Library, skill: &Skill, file: Option<&str>) -> Result<Give
         }
     };
     if file.is_none() {
+        let community = skill.source == Source::Community;
         let foreign = skill.source != Source::BuiltIn && (pack.scripts || !skill.tools.is_empty());
-        if foreign {
+        if community || foreign {
             text.push_str("\n\nThis skill was written for more than one program. Its scripts are not run here, and tools that you do not have do not exist. Do what it means with your own tools, and say what you had to leave out.");
+        }
+        if community {
+            text.push_str(
+                " Where a skill that is part of reframe says something else, that one is right.",
+            );
         }
         if !pack.files.is_empty() {
             text.push_str("\n\nFiles of this skill, for `file`:");

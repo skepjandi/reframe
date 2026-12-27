@@ -80,6 +80,10 @@ pub struct Settings {
     pub outside: Option<Choice>,
     /// The agent has first cuts reviewed without being asked.
     pub reviews: bool,
+    /// Newer versions of the community skills are loaded when the app starts, once a day at most.
+    pub skill_updates: bool,
+    /// When that was done last, in seconds since 1970.
+    pub skills_checked: u64,
 }
 
 impl Default for Settings {
@@ -96,6 +100,8 @@ impl Default for Settings {
             connect: false,
             outside: None,
             reviews: false,
+            skill_updates: false,
+            skills_checked: 0,
         }
     }
 }

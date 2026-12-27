@@ -8,6 +8,13 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(agent): skills by others, kept up to date
+
+**Area:** `feat(agent)`, `feat(app)`, `feat(build)`
+
+- **Six more skills are in the app:** `cinetic-studio` for launch films and moving type, `motion-design`, `animation-principles`, `motion-art-direction`, `shot-composition` and `beat-sync-editing`. Each names its author and licence, and can be read and switched off in *Skills*.
+- **They stay up to date between versions of the app:** *Look for newer versions* in *Skills*, or a switch that does it once a day (off at first). They come from reframe's own repository, after a person has read what changed.
+- For maintainers: `cargo xtask skills` loads the authors' newest texts, and a weekly workflow opens an issue when something changed.
 ### fix(assistant): a message on D-Bus could cut the app off from the keyring on Linux
 
 **Area:** `fix(assistant)`

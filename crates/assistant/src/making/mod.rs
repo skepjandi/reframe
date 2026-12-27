@@ -37,7 +37,7 @@ pub(crate) const MAKE: &str = "generate_media";
 
 type Outcome<T = ()> = Result<T, String>;
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     let since = SystemTime::now().duration_since(UNIX_EPOCH);
     since.map_or(0, |since| since.as_secs())
 }
