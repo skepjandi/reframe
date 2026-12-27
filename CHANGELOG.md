@@ -8,6 +8,18 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(app): generate pictures, voice-overs, music, sounds and videos
+
+**Area:** `feat(app)`, `feat(agent)`, `feat(neural)`
+
+- The new panel *Generate*, beside *Media*, makes a picture, a voice-over, music, a sound effect or a short video and puts it with your media.
+- **On your device:** download *Kokoro* (331 MB) for English voice-overs with seven voices, or *FLUX.2 klein* (5.2 GB, needs 12 GB of memory) for pictures. Then both work without a connection, cost nothing and send nothing.
+- **With your own account:** connect OpenRouter, Google Gemini, OpenAI, ElevenLabs or fal with a key, or a server of your own. You see the price before each one. Only your words are sent, never your media.
+- The built-in agent can use both. It uses the models on your device like any other edit, and asks before each request to a service, with the words and the price.
+- *Models and services* replaces *Generated media* in *AI settings*. What you set up there for Google Gemini stays.
+
+Not verified: a real request to a service, pictures and speech on Windows, Linux and phones.
+
 ### feat(graphics): choose a thing in a photo and lift it out
 
 **Area:** `feat(graphics)`, `feat(app)`, `feat(agent)`

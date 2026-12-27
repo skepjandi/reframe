@@ -28,71 +28,13 @@ Modal {
         }
         Repeater {
             model: root.models.models
-            Column {
-                id: entry
+            ModelEntry {
                 required property var modelData
-                readonly property bool busy: modelData.state === "running" || modelData.state === "waiting"
                 width: parent.width
-                spacing: Theme.space2
-
-                Txt {
-                    width: parent.width
-                    text: entry.modelData.name
-                    font.weight: Font.DemiBold
-                    Accessible.role: Accessible.Heading
-                }
-                Txt {
-                    width: parent.width
-                    text: ModelText.purpose(entry.modelData) + " " + qsTr("%1 from %2, %3 licence.").arg(Format.megabytes(entry.modelData.bytes))
-                                  .arg(entry.modelData.host).arg(entry.modelData.license)
-                    muted: true
-                    wrapMode: Text.WordWrap
-                    elide: Text.ElideNone
-                }
-                Txt {
-                    visible: !entry.busy && (entry.modelData.error !== undefined || entry.modelData.state === "damaged")
-                    width: parent.width
-                    text: entry.modelData.error !== undefined ? qsTr("The download failed: %1.").arg(Format.told(entry.modelData.error))
-                                                              : qsTr("The file is damaged. Delete it and download it again.")
-                    color: Theme.danger
-                    wrapMode: Text.WordWrap
-                    elide: Text.ElideNone
-                }
-                Progress {
-                    visible: entry.busy
-                    width: parent.width
-                    label: entry.modelData.state === "waiting" ? qsTr("Waiting") : qsTr("Downloading")
-                    indeterminate: entry.modelData.state === "waiting"
-                    value: entry.modelData.done / Math.max(1, entry.modelData.bytes)
-                    cancellable: true
-                    onCanceled: root.act("cancel_download", { model: entry.modelData.id })
-                }
-                Flow {
-                    visible: !entry.busy
-                    width: parent.width
-                    spacing: Theme.gap
-                    Btn {
-                        visible: root.models.can_download && (entry.modelData.state === "missing" || entry.modelData.state === "failed")
-                        text: qsTr("Download")
-                        name: qsTr("Download %1").arg(entry.modelData.name)
-                        icon: "download"
-                        onActivated: root.act("download_models", { models: [entry.modelData.id], bytes: entry.modelData.bytes, hosts: [entry.modelData.host] })
-                    }
-                    Btn {
-                        visible: entry.modelData.state === "installed" || entry.modelData.state === "damaged"
-                        text: qsTr("Delete")
-                        name: qsTr("Delete %1").arg(entry.modelData.name)
-                        icon: "trash"
-                        onActivated: root.act("delete_model", { model: entry.modelData.id })
-                    }
-                    Btn {
-                        text: qsTr("Licence")
-                        name: qsTr("Licence of %1").arg(entry.modelData.name)
-                        icon: "external-link"
-                        variant: "ghost"
-                        onActivated: root.linkRequested(entry.modelData.license_url)
-                    }
-                }
+                model: modelData
+                canDownload: root.models.can_download
+                act: root.act
+                onLinkRequested: address => root.linkRequested(address)
             }
         }
     }

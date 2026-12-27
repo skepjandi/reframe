@@ -50,6 +50,7 @@ pub mod qobject {
         #[qproperty(QString, chat)]
         #[qproperty(QString, agent_status, cxx_name = "agentStatus")]
         #[qproperty(QString, agent_settings, cxx_name = "agentSettings")]
+        #[qproperty(QString, making)]
         #[qproperty(QString, models)]
         #[qproperty(QString, check)]
         #[qproperty(QString, dictation)]
@@ -224,6 +225,7 @@ pub struct EditorRust {
     chat: QString,
     agent_status: QString,
     agent_settings: QString,
+    making: QString,
     /// Tells the ticker thread whether to wake the GUI thread.
     ticking: Arc<AtomicBool>,
 }
@@ -262,6 +264,7 @@ impl Default for EditorRust {
             chat: QString::from(EMPTY_CHAT),
             agent_status: QString::from(&assistant.status_json(&state)),
             agent_settings: QString::from(&assistant.settings_json()),
+            making: QString::from(&assistant.making_json()),
             models: QString::from(&state.models_json()),
             check: QString::from(&state.check_json()),
             dictation: QString::from(&state.dictation_json()),
@@ -553,6 +556,10 @@ impl qobject::Editor {
         if self.as_mut().rust_mut().assistant.settings_changed() {
             let json = self.rust().assistant.settings_json();
             self.as_mut().set_agent_settings(QString::from(&json));
+        }
+        if self.as_mut().rust_mut().assistant.making_changed() {
+            let json = self.rust().assistant.making_json();
+            self.as_mut().set_making(QString::from(&json));
         }
         if self.as_mut().rust_mut().assistant.status_changed() || looks_elsewhere {
             let rust = self.rust();

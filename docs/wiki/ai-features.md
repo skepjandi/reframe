@@ -52,18 +52,47 @@ Candidates are starting points for the Phase 4 evaluation, not choices.
 
 ## Generative<a id="generative"></a>
 
-AI stickers, script-to-video, avatars, AI video and images are generative cloud services. We have no server. They exist only as an **optional provider interface** the user sets up with their own key, off by default, with the destination shown before any request and the key kept in the OS secure store. Nothing in the editor requires it.
+> **Status: Implemented** for pictures, voice-overs, music, sound effects and short videos. The models on the device were run for real on one Mac. No service got a real request yet: the tests use a fake one. Not built: script to video, avatars, imitated voices.
 
-The agent's tool `generate_media` ([#105](https://github.com/skepjandi/reframe/issues/105)) makes a voice-over, a picture, music or a video of 3 to 10 seconds through Google's Gemini API (`crates/agent/src/generate.rs`, `crates/assistant/src/making.rs`). *AI settings*, *Generated media* switches it on.
+The panel *Generate*, beside *Media*, makes a file and puts it with the project's media. The built-in agent does the same with its tool `generate_media`. Nothing in the editor needs either, and nothing is set up at first.
 
-- **Asked for one by one.** The question shows the service, the model, all the words that are sent and the estimated price. There is no *allow for this conversation*. Project media is never sent.
-- **A limit for each project**, $2.00 until the user sets another. Prices are estimates from Google's list of 2026-12-24, rounded up.
-- **Never sent twice by itself.** A request is written down before it goes out. If the app ends or the connection breaks in the middle, it counts as paid, the settings say so, and it is not repeated. The API is asked to store nothing, so a lost result cannot be fetched later.
-- **What comes back** is a stranger's file: it has to be a picture, sound or video by its content and goes through the normal import. The project notes the service, the model, the words, the time and the terms (`Asset.made`), and the media panel says *Generated*. The file is copied unchanged, so its content credentials and watermark stay. A file that was paid for and could not be taken in stays in `generated/` in the settings folder.
-- **Google and not another service**, because one key and one request format cover all four, and OpenAI's speech models end on 2027-01-06. Pictures of real people and imitated voices are refused by the provider, not by us; voices of one's own are not offered.
-- **Speech on this device** was looked at first and is still the better end: Kokoro is Apache-2.0, but turning text into its phonemes is usually done with espeak-ng, which is GPL. It needs a permissive replacement before it can ship.
+| | On this device | With a service |
+|---|---|---|
+| Pictures | FLUX.2 klein 4B: 5.2 GB, needs 12 GB of memory | OpenRouter, Google Gemini, OpenAI, fal, own server |
+| Voice-overs | Kokoro: 331 MB, seven voices, English only | OpenRouter, Google Gemini, ElevenLabs, fal, own server |
+| Music | - | OpenRouter, Google Gemini, ElevenLabs, fal |
+| Sound effects | - | OpenRouter, ElevenLabs, fal |
+| Videos, 3 to 15 seconds | - | OpenRouter, Google Gemini, fal |
 
-Not tried: a real request. The tests use a fake provider. Content credentials are not written on export.
+*Models and services* (in the panel and in *AI settings*) downloads and deletes the models and connects the services. Code: `crates/generate` ([Generate Crate](./generate-crate.md)), `crates/agent/src/generate/` (services), `crates/assistant/src/making/` (keys, costs, work in progress, the tool), `GeneratePanel.qml`, `GenerateSettings.qml`.
+
+### Models on this device
+
+They are downloaded like all other models ([Model manager](#model-manager)). A model of several files, such as Kokoro with its voices, is a `[[set]]` in `models.toml` and looks like one. One picture or voice-over is made at a time, because the models fill the memory. Nothing is sent and it costs nothing.
+
+### Services<a id="services"></a>
+
+The user has the account and pays the service. We have no server and no key.
+
+- **What is sent** are the words and choices such as voice, shape and length. Never media or anything else of the project. Keys are in the OS secure store and go only to their service. The chat and this share the key of the same service.
+- **The price is shown before.** In the panel it is on the button. If it changed in the meantime, nothing is sent. Prices are estimates from the services' lists of 2026-12-26 (`catalogue.rs`), rounded up. Where a service says what it charged, that counts.
+- **A limit for each project**, $2.00 until the user sets another.
+- **Never sent twice by itself.** A request is written down before it goes out. If the app ends or the connection breaks in the middle, it counts as paid, the panel says so, and it is not repeated. Only asking whether a job is finished is tried again. A refusal counts as free only when the service certainly charged nothing.
+- **What comes back** is a stranger's file: it has to be a picture, sound or video by its content and goes through the normal import. A file that was paid for and could not be taken in stays in `generated/` in the settings folder.
+- **Your own server** is any that answers like OpenAI's at `/images/generations` or `/audio/speech`, for example LocalAI. Its address ends where those paths begin, often in `/v1`.
+
+Services retire models often. Then the request fails with *unknown model*, nothing is charged, and `catalogue.rs` needs a new entry.
+
+### The agent
+
+- It sees only what is set up, and prefers what is on the device.
+- On the device, making something counts as an edit: no question in *Edit*, one in *Ask*, never in *Plan*.
+- For a service it asks each time and shows the service, the model, all words and the price. There is no *allow for this conversation*. A switch takes the services away from it.
+- It cannot download a model, connect a service or change the limit.
+
+### What is written down
+
+The project notes who made a file, the model, the words, the time and the terms (`Asset.made`), and the media panel says *Generated*. The file is copied unchanged, so content credentials and watermarks of a service stay. They are not written on export.
 
 ## Dictation
 
@@ -83,5 +112,7 @@ How a download works:
 3. The session asks through a `Transport` that the app brings. It never follows a redirect by itself: every address, also the next one, has to be on the list of servers in the code ([Security](./security.md#network)).
 4. The bytes are collected in `<file>.download.part` beside the models. A broken connection is taken up where it was, three times without progress at most. A stopped download keeps what it has, also over a restart.
 5. Size and SHA-256 are checked before the file is renamed. What does not match is deleted, and an installed model stays as it was.
+
+A `[[set]]` in the manifest is several files that only work together. The screens show it as one model with one size, its files are fetched one after the other, and it can say how much memory it needs. On a device with less it is listed without a download button.
 
 Captions use *Whisper base* when it is installed, else *Whisper tiny*, which is the one that is offered. One model is downloaded at a time. There has to be room for the rest of the file and 64 MB more (on Windows the free space is not asked for; a full disk ends the download).

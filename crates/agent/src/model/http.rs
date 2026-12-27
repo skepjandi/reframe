@@ -33,13 +33,17 @@ pub(crate) trait Source {
 }
 
 /// The key in the header a provider wants it in.
+#[derive(Clone)]
 pub(crate) enum Auth<'a> {
     None,
     Bearer(&'a ApiKey),
     Header(&'static str, &'a ApiKey),
+    /// `Authorization` with another word than `Bearer` before the key.
+    Word(&'static str, &'a ApiKey),
 }
 
 /// One request. `body: None` sends a GET.
+#[derive(Clone)]
 pub(crate) struct Call<'a> {
     pub endpoint: &'a Endpoint,
     pub path: &'a str,
@@ -77,6 +81,17 @@ pub(crate) fn send_within(
     explain: Explain,
     idle: Duration,
 ) -> Result<Reply> {
+    let method = if call.body.is_some() { "POST" } else { "GET" };
+    send_as(method, call, cancel, explain, idle)
+}
+
+pub(crate) fn send_as(
+    method: &str,
+    call: Call<'_>,
+    cancel: &Cancel,
+    explain: Explain,
+    idle: Duration,
+) -> Result<Reply> {
     if cancel.is_cancelled() {
         return Err(ModelError::Cancelled);
     }
@@ -84,7 +99,7 @@ pub(crate) fn send_within(
     let closer = agent.clone();
     let closes = cancel.on_cancel(move || closer.shutdown());
 
-    let request = build(&call)?;
+    let request = build(method, &call)?;
     let response = match call.body {
         Some(body) => {
             TRAFFIC.fetch_add(body.len() as u64, Ordering::Relaxed);
@@ -193,8 +208,7 @@ pub(super) fn agent(encrypted: bool, idle: Duration) -> ureq::Agent {
     config.build().new_agent()
 }
 
-fn build(call: &Call<'_>) -> Result<HttpRequest<()>> {
-    let method = if call.body.is_some() { "POST" } else { "GET" };
+fn build(method: &str, call: &Call<'_>) -> Result<HttpRequest<()>> {
     let mut request = HttpRequest::builder()
         .method(method)
         .uri(call.endpoint.url(call.path));
@@ -206,17 +220,17 @@ fn build(call: &Call<'_>) -> Result<HttpRequest<()>> {
     }
     match &call.auth {
         Auth::None => {}
-        Auth::Bearer(key) => {
-            request = request.header(
-                "authorization",
-                secret(&zeroize::Zeroizing::new(format!("Bearer {}", key.expose())))?,
-            );
-        }
+        Auth::Bearer(key) => request = request.header("authorization", worded("Bearer", key)?),
+        Auth::Word(word, key) => request = request.header("authorization", worded(word, key)?),
         Auth::Header(name, key) => request = request.header(*name, secret(key.expose())?),
     }
     request
         .body(())
         .map_err(|_| ModelError::Address("it is not a web address"))
+}
+
+fn worded(word: &str, key: &ApiKey) -> Result<HeaderValue> {
+    secret(&zeroize::Zeroizing::new(format!("{word} {}", key.expose())))
 }
 
 /// A header value that no log prints.
@@ -227,8 +241,20 @@ fn secret(text: &str) -> Result<HeaderValue> {
 }
 
 impl Reply {
+    /// Lets the body have so many bytes instead of what an answer in words may have.
+    pub fn up_to(mut self, bytes: u64) -> Reply {
+        self.left = bytes;
+        self
+    }
+
     /// The whole body as JSON.
     pub fn json(&mut self) -> Result<Value> {
+        let bytes = self.bytes()?;
+        serde_json::from_slice(&bytes).map_err(|_| ModelError::Protocol("it is not JSON"))
+    }
+
+    /// The whole body.
+    pub fn bytes(&mut self) -> Result<Vec<u8>> {
         let mut bytes = Vec::new();
         let mut chunk = [0; 16 * 1024];
         loop {
@@ -237,7 +263,7 @@ impl Reply {
                 n => bytes.extend_from_slice(&chunk[..n]),
             }
         }
-        serde_json::from_slice(&bytes).map_err(|_| ModelError::Protocol("it is not JSON"))
+        Ok(bytes)
     }
 }
 

@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use reframe_core::import::{ImportError, ensure_space};
 use reframe_media::CancelToken;
 use reframe_neural::error::NeuralError;
-use reframe_neural::models::{ModelEntry, ModelInfo, ModelStatus, ModelStore};
+use reframe_neural::models::{Manifest, ModelEntry, ModelSet, ModelStatus, ModelStore};
 use serde::Serialize;
 
 use crate::error::{AppError, Result};
@@ -314,14 +314,23 @@ impl Drop for Downloads {
     }
 }
 
-/// What the settings show about one model.
+/// What the settings show about one model, or about a set of files that work together.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ModelJson {
     pub id: String,
     pub name: String,
-    /// `transcribe`, `voice-activity` or `matte`.
+    /// `transcribe`, `voice-activity`, `matte`, `faces`, `speak`, `paint`, `choose` or `read`.
     pub feature: String,
+    /// Of all its files.
     pub bytes: u64,
+    /// What a device needs to work with it, when that is a lot.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory: Option<u64>,
+    /// Whether this device has that.
+    pub fits: bool,
+    /// What is still to be downloaded, to agree to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub offer: Option<Offer>,
     pub host: String,
     pub source: String,
     pub license: String,
@@ -342,44 +351,79 @@ impl EditorState {
 
     /// Every model with its state: `{can_download, models}`.
     pub fn models_json(&self) -> String {
-        let models: Vec<ModelJson> = match self.model_store() {
-            Ok(store) => store
-                .list()
-                .into_iter()
-                .map(|m| self.model_json(m))
-                .collect(),
-            Err(_) => Vec::new(),
-        };
+        let models = self.model_store().map(|store| self.shown_models(&store));
+        let models = models.unwrap_or_default();
         let can_download = self.downloads.transport.is_some();
         serde_json::json!({ "can_download": can_download, "models": models }).to_string()
     }
 
-    fn model_json(&self, info: ModelInfo) -> ModelJson {
-        let ModelInfo { entry, status } = info;
+    /// In the order of the manifest; a set stands where its first file does.
+    fn shown_models(&self, store: &ModelStore) -> Vec<ModelJson> {
+        let manifest = store.manifest();
+        let shown = manifest.models.iter().filter_map(|entry| {
+            let set = manifest.set_of(&entry.id);
+            let first = set.is_none_or(|set| manifest.first_of(set) == Some(&entry.id));
+            first.then(|| self.model_json(store, entry, set))
+        });
+        shown.collect()
+    }
+
+    fn model_json(
+        &self,
+        store: &ModelStore,
+        entry: &ModelEntry,
+        set: Option<&ModelSet>,
+    ) -> ModelJson {
+        let own = [entry.id.clone()];
+        let ids = set.map_or(&own[..], |set| &set.models[..]);
+        let entries: Vec<_> = ids
+            .iter()
+            .filter_map(|id| store.manifest().get(id))
+            .collect();
+        let status = |entry: &&ModelEntry| store.status(&entry.id).unwrap_or(ModelStatus::Missing);
         let downloads = &self.downloads;
         let running = downloads.running.as_ref();
-        let running = running.filter(|running| running.model == entry.id);
-        let failure = downloads.failures.iter().find(|(id, _)| *id == entry.id);
-        let state = match status {
-            _ if running.is_some() => "running",
-            _ if downloads.waiting.contains(&entry.id) => "waiting",
-            ModelStatus::Installed => "installed",
-            _ if failure.is_some() => "failed",
-            ModelStatus::Corrupt => "damaged",
-            ModelStatus::Missing => "missing",
+        let running = running.filter(|running| ids.contains(&running.model));
+        let failure = downloads.failures.iter().find(|(id, _)| ids.contains(id));
+        let state = if running.is_some() {
+            "running"
+        } else if ids.iter().any(|id| downloads.waiting.contains(id)) {
+            "waiting"
+        } else if entries
+            .iter()
+            .all(|entry| status(entry) == ModelStatus::Installed)
+        {
+            "installed"
+        } else if failure.is_some() {
+            "failed"
+        } else if entries
+            .iter()
+            .any(|entry| status(entry) == ModelStatus::Corrupt)
+        {
+            "damaged"
+        } else {
+            "missing"
         };
+        let there = entries
+            .iter()
+            .filter(|entry| status(entry) == ModelStatus::Installed);
+        let there: u64 = there.map(|entry| entry.size).sum();
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
         ModelJson {
             state,
-            done: running.map_or(0, |running| running.done),
+            done: there + running.map_or(0, |running| running.done),
             error: failure.map(|(_, error)| error.clone()),
-            bytes: entry.size,
+            bytes: entries.iter().map(|entry| entry.size).sum(),
+            memory: set.map(|set| set.memory),
+            fits: set.is_none_or(ModelSet::fits),
+            offer: self.model_offer(&ids).ok().flatten(),
             host: host(&entry.source_url).unwrap_or_default().to_owned(),
-            source: entry.source_url,
-            license: entry.license,
-            license_url: entry.license_url,
-            feature: entry.feature,
-            name: entry.name,
-            id: entry.id,
+            source: entry.source_url.clone(),
+            license: entry.license.clone(),
+            license_url: entry.license_url.clone(),
+            feature: entry.feature.clone(),
+            name: set.map_or(&entry.name, |set| &set.name).clone(),
+            id: set.map_or(&entry.id, |set| &set.id).clone(),
         }
     }
 
@@ -468,12 +512,13 @@ impl EditorState {
         Ok(())
     }
 
-    /// Stops the download of a model. What arrived is kept for the next time.
+    /// Stops the download of a model or a set. What arrived is kept for the next time.
     pub fn cancel_download(&mut self, model: &str) -> Result<()> {
+        let ids = members(model);
         let waiting = self.downloads.waiting.len();
-        self.downloads.waiting.retain(|id| id != model);
+        self.downloads.waiting.retain(|id| !ids.contains(id));
         let running = self.downloads.running.as_ref();
-        if let Some(running) = running.filter(|running| running.model == model) {
+        if let Some(running) = running.filter(|running| ids.contains(&running.model)) {
             running.cancel.cancel();
         } else if self.downloads.waiting.len() == waiting {
             return Err(AppError::state("this model is not being downloaded"));
@@ -482,19 +527,24 @@ impl EditorState {
         Ok(())
     }
 
-    /// Deletes a model and what is left of a download.
+    /// Deletes a model or a set, and what is left of a download.
     pub fn delete_model(&mut self, model: &str) -> Result<()> {
+        let ids = members(model);
         let running = self.downloads.running.as_ref();
-        if running.is_some_and(|running| running.model == model) {
+        if running.is_some_and(|running| ids.contains(&running.model)) {
             return Err(AppError::state("stop the download first"));
         }
         let store = self.model_store()?;
-        let removed = store.remove(model).map_err(failed)?;
-        let part = store.part_path(model).map_err(failed)?;
-        let part = fs::remove_file(part).is_ok();
-        if !removed && !part {
+        let mut any = false;
+        for id in &ids {
+            any |= store.remove(id).map_err(failed)?;
+            let part = store.part_path(id).map_err(failed)?;
+            any |= fs::remove_file(part).is_ok();
+        }
+        if !any {
             return Err(AppError::state("this model is not installed"));
         }
+        self.downloads.failures.retain(|(id, _)| !ids.contains(id));
         self.models_changed();
         Ok(())
     }
@@ -585,6 +635,13 @@ impl EditorState {
 
 /// The models that writing down speech needs.
 pub const SPEECH_MODELS: [&str; 2] = [TRANSCRIBE_MODEL, VAD_MODEL];
+
+/// The files of a set, or the one model of this name.
+fn members(id: &str) -> Vec<String> {
+    let manifest = Manifest::builtin().unwrap_or_default();
+    let set = manifest.set(id).map(|set| set.models.clone());
+    set.unwrap_or_else(|| vec![id.to_owned()])
+}
 
 /// `model` and those that do nothing without each other.
 pub fn together(model: &str) -> Vec<&str> {

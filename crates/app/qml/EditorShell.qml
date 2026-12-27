@@ -70,6 +70,7 @@ FocusScope {
         { id: "audio", icon: "audio-lines", label: qsTr("Audio") },
         { id: "text", icon: "type", label: qsTr("Text") },
         { id: "library", icon: "package", label: qsTr("Library") },
+        { id: "generate", icon: "brain", label: qsTr("Generate") },
         { id: "stickers", icon: "sticker", label: qsTr("Stickers") },
         { id: "draw", icon: "square-pen", label: qsTr("Draw") },
         { id: "templates", icon: "layout-list", label: qsTr("Templates") },
@@ -90,7 +91,7 @@ FocusScope {
         { id: "chat", icon: "bot", label: qsTr("Chat") }
     ]
     readonly property var toolGroups: [
-        { id: "media", icon: "folder", label: qsTr("Media"), tools: ["media"] },
+        { id: "media", icon: "folder", label: qsTr("Media"), tools: ["media", "generate"] },
         { id: "audio", icon: "audio-lines", label: qsTr("Audio"), tools: ["audio"] },
         { id: "text", icon: "type", label: qsTr("Text"), tools: ["text"] },
         { id: "graphics", icon: "package", label: qsTr("Graphics"), tools: ["library", "stickers", "draw", "templates", "charts"] },

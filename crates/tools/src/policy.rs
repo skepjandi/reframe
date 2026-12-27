@@ -66,6 +66,8 @@ pub struct Outside {
     /// Exactly what is sent.
     pub arguments: Value,
     pub may_repeat: bool,
+    /// Nothing leaves this device and nothing is paid, so it is asked about like an edit.
+    pub here: bool,
 }
 
 /// What became of a call.
@@ -235,6 +237,9 @@ impl Policy {
                 "the user chose to plan first: say what you would do with it",
             ));
         }
+        if call.here && self.mode == Mode::Edit {
+            return Ok(None);
+        }
         if self.alone {
             return Err(refused("nobody is there to allow this"));
         }
@@ -254,9 +259,13 @@ impl Policy {
         Ok(Some(Approval {
             id: 0,
             tool: call.tool.clone(),
-            effect: Effect::Network,
+            effect: if call.here {
+                Effect::Edit
+            } else {
+                Effect::Network
+            },
             arguments: shown_up_to(MAX_SENT, &call.arguments),
-            server: Some(call.name.clone()),
+            server: (!call.here).then(|| call.name.clone()),
             may_repeat: call.may_repeat,
         }))
     }

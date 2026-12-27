@@ -1,0 +1,71 @@
+//! Google's Interactions API. Nothing is kept there (`store: false`), so a result that got lost
+//! cannot be fetched later.
+
+use serde_json::{Value, json};
+
+use super::{Kind, Made, Order, Outcome, Sending, base64, refusal, unsure};
+use crate::model::ModelError;
+use crate::model::http::Auth;
+
+fn block(kind: Kind) -> &'static str {
+    match kind {
+        Kind::VoiceOver | Kind::Music | Kind::SoundEffect => "audio",
+        Kind::Picture => "image",
+        Kind::Video => "video",
+    }
+}
+
+fn body(order: &Order) -> Value {
+    let mut text = json!({ "type": "text", "text": order.wish.prompt });
+    let mut format = json!({ "type": block(order.wish.kind) });
+    let mut body = json!({ "model": order.model(), "store": false });
+    match order.wish.kind {
+        Kind::VoiceOver => {
+            if let Some(style) = &order.wish.style {
+                text["annotations"] = json!([{ "type": "speech_metadata", "style": style }]);
+            }
+            body["generation_config"] = json!({ "speech_config": [{ "voice": order.voice() }] });
+        }
+        Kind::Picture => {
+            format["aspect_ratio"] = order.shape().id().into();
+            format["image_size"] = "2K".into();
+        }
+        Kind::Video => {
+            format["aspect_ratio"] = order.shape().id().into();
+            // Larger ones would have to be stored there.
+            format["resolution"] = "720p".into();
+            format["duration"] = format!("{}s", order.seconds()).into();
+        }
+        Kind::Music | Kind::SoundEffect => {}
+    }
+    body["input"] = json!([{ "type": "user_input", "content": [text] }]);
+    body["response_format"] = format;
+    body
+}
+
+pub(super) fn make(sending: &Sending<'_>) -> Outcome<Made> {
+    let order = sending.order;
+    let auth = Auth::Header("x-goog-api-key", sending.key()?);
+    let headers = [("api-revision", "2026-05-20")];
+    let answer = sending.post("/interactions", auth, &headers, &body(order))?;
+    let answer = answer.up_to(super::MOST).json().map_err(unsure)?;
+    if answer["status"]
+        .as_str()
+        .is_some_and(|status| status != "completed")
+    {
+        let code = answer["errors"][0]["code"].as_str().unwrap_or_default();
+        // It may have cost the words that were read.
+        return Err(unsure(refusal(code).unwrap_or(ModelError::Interrupted)));
+    }
+    let steps = answer["steps"].as_array();
+    let steps = steps.ok_or(unsure(ModelError::Protocol("it has no steps")))?;
+    let outputs = steps.iter().filter(|step| step["type"] == "model_output");
+    let blocks = outputs
+        .filter_map(|step| step["content"].as_array())
+        .flatten();
+    let file = blocks
+        .filter(|found| found["type"] == block(order.wish.kind))
+        .filter_map(|found| found["data"].as_str())
+        .next_back();
+    base64(file).map(Made::without_price)
+}

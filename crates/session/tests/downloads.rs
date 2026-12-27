@@ -377,3 +377,51 @@ fn an_app_without_a_network_says_so_and_models_can_be_deleted() {
     assert!(!file.exists());
     assert!(state.delete_model("u2netp").is_err());
 }
+
+#[test]
+fn files_that_work_together_are_one_model_to_the_user() {
+    let server = Server::new(&[]);
+    let (dir, mut state) = session(Some(server));
+    let shown: Value = serde_json::from_str(&state.models_json()).unwrap();
+    let listed = shown["models"].as_array().unwrap().iter();
+    assert_eq!(
+        listed.filter(|model| model["feature"] == "speak").count(),
+        1
+    );
+    let kokoro = model(&shown, "kokoro");
+    let offer = &kokoro["offer"];
+    assert_eq!(offer["models"].as_array().unwrap().len(), 8);
+    assert_eq!(
+        (&offer["bytes"], &kokoro["state"]),
+        (&kokoro["bytes"], &json!("missing"))
+    );
+
+    // One of the voices is there already, so it is not downloaded again.
+    let voice = dir.path().join("models/kokoro-af_heart.bin");
+    fs::write(&voice, vec![0; 522_240]).unwrap();
+    let shown: Value = serde_json::from_str(&state.models_json()).unwrap();
+    let kokoro = model(&shown, "kokoro");
+    assert_eq!(
+        (&kokoro["state"], &kokoro["done"]),
+        (&json!("missing"), &json!(522_240))
+    );
+    let agreed = kokoro["offer"].to_string();
+    assert!(!agreed.contains("heart"));
+    let started = state.invoke_json("download_models", &agreed);
+    assert!(started.contains("true"), "{started}");
+    let shown: Value = serde_json::from_str(&state.models_json()).unwrap();
+    assert_eq!(model(&shown, "kokoro")["state"], "running");
+    assert!(
+        state.delete_model("kokoro").is_err(),
+        "it is being downloaded"
+    );
+
+    state.cancel_download("kokoro").unwrap();
+    let limit = Instant::now() + Duration::from_secs(20);
+    while state.is_downloading() {
+        assert!(Instant::now() < limit, "it never ends");
+        state.wait_for_event(Duration::from_millis(50));
+    }
+    state.delete_model("kokoro").unwrap();
+    assert!(!voice.exists());
+}
