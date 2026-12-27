@@ -146,6 +146,26 @@ pub struct Brand {
     pub logos: Vec<Logo>,
 }
 
+impl Brand {
+    /// The kit as CSS variables. A page that has one of them on `:root` follows the kit.
+    pub fn variables(&self) -> [(&'static str, String); 7] {
+        let plain = |role| {
+            let Rgba { r, g, b, .. } = self.colors.get(role);
+            format!("#{r:02X}{g:02X}{b:02X}")
+        };
+        let font = |font: &Type| format!("\"{}\"", font.family.replace(['"', '\\'], ""));
+        [
+            ("--brand-background", plain(Role::Background)),
+            ("--brand-surface", plain(Role::Surface)),
+            ("--brand-text", plain(Role::Text)),
+            ("--brand-muted", plain(Role::Muted)),
+            ("--brand-accent", plain(Role::Accent)),
+            ("--font-heading", font(&self.heading)),
+            ("--font-body", font(&self.body)),
+        ]
+    }
+}
+
 fn named(name: &str) -> bool {
     !name.trim().is_empty() && name.chars().count() <= MAX_NAME_CHARS && !name.contains('\0')
 }
@@ -331,6 +351,11 @@ fn of_clip(clip: &mut Clip, brand: &Brand) {
         ClipKind::Text(content) => of_text(content, brand),
         ClipKind::Graphic(graphic) => graphic.visit_mut(&mut |node| of_node(node, brand)),
         ClipKind::Compound { timeline } => of_timeline(timeline, brand),
+        ClipKind::Page(page) => {
+            if let Some(branded) = page.branded(brand) {
+                **page = branded;
+            }
+        }
         _ => {}
     }
     for track in clip.keyframes.values_mut() {

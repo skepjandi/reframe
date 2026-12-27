@@ -2,6 +2,8 @@
 //! file and out to one.
 
 mod foreign;
+pub(crate) mod layers;
+mod motion;
 pub mod ready;
 
 use std::collections::HashMap;
@@ -12,7 +14,7 @@ use base64::engine::general_purpose::STANDARD;
 use reframe_core::graphic::affine::Affine;
 use reframe_core::graphic::{Fit, Source};
 use reframe_core::page::Page;
-use reframe_core::{AssetKind, ClipKind, Id, Operation, Ticks, TrackKind};
+use reframe_core::{AssetKind, ClipKind, Id, Operation, TICKS_PER_SECOND, Ticks, TrackKind};
 use reframe_html::clean::{Unclean, clean};
 use reframe_render::{Placed, RenderOptions, Renderer};
 use serde_json::json;
@@ -27,6 +29,15 @@ use crate::vector::keep;
 
 pub(crate) use foreign::ENDINGS;
 use foreign::{Beside, MAX_PICTURE_BYTES};
+
+/// Time to read what has arrived, after which a page stands still.
+const READING: Ticks = Ticks(3 * TICKS_PER_SECOND);
+
+/// How long a scene shows that a person adds.
+fn long_enough(page: &Page) -> Ticks {
+    let moves = page.length().unwrap_or_default();
+    Ticks(moves.0 + READING.0).max(STILL_DURATION)
+}
 
 fn holds(element: &Placed, at: [f64; 2]) -> bool {
     let [a, b, c, d, e, f] = element.transform;
@@ -112,7 +123,8 @@ impl EditorState {
         });
         let mut page = Page::new(html.map_err(|error| AppError::invalid(error.to_string()))?);
         page.source = Some(source);
-        let mut made = self.place_page(plan, page, start)?;
+        let duration = long_enough(&page);
+        let mut made = self.place_page(plan, page, start, Some(duration))?;
         made.data = json!({ "notes": notes });
         Ok(made)
     }
@@ -130,7 +142,9 @@ impl EditorState {
     pub fn add_ready_page(&mut self, id: &str, start: Option<Ticks>) -> Result<Outcome> {
         let page = ready::ready(id);
         let page = page.ok_or_else(|| AppError::missing("there is no such page"))?;
-        self.add_page(page.html, None, false, start)
+        let page = Page::new(page.html);
+        let duration = long_enough(&page);
+        self.place_page(Plan::new(self), page, start, Some(duration))
     }
 
     /// Writes a page as a file that opens in a browser, with its pictures in it. `data.notes` says
@@ -175,30 +189,37 @@ impl EditorState {
 }
 
 impl EditorState {
-    /// Puts a page above the main track at `start`, or at the playhead, for as long as it moves.
-    /// `own` keeps its shape in place of laying it out for the canvas.
+    /// Puts a page above the main track at `start`, or at the playhead, for `duration` or as long as it
+    /// moves. `own` keeps its shape in place of laying it out for the canvas.
     pub fn add_page(
         &mut self,
         html: &str,
         source: Option<Source>,
         own: bool,
         start: Option<Ticks>,
+        duration: Option<Ticks>,
     ) -> Result<Outcome> {
         let mut page = Page::new(html);
         page.source = source;
         if own {
             page.fit = Fit::Own;
         }
-        self.place_page(Plan::new(self), page, start)
+        self.place_page(Plan::new(self), page, start, duration)
     }
 
     /// Finishes a plan with a page in it, as one undo step.
-    fn place_page(&mut self, mut plan: Plan, page: Page, start: Option<Ticks>) -> Result<Outcome> {
+    fn place_page(
+        &mut self,
+        mut plan: Plan,
+        page: Page,
+        start: Option<Ticks>,
+        duration: Option<Ticks>,
+    ) -> Result<Outcome> {
         let start = start.unwrap_or(self.playhead());
         // A text that is refused is told by the operation, which also knows how long it may be.
         let small = page.html().len() <= reframe_core::page::MAX_PAGE_BYTES;
         let length = small.then(|| page.length()).flatten();
-        let duration = length.unwrap_or(STILL_DURATION);
+        let duration = duration.or(length).unwrap_or(STILL_DURATION);
         let kind = ClipKind::Page(Box::new(page));
         let clip = plan.place(TrackKind::Overlay, kind, start, duration)?;
         self.follow_new(&mut plan.ops, start);

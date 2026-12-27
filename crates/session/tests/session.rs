@@ -1558,6 +1558,7 @@ fn every_action_errors_typed() {
         ("set_page", json!({ "html": "<p>" }).to_string()),
         ("add_ready_page", json!({ "page": "none" }).to_string()),
         ("paste_page", json!({ "text": "" }).to_string()),
+        ("page_to_layers", json!({ "clip": 999_999 }).to_string()),
         (
             "save_page",
             json!({ "clip": 999_999, "path": bogus_out.display().to_string() }).to_string(),

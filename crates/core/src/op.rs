@@ -22,7 +22,7 @@ use crate::credit::Credit;
 use crate::effects::ParamValue;
 use crate::graphic::control::Control;
 use crate::graphic::device::Device;
-use crate::graphic::{Fit, Node};
+use crate::graphic::{Fit, Graphic, Node};
 use crate::keyframe::{Interpolation, KeyValue, KeyframeError};
 use crate::motion::{Animation, AnimationPreset, AnimationSlot};
 use crate::pin::Pin;
@@ -721,6 +721,12 @@ pub enum Operation {
         clip: Id,
         old: Id,
         new: Id,
+    },
+    /// Puts a graphic in the place of a page: what it is made of, each thing on its own. The clip keeps
+    /// its place, its length and its looks. The nodes get ids of the project.
+    PageToGraphic {
+        clip: Id,
+        graphic: Box<Graphic>,
     },
     /// Changes what a control of a graphic points at, or a text or CSS variable of a page, and
     /// nothing else.

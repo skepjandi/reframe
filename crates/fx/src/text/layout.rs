@@ -388,6 +388,7 @@ impl TextEngine {
                 width,
                 height,
                 lines,
+                baseline,
                 rtl,
             },
         }

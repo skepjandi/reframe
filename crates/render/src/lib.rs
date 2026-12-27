@@ -48,9 +48,9 @@ pub use graphic::{
 };
 pub use kind::kind_of;
 pub use options::RenderOptions;
-pub use page::Boxes;
+pub use page::{Boxes, Layers, page_box};
 pub use pool::{BUDGET, Budget};
-pub use reframe_page::Placed;
+pub use reframe_page::{Placed, parts, values};
 #[cfg(feature = "neural")]
 pub use renderer::CutoutResolver;
 pub use renderer::{CacheStats, Quality, RenderCounters, RenderedFrame, Renderer};

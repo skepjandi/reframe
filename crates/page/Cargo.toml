@@ -22,6 +22,7 @@ blitz-dom = { version = "=0.3.0-beta.8", default-features = false, features = ["
 blitz-html = { version = "=0.3.0-beta.8", default-features = false }
 blitz-paint = { version = "=0.3.0-beta.8", default-features = false, features = ["svg"] }
 blitz-traits = { version = "=0.3.0-beta.8", default-features = false }
+cssparser = "0.38"
 # The engine reads pictures with it, in the formats that are switched on here.
 image = { version = "0.25", default-features = false, features = ["bmp"] }
 kurbo = "0.13"

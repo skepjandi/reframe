@@ -14,6 +14,7 @@ use reframe_frame::Frame;
 
 use crate::loading::Given;
 use crate::painter::{Smooth, Work};
+use crate::parts::{self, Look, Part};
 use crate::{PageError, Placed, Props, Result, boxes};
 
 pub struct Engine {
@@ -79,6 +80,22 @@ impl Engine {
         let found = boxes::boxes(&document, self.scale);
         self.shown = Some((document, seconds));
         found
+    }
+
+    pub fn parts(&mut self, seconds: f64) -> Option<Part> {
+        let document = self.at(seconds);
+        let found = parts::read(&document, self.scale);
+        self.shown = Some((document, seconds));
+        found
+    }
+
+    pub fn looks(&mut self, times: &[f64]) -> Vec<Vec<Look>> {
+        let looks = |seconds: &f64| self.parts(*seconds).map(|part| part.looks());
+        times
+            .iter()
+            .map(looks)
+            .map(Option::unwrap_or_default)
+            .collect()
     }
 
     pub fn frame(&mut self, seconds: f64) -> Result<Arc<Frame>> {

@@ -44,6 +44,13 @@ pub enum PageCommand {
         #[arg(long, value_name = "NAME=VALUE", value_parser = parse_set)]
         set: Vec<(String, String)>,
     },
+    /// Make a graphic of a page, with every box and text a layer of its own. It no longer lays itself
+    /// out.
+    Layers {
+        folder: PathBuf,
+        #[arg(long)]
+        clip: u64,
+    },
     /// Print the HTML of a page.
     Show {
         folder: PathBuf,
@@ -94,7 +101,7 @@ pub fn run(command: PageCommand) -> Result<(), String> {
             };
             let mut state = open(&folder)?;
             let start = at(state.project(), start)?;
-            let made = state.add_page(&text, Some(source), own, Some(start));
+            let made = state.add_page(&text, Some(source), own, Some(start), None);
             made.map_err(|e| e.to_string())?;
             let clip = state.selection().primary().ok_or("nothing was added")?;
             set(&mut state, clip, &values)?;
@@ -128,6 +135,17 @@ pub fn run(command: PageCommand) -> Result<(), String> {
             print_controls(kind);
             if let Some(why) = page.problem() {
                 println!("not shown: {why}");
+            }
+            Ok(())
+        }
+        PageCommand::Layers { folder, clip } => {
+            let mut state = open(&folder)?;
+            let made = state.page_to_layers(Some(Id(clip)));
+            let made = made.map_err(|e| e.to_string())?;
+            state.save_project().map_err(|e| e.to_string())?;
+            println!("made {} layers", made.data["layers"]);
+            for note in made.data["notes"].as_array().into_iter().flatten() {
+                println!("{}", note.as_str().unwrap_or_default());
             }
             Ok(())
         }

@@ -789,6 +789,13 @@ impl Graphic {
         }
     }
 
+    /// Gives every node an id of its own. What names another node follows it.
+    pub fn refresh_ids(&mut self, alloc: &mut dyn FnMut() -> Id) {
+        let mut renames = BTreeMap::new();
+        refresh_nodes(&mut self.nodes, alloc, &mut renames);
+        self.rename_targets(&renames);
+    }
+
     pub fn node(&self, id: Id) -> Option<&Node> {
         fn find(nodes: &[Node], id: Id) -> Option<&Node> {
             nodes.iter().find_map(|node| {

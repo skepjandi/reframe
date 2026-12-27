@@ -7,7 +7,7 @@ import QtQuick.Layouts
 // Properties: pages ([{id, name, description}]), controls (of the selected scene, or null when none is
 //   selected: ControlList), html, problem (why it is not shown, or ""), codeError (why the last code was
 //   refused), kit, pictures, wanted (a text to type in). show(clip, {controls, html, problem}) shows another scene. Signals: addRequested(id), controlEdited(name, value), codeEdited(text),
-//   importRequested(), pasteRequested(), saveRequested().
+//   importRequested(), pasteRequested(), saveRequested(), layersRequested().
 ScrollArea {
     id: root
     name: qsTr("HTML scenes")
@@ -24,6 +24,7 @@ ScrollArea {
     signal importRequested
     signal pasteRequested
     signal saveRequested
+    signal layersRequested
 
     // The name of a text whose field is to be typed in. Empty again once it is.
     property string wanted: ""
@@ -146,6 +147,15 @@ ScrollArea {
                 }
             }
             Btn { text: qsTr("Save as HTML"); icon: "download"; onActivated: root.saveRequested() }
+            Btn { text: qsTr("Turn into layers"); icon: "layers"; enabled: root.problem === ""; onActivated: root.layersRequested() }
+            Txt {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                elide: Text.ElideNone
+                muted: true
+                small: true
+                text: qsTr("Every box, word and picture becomes a layer you can move by hand. The scene then no longer makes room for longer words.")
+            }
         }
 
         Txt { text: qsTr("Add"); font.weight: Font.Medium }

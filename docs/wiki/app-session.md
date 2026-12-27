@@ -285,6 +285,8 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | `add_template` | `template` (id), `values?`, `track?`, `start?`, `duration?` | Adds a graphic from a template. A picture control named Logo takes the first logo of the brand kit |
 | `controls`, `set_control` | `clip?`; `name`, `value` | What a graphic or a page lets one change, and why a page is not shown |
 | `add_page`, `set_page`, `set_page_element` | `html`, `start?`; `clip?`, `html`; `clip?`, `element`, `html` | Puts a [page](./project-format.md#pages) on the timeline for as long as it moves, replaces it, replaces one element by its `id` |
+| `page_to_layers` | `clip?` | Puts a graphic in the place of a page. `data.layers` counts them, `data.notes` says what is not as it was |
+| `page_words_at` | `clip?`, `x`, `y` | `data.name` of the words at a place of the canvas, for `set_control` |
 | `pages`, `add_ready_page` | none; `page`, `start?` | The pages that come with reframe (`assets/pages`), and adding one. data: `pages[]{id, name, description}` |
 | `import_page`, `paste_page` | `path`, `credit?`, `start?`; `text` | A [page from elsewhere](./html-pages.md#pages-from-elsewhere). data: `notes[]`, what was left out |
 | `save_page` | `clip?`, `path` | One `.html` file with the pictures in it. data: `notes[]` |

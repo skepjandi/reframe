@@ -5,11 +5,14 @@
 //! page cannot read it differently.
 
 pub mod clean;
+pub mod edit;
 mod lists;
 mod style;
 mod tags;
 mod time;
 mod tree;
+
+pub use style::media;
 
 use std::collections::BTreeSet;
 use std::fmt;

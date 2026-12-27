@@ -124,6 +124,7 @@ A `page` clip (v8) is a scene in HTML with CSS animations: `{html, fit?: canvas 
 
 - **Pictures** are `media:<id>` of the project's media and must be images of the project. What a page shows cannot be removed from the project.
 - **What can be changed by name** are the texts with `data-control="Name"`, the CSS variables on `:root` (`--title-color` is shown as "Title color") and the pictures, named by the `id` of the nearest element. `set_control` writes the new value into the text, at that place only. A value that would bring in anything else, such as a second declaration, is refused.
+- **Brand kit.** `--brand-background`, `--brand-surface`, `--brand-text`, `--brand-muted`, `--brand-accent`, `--font-heading` and `--font-body` on `:root` follow the brand kit of the project, like colours with a role.
 - **Time.** A page has a time of its own, like a compound clip: `trim_in` and `speed` say which moment is shown, so a split goes on where it stopped. After the last animation it stands still; its length counts an endless animation once. Seconds in CSS become ticks in one place (`page::ticks`).
 - **Refused pages.** No operation brings one in. A project that has one all the same, from a newer version or changed by hand, opens and keeps it: the clip stays empty and `controls` and the message on opening say why, with the line. Media that its text mentions stays in the project.
 
@@ -434,6 +435,7 @@ Every change is an `Operation` (serde: `{"op": "snake_case_name", …fields}`), 
 | `set_page` | `clip`, `html`, `fit?` | another page in place of this one (v8) |
 | `set_page_element` | `clip`, `element`, `html` | HTML in the place of the element with this `id`; nothing takes it away |
 | `set_page_picture` | `clip`, `old`, `new` | another picture wherever the page shows `old` |
+| `page_to_graphic` | `clip`, `graphic` | a graphic in the place of the page; the nodes get new ids, trim and speed begin anew |
 | `batch` | `ops[]` | all or nothing, one undo step; at most 10,000 operations, 4 levels deep |
 | `restore` | `patch` | the inverse of everything else; also valid input |
 
@@ -470,6 +472,7 @@ Compound clips' inner clips are edited by ungrouping first.
 | `reframe captions export <folder> <file> [--format …]` | write cues (atomic) |
 | `reframe page add <folder> <file.html> [--at t] [--own] [--set NAME=VALUE]` | put a page on the timeline, for as long as it moves |
 | `reframe page set <folder> --clip <id> [--html file] [--element ID=file] [--set NAME=VALUE]` / `reframe page show <folder> --clip <id>` | change a page or an element of it, or list what can be changed by name; print its HTML |
+| `reframe page layers <folder> --clip <id>` | make a graphic of a page, every box and text a layer |
 | `reframe smart <folder> beats <clip>` / `silence <clip> [--min-seconds n]` / `scenes <clip>` | mark the beats, the edges of silent stretches or the scene changes a clip plays, where they are on the timeline |
 | `reframe smart <folder> remove-silences <clip>` | cut the silent stretches out of a clip |
 | `reframe smart <folder> stabilize|deflicker|reframe|slowmo <clip>` / `colormatch <clip> <reference-asset>` | the same actions as the app's Smart panel (`reframe-session`): analyze a clip and apply validated smart-processing, crop-keyframe or adjustment operations |

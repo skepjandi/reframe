@@ -6,7 +6,7 @@ A skill is a text that tells an agent how to do one kind of work well: a folder 
 
 ## What is built in
 
-`rough-cut`, `talking-head`, `short-form`, `long-to-shorts`, `music-edit`, `captions`, `sound`, `colour`, `titles-and-motion`, `design-in-layers`, `review-and-deliver`. They are ours, about 250 words each, written around [reframe's tools](./agent-tools.md) with steps that can be checked. A test fails when one names a tool, edit or property that does not exist.
+`rough-cut`, `talking-head`, `short-form`, `long-to-shorts`, `music-edit`, `captions`, `sound`, `colour`, `titles-and-motion`, `web-scenes`, `design-in-layers`, `review-and-deliver`. They are ours, about 250 words each, written around [reframe's tools](./agent-tools.md) with steps that can be checked. A test fails when one names a tool, edit or property that does not exist.
 
 Whether each one earns the tokens it costs is not measured yet; that is [#94](https://github.com/skepjandi/reframe/issues/94).
 

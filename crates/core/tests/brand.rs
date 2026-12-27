@@ -358,3 +358,38 @@ fn a_chart_follows_the_kit_where_it_has_roles() {
     assert_eq!(Some(chart.style.color), role(Role::Text));
     assert_eq!(chart.style.font_family, "Lora");
 }
+
+#[test]
+fn a_page_follows_the_kit_by_the_names_of_its_variables() {
+    let mut p = Project::new(
+        "Pages",
+        Canvas::new(1920, 1080, reframe_core::FrameRate::FPS_30),
+    )
+    .unwrap();
+    let track = Operation::AddTrack {
+        kind: reframe_core::TrackKind::Overlay,
+        index: None,
+    };
+    let track = apply(&mut p, track).unwrap().created[0];
+    let html = "<meta name=\"size\" content=\"1920x1080\"><style>:root { --brand-accent: red; \
+                --font-heading: serif; --own: red; } p { color: var(--brand-accent); }</style><p>Hi</p>";
+    let add = Operation::AddClip {
+        track,
+        kind: reframe_core::ClipKind::Page(Box::new(reframe_core::page::Page::new(html))),
+        start: reframe_core::Ticks::ZERO,
+        duration: reframe_core::Ticks::from_secs(2).unwrap(),
+        trim_in: reframe_core::Ticks::ZERO,
+    };
+    let clip = apply(&mut p, add).unwrap().created[0];
+    let text = |p: &Project| match &p.timeline.clip(clip).unwrap().kind {
+        reframe_core::ClipKind::Page(page) => page.html().to_owned(),
+        _ => String::new(),
+    };
+    let undo = set(&mut p, Some(kit(7, "Oswald")));
+    let branded = html
+        .replace("--brand-accent: red", "--brand-accent: #0732F8")
+        .replace("--font-heading: serif", "--font-heading: \"Oswald\"");
+    assert_eq!(text(&p), branded);
+    apply(&mut p, undo).unwrap();
+    assert_eq!(text(&p), html);
+}

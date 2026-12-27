@@ -1,7 +1,7 @@
 //! Mistakes in titles and captions: where they are, how large, how long, and whether they can be read
 //! on what is behind them.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -89,6 +89,8 @@ struct Shown {
     color: Rgba,
     /// What is drawn around or behind the letters.
     backing: Option<Rgba>,
+    /// Something around it does not show all of it.
+    cut: bool,
 }
 
 fn short(text: &str) -> String {
@@ -110,9 +112,11 @@ pub fn read(
     let project = bench.project;
     let titles: Vec<Shown> = visible(project)
         .flat_map(|clip| {
-            title(project, clip)
-                .into_iter()
-                .chain(inside(project, clip))
+            title(project, clip).into_iter().chain(inside(
+                project,
+                clip,
+                bench.pages.contains(&clip.id),
+            ))
         })
         .collect();
     let mut cues: Vec<Cue> = project
@@ -152,6 +156,7 @@ pub fn of_still(project: &Project, root: &Path, cancel: &CancelToken) -> Result<
         words: HashMap::new(),
         findings: Vec::new(),
         unchecked: Vec::new(),
+        pages: HashSet::new(),
     };
     read(&mut bench, root, None, cancel)?;
     let wrong = [Code::TextCutOff, Code::TextOverlap];
@@ -210,6 +215,7 @@ fn title(project: &Project, clip: &Clip) -> Option<Shown> {
         size: content.size * scale,
         color,
         backing,
+        cut: false,
     })
 }
 
@@ -230,7 +236,7 @@ pub(super) fn backing(content: &TextContent) -> Option<Rgba> {
 }
 
 /// The texts inside of a graphic, where each of them rests and as far out as a camera takes it.
-fn inside(project: &Project, clip: &Clip) -> Vec<Shown> {
+fn inside(project: &Project, clip: &Clip, is_page: bool) -> Vec<Shown> {
     let ClipKind::Graphic(graphic) = &clip.kind else {
         return Vec::new();
     };
@@ -249,11 +255,18 @@ fn inside(project: &Project, clip: &Clip) -> Vec<Shown> {
         let NodeKind::Text { content, .. } = &leaf.node.kind else {
             return None;
         };
-        let (from, to) = motion::rest(clip, &times, &leaf.chain);
+        let still = is_page.then(|| motion::still(clip, &leaf.chain));
+        let (from, to) = match still {
+            // It runs by all the time, such as news at the lower edge.
+            Some(None) => return None,
+            Some(Some(still)) => still,
+            None => motion::rest(clip, &times, &leaf.chain),
+        };
         if content.text.trim().is_empty() || from >= to {
             return None;
         }
         let mut seen: Option<(Area, f64)> = None;
+        let mut cut = false;
         for at in looks(clip, (from, to)) {
             let places = node_places(canvas, clip, at);
             let place = places.iter().find(|place| place.node == leaf.node.id)?;
@@ -270,6 +283,7 @@ fn inside(project: &Project, clip: &Clip) -> Vec<Shown> {
             if place.opacity < 0.05 || left_behind {
                 continue;
             }
+            cut |= is_page && place.cut.is_some_and(|cut| is_cut(&area, cut));
             seen = Some(match seen {
                 Some((known, scale)) => (known.union(&area), scale.max(place.scale)),
                 None => (area, place.scale),
@@ -293,9 +307,21 @@ fn inside(project: &Project, clip: &Clip) -> Vec<Shown> {
                 }
             },
             backing: backing(content),
+            cut,
         })
     });
     texts.collect()
+}
+
+/// Whether what cuts it takes a part of the letters.
+fn is_cut(area: &Area, [left, top, right, bottom]: [f64; 4]) -> bool {
+    // Lines are higher than the letters in them.
+    let (across, down) = (area.right - area.left, area.bottom - area.top);
+    let (across, down) = (across.min(down) * 0.1, down * 0.25);
+    area.left < left - across
+        || area.right > right + across
+        || area.top < top - down
+        || area.bottom > bottom + down
 }
 
 fn caption(project: &Project, cue: &Cue) -> Option<Shown> {
@@ -335,6 +361,7 @@ fn caption(project: &Project, cue: &Cue) -> Option<Shown> {
         size: settings.size,
         color: settings.color,
         backing: settings.outline_color,
+        cut: false,
     })
 }
 
@@ -363,6 +390,11 @@ fn place(bench: &mut Bench, shown: &Shown) {
         (
             Code::TextCutOff,
             format!("{text:?} runs over the edge of the picture"),
+        )
+    } else if shown.cut {
+        (
+            Code::TextCutOff,
+            format!("{text:?} does not fit into the box around it"),
         )
     } else if !within(MARGIN) {
         (

@@ -23,6 +23,8 @@ use crate::time::{Time, show};
 
 const ROOM: usize = 16_000;
 const NAME: usize = 80;
+/// HTML longer than this is left out of an answer.
+const MOST_HTML: usize = 60_000;
 
 #[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -504,17 +506,21 @@ fn full(state: &EditorState, clip: &Clip) -> Value {
     if let ClipKind::Graphic(graphic) = &clip.kind {
         out.insert("graphic".into(), crate::graphic::parts(project, clip));
         out.insert("svg".into(), crate::graphic::as_svg(graphic));
-    }
-    if let ClipKind::Page(page) = &clip.kind {
-        out.insert("html".into(), page.html().into());
-        if let Some(why) = page.problem() {
-            out.insert("not_shown".into(), why.into());
+        let controls = graphic.controls_now();
+        if !controls.is_empty() {
+            let controls = reframe_session::templates::shown_controls(&controls);
+            out.insert("controls".into(), controls);
         }
     }
-    let controls = clip.kind.controls();
-    if !controls.is_empty() {
-        let controls = reframe_session::templates::shown_controls(&controls);
-        out.insert("controls".into(), controls);
+    if let ClipKind::Page(page) = &clip.kind {
+        match page.html().len() > MOST_HTML {
+            true => out.insert(
+                "html_left_out".into(),
+                "it is long; `page` lists its elements".into(),
+            ),
+            false => out.insert("html".into(), page.html().into()),
+        };
+        out.insert("page".into(), crate::page::parts(clip));
     }
     if matches!(clip.kind, ClipKind::Media { .. }) {
         let source = |time| clip.source_time_at(time).map(show);

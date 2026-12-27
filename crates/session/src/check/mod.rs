@@ -13,7 +13,7 @@ mod picture;
 mod sound;
 mod text;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -31,6 +31,7 @@ pub use measure::Measures;
 use crate::error::{AppError, Result};
 use crate::footage::{Ask, FootageIndex, Known, Part};
 use crate::media::AssetInfo;
+use crate::page::layers::as_graphics;
 use crate::state::EditorState;
 
 /// More findings of one kind than this say nothing new.
@@ -262,6 +263,8 @@ struct Bench<'a> {
     words: HashMap<Id, Vec<Word>>,
     findings: Vec<Finding>,
     unchecked: Vec<String>,
+    /// Clips that are pages, and graphics only here.
+    pages: HashSet<Id>,
 }
 
 impl Bench<'_> {
@@ -275,6 +278,16 @@ impl Bench<'_> {
             nodes: Vec::new(),
             message,
         });
+    }
+
+    /// The layers of a page are nothing that anybody can choose.
+    fn forget_layers(&mut self) {
+        for finding in &mut self.findings {
+            if finding.clips.iter().any(|clip| self.pages.contains(clip)) {
+                finding.nodes.clear();
+                finding.message = without_parts(&finding.message);
+            }
+        }
     }
 
     /// Something about layers of a still.
@@ -298,6 +311,18 @@ impl Bench<'_> {
     fn said(&self, media: Id) -> Option<&[Word]> {
         self.words.get(&media).map(Vec::as_slice)
     }
+}
+
+/// A message without the numbers of layers: `"Price" (part 12)`.
+fn without_parts(message: &str) -> String {
+    const PART: &str = " (part ";
+    let mut parts = message.split(PART);
+    let mut made = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let after = part.split_once(')').map_or(part, |(_, after)| after);
+        made.push_str(after);
+    }
+    made
 }
 
 fn stop(cancel: &CancelToken) -> Result<()> {
@@ -361,12 +386,20 @@ impl EditorState {
 impl Check {
     /// Looks it over. The first time this reads all footage that is used, which takes a while.
     pub fn run(&self, cancel: &CancelToken) -> Result<Report> {
+        let pages = as_graphics(&self.project, &self.root, cancel)?;
         let mut bench = self.gather(cancel)?;
         picture::look(&mut bench);
         let mix = sound::listen(&mut bench, &self.root, self.target.loudness_lufs, cancel)?;
+        // From here on it is about where things are, which a graphic can tell.
+        if let Some((shown, pages)) = &pages {
+            bench.project = shown;
+            bench.pages.clone_from(pages);
+        }
         text::read(&mut bench, &self.root, self.cutout.as_ref(), cancel)?;
-        brand::compare(&mut bench);
         motion::watch(&mut bench, cancel)?;
+        bench.project = &self.project;
+        bench.forget_layers();
+        brand::compare(&mut bench);
         self.deliver(&mut bench);
         let measures = measure::of_timeline(&bench, mix.as_ref());
         let reference = self.reference.map(|id| {
@@ -417,6 +450,7 @@ impl Check {
             words: HashMap::new(),
             findings: Vec::new(),
             unchecked: Vec::new(),
+            pages: HashSet::new(),
         };
         for (id, part, ask) in asks {
             match ask.and_then(|ask| ask.wait(cancel, |_, _| ())) {
