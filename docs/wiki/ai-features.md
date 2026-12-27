@@ -74,12 +74,38 @@ They are downloaded like all other models ([Model manager](#model-manager)). A m
 
 The user has the account and pays the service. We have no server and no key.
 
-- **What is sent** are the words and choices such as voice, shape and length. Never media or anything else of the project. Keys are in the OS secure store and go only to their service. The chat and this share the key of the same service.
+- **What is sent** are the words and choices such as voice, shape and length, and pictures only as [below](#pictures-to-services). Never video, sound or anything else of the project. Keys are in the OS secure store and go only to their service. The chat and this share the key of the same service.
 - **The price is shown before.** In the panel it is on the button. If it changed in the meantime, nothing is sent. Prices are estimates from the services' lists of 2026-12-26 (`catalogue.rs`), rounded up. Where a service says what it charged, that counts.
 - **A limit for each project**, $2.00 until the user sets another.
 - **Never sent twice by itself.** A request is written down before it goes out. If the app ends or the connection breaks in the middle, it counts as paid, the panel says so, and it is not repeated. Only asking whether a job is finished is tried again. A refusal counts as free only when the service certainly charged nothing.
 - **What comes back** is a stranger's file: it has to be a picture, sound or video by its content and goes through the normal import. A file that was paid for and could not be taken in stays in `generated/` in the settings folder.
 - **Your own server** is any that answers like OpenAI's at `/images/generations` or `/audio/speech`, for example LocalAI. Its address ends where those paths begin, often in `/v1`.
+
+### Pictures to services<a id="pictures-to-services"></a>
+
+To change a picture, a service has to get it. That is **off** until the user switches on *Pictures may be sent to services*, and then the question shows **the very pictures that leave**, each time, whoever wants to send them. There is no *always allow*. Without the switch these tasks are not offered. A model on the device comes first when it can do the same.
+
+- Only what is seen of the picture goes, and to fill a part only that part with half its size around it, at least 64 pixels. It is made anew as a PNG file, so place, date and camera are not in it.
+- The files in the question are the ones that are sent, byte for byte. They are deleted when the work is over.
+- OpenAI is told not to keep the pictures for later changes (`store: false`).
+
+| Task | In | Out | Gemini | OpenAI | This device, OpenRouter, fal, own server |
+|---|---|---|---|---|---|
+| `new` | words, size or shape, up to 6 pictures as examples | a picture of exactly that size | yes | yes | only words |
+| `cutout` | the same | one thing with nothing around it | yes | yes | with the cutout model |
+| `change` | a picture layer and words | the same picture, changed | yes | yes | no |
+| `fill` | a part of it, and words or nothing | only that part is new | yes | yes | no |
+| `extend` | how much on each side | more picture at the edges | yes | yes | no |
+| `split` | a picture layer | a layer for the background and one for each thing | yes | no | no |
+| `enlarge` | a picture layer | twice as many pixels each way | yes | no | no |
+
+Read in the services' documentation on 2026-12-27 and tested against a stand-in, not with a paid account.
+
+**The layer stays what it is.** The answer is put into a copy of the layer's file, so place, size, crop, mask, colours and animation stay, and one undo brings the old picture back. Outside of the part that was asked for we put the old pixels back ourselves, with a soft edge inside of the part, whatever the service promises. An answer of another shape than the picture is refused. If the layer is gone or has another picture by then, the result is in the media.
+
+**See-through** is looked at, not believed: if the edges of the picture are not empty, the cutout model on this device cuts the thing out, and the result says so. The thing is trimmed to its size.
+
+**What it was made from** (task, size, seed, pictures) is kept with the file, `made.how` in `project.json`. Code: `crates/session/src/remake.rs` (what is given, where the answer goes), `crates/agent/src/generate/pictures.rs` (tasks and sizes), `crates/assistant/src/making/pictures.rs` (the pictures on their way). A picture larger than what a service takes (about 2,700 pixels for Gemini, 1,500 for OpenAI) goes smaller and the new part is made larger again, so it is softer there.
 
 Services retire models often. Then the request fails with *unknown model*, nothing is charged, and `catalogue.rs` needs a new entry.
 
@@ -87,7 +113,8 @@ Services retire models often. Then the request fails with *unknown model*, nothi
 
 - It sees only what is set up, and prefers what is on the device.
 - On the device, making something counts as an edit: no question in *Edit*, one in *Ask*, never in *Plan*.
-- For a service it asks each time and shows the service, the model, all words and the price. There is no *allow for this conversation*. A switch takes the services away from it.
+- For a service it asks each time and shows the service, the model, all words, all pictures and the price. There is no *allow for this conversation*. Several things can be in one question (`more`), each of which can be left out.
+- Agents from outside that are connected to the app get the same tool with the same question in the app. `reframe mcp` has no window to ask in and does not have it. A switch takes the services away from it.
 - It cannot download a model, connect a service or change the limit.
 
 ### What is written down

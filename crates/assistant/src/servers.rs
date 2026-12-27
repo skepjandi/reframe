@@ -495,6 +495,7 @@ impl<T: Tools> Reaching<T> {
             name: server.config.name.clone(),
             tool: wanted.tool.clone(),
             arguments: arguments.clone(),
+            parts: Vec::new(),
             may_repeat: trust == Some(Trust::Repeat),
             here: false,
         };

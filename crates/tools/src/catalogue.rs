@@ -586,6 +586,7 @@ pub fn coverage() -> Vec<(&'static str, Covered)> {
         ("arrange_nodes", By("edit_graphic align")),
         ("move_layer", By("edit_graphic order")),
         ("set_layer", By("edit_graphic set")),
+        ("add_picture", By("edit_graphic place")),
         ("draw_node", By("edit_graphic place")),
         ("draw_path", By("edit_graphic")),
         ("pen_end", Left(BY_HAND)),

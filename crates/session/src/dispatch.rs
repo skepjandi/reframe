@@ -197,6 +197,7 @@ pub const ACTIONS: &[&str] = &[
     "extract_audio",
     // markers
     "add_marker",
+    "add_picture",
     "move_marker",
     "remove_marker",
     // notes on the picture
@@ -1791,6 +1792,7 @@ impl EditorState {
                 self.move_layer(a.id("node")?, a.opt_id("parent")?, index)
             }
             "set_layer" => self.set_layer(a.id("node")?, a.fields("set")?),
+            "add_picture" => self.add_picture(a.id("asset")?),
             "draw_node" => {
                 let tool = Tool::parse(a.str("tool")?);
                 self.draw_node(

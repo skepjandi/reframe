@@ -8,13 +8,25 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(app): make and change pictures in a design
+
+**Area:** `feat(app)`, `feat(agent)`, `feat(session)`
+
+- **Generated pictures go into your design:** with a design open, *Generate* puts a new picture there as a layer, in exactly the size asked for. *One thing without a background* makes a cutout, and pictures of your own can show what it should look like (#318).
+- **The agent changes picture layers:** it changes a picture, fills or empties a part of it, adds to its edges, enlarges it, or takes it apart into layers. The layer keeps its place, crop, mask and animation. Outside of the part nothing changes, and one step back brings the old picture back.
+- **Pictures may be sent to services, if you allow it.** The switch in *Models and services* is off at first. With it on, you still see the very pictures and are asked every time. Place, date and camera are never in them.
+- **One question for several pictures,** with the price of all, and each can be left out.
+- Agents connected to the app from outside can use it too, with the same question in the app.
+
+Not verified: a real request to a service.
+
 ### feat(app): generate pictures, voice-overs, music, sounds and videos
 
 **Area:** `feat(app)`, `feat(agent)`, `feat(neural)`
 
 - The new panel *Generate*, beside *Media*, makes a picture, a voice-over, music, a sound effect or a short video and puts it with your media.
 - **On your device:** download *Kokoro* (331 MB) for English voice-overs with seven voices, or *FLUX.2 klein* (5.2 GB, needs 12 GB of memory) for pictures. Then both work without a connection, cost nothing and send nothing.
-- **With your own account:** connect OpenRouter, Google Gemini, OpenAI, ElevenLabs or fal with a key, or a server of your own. You see the price before each one. Only your words are sent, never your media.
+- **With your own account:** connect OpenRouter, Google Gemini, OpenAI, ElevenLabs or fal with a key, or a server of your own. You see the price before each one. Only your words are sent, and pictures only if you allow it.
 - The built-in agent can use both. It uses the models on your device like any other edit, and asks before each request to a service, with the words and the price.
 - *Models and services* replaces *Generated media* in *AI settings*. What you set up there for Google Gemini stays.
 

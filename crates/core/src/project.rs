@@ -143,7 +143,31 @@ pub struct Made {
     pub at: u64,
     /// The address of the terms it was made under.
     pub terms: String,
+    /// What else is needed to ask for the same again (v8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub how: Option<Box<How>>,
 }
+
+/// What a picture was made from, beside the words.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct How {
+    /// `new`, `cutout`, `change`, `fill`, `extend`, `split` or `enlarge`.
+    pub task: String,
+    /// The size that was asked for, in pixels.
+    pub width: u32,
+    pub height: u32,
+    /// Where the maker says which one of many answers it gives.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seed: Option<u64>,
+    /// The pictures of the project that went in. They may be gone by now.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub from: Vec<Id>,
+}
+
+/// The most pictures that go into one.
+pub const MAX_MADE_FROM: usize = 16;
 
 /// The most letters of one text in [`Made`].
 pub const MAX_MADE_CHARS: usize = 8_000;
@@ -152,7 +176,10 @@ impl Made {
     fn validate(&self) -> FieldResult {
         let texts = [&self.by, &self.model, &self.prompt, &self.terms];
         let fits = |text: &&String| text.chars().count() <= MAX_MADE_CHARS;
-        check(texts.iter().all(fits), "asset.made")
+        check(texts.iter().all(fits), "asset.made")?;
+        let how = self.how.as_deref();
+        let fits = |how: &How| how.task.len() <= 40 && how.from.len() <= MAX_MADE_FROM;
+        check(how.is_none_or(fits), "asset.made.how")
     }
 }
 
@@ -586,7 +613,10 @@ impl Project {
         }
         let stills = self.stills.iter().filter_map(|still| still.graphic());
         let drawn = stills.clone().any(|graphic| graphic.needs_v8());
-        let needs_v8 = self.kind != ProjectKind::Video || guided || drawn || newer(&self.timeline);
+        let mut made = self.assets.iter().filter_map(|asset| asset.made.as_ref());
+        let made = made.any(|made| made.how.is_some());
+        let video = self.kind == ProjectKind::Video;
+        let needs_v8 = !video || guided || drawn || made || newer(&self.timeline);
         self.min_version = (!needs_v8).then_some(LEAST_VERSION);
     }
 

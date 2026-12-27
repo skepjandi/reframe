@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 
 pub use finder::{CHOICE_MODELS, Finder, Network};
 pub use flat::{FlatLine, FlatRequest, READ_MODELS, ReadNetwork, Reader};
+pub(crate) use lift::home_of;
 pub use lift::{Then, ThingRequest};
 pub use shape::Shape;
 

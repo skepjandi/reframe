@@ -32,7 +32,7 @@ pub use error::{MediaError, Result};
 pub use gif::{GifEncoder, GifRepeat, GifSettings};
 pub use picture::{
     ImageFrame, ImageSource, PictureFormat, encode_jpeg, encode_picture, encode_picture_with,
-    encode_png,
+    encode_png, resized,
 };
 pub use probe::probe;
 pub use proxy::generate_proxy;

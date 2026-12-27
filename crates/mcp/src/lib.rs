@@ -11,6 +11,6 @@ mod stdio;
 mod token;
 
 pub use http::{Live, LiveError};
-pub use server::{RunningTurn, Server};
+pub use server::{Extra, Outcome, RunningTurn, Server};
 pub use stdio::{Folders, ServeError, serve_folder};
 pub use token::Token;

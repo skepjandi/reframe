@@ -1148,6 +1148,47 @@ QtObject {
         t.pause(400)
         t.clear()
 
+        var parts = '[{ arguments: [["prompt", "One"]], pictures: ["/no/1.png"] }, { arguments: [["prompt", "Two"]], pictures: [] }]'
+        var card = t.make('ChatCard { width: 320; property var log: []; onDecided: (decision, without) => log.push([decision, without]); item: ({ agent: "reframe", answer: null, question: { asks: "approval", server: "Google Gemini", tool: "Make 2 files", effect: "network", arguments: [["cost", "about $0.12 for all"]], may_repeat: false, parts: ' + parts + ' } }) }')
+        t.settle()
+        t.check(findByAccessibleName(card, "Picture 1 of 1 that goes to Google Gemini") !== null, "the question shows the pictures that leave")
+        t.eq(findByName(card, "Allow for this conversation").visible, false, "and is asked every time")
+        findByName(card, "2 of 2").activated()
+        findByName(card, "Allow").activated()
+        findByName(card, "1 of 2").activated()
+        t.eq(findByName(card, "Allow").enabled, false, "nothing is left to allow")
+        t.same(card.log, [["once", [1]]], "one of them can be left out")
+        t.clear()
+
+        var send = t.make('SendDialog { property var log: []; service: "OpenAI"; job: ({ id: 4, cents: 9, pictures: ["/no/1.png"], sent: { prompt: "Red" } }); onAnswered: yes => log.push(yes) }')
+        send.open()
+        t.settle()
+        t.eq(send.acceptText, "Send for about $0.09", "the button says what it costs")
+        send.accept()
+        t.pause(400)
+        send.open()
+        t.settle()
+        t.key(Qt.Key_Escape)
+        t.pause(400)
+        t.same(send.log, [true, false], "closing it sends nothing")
+        t.clear()
+
+        var can = '{ kind: "picture", model: "", name: "One", voices: [], shapes: ["16:9", "1:1"], seconds: null, style: false, most: 99, tasks: ["new", "cutout"], references: 2, sizes: true }'
+        var jobs = '[{ id: 1, maker: "x", kind: "picture", words: "Lake", state: "done", asset: "7", layers: [], note: "" }, { id: 2, maker: "x", kind: "picture", words: "Boat", state: "done", asset: "8", layers: [3], note: "it did not come see-through" }]'
+        var make = t.make('GeneratePanel { width: 320; height: 900; design: "5"; property var log: []; assets: [{ id: 7, kind: "image", name: "Lake.png", missing: false }, { id: 9, kind: "video", name: "Clip.mp4", missing: false }];'
+                          + ' making: ({ makers: [{ id: "x", name: "X", here: false, can: [' + can + '] }], jobs: ' + jobs + ', notes: [], cents: 0, limit: 200 });'
+                          + ' run: (action, args) => action === "price_making" ? { ok: true, result: { cents: 6, pictures: 1 } } : { ok: true }; onMakeRequested: asked => log.push(asked); onAssetPlaced: id => log.push(id) }')
+        t.settle()
+        findByName(make, "One thing without a background").activated()
+        make.likes = ["7", "9"]
+        findByName(make, "Description").text = "A boat"
+        make.make()
+        t.same(make.log, [{ maker: "x", cents: 6, wish: { kind: "picture", prompt: "A boat", shape: "16:9", task: "cutout" }, site: { clip: 5, references: [7] } }], "it goes into the open design, with the pictures that show how")
+        findByName(make, "Add Lake to the design").activated()
+        t.eq(make.log[1], "7", "one that is only in the media can still be added")
+        t.eq(findByName(make, "Add Boat to the design").visible, false, "one that is there already cannot")
+        t.clear()
+
         var list = t.make('GradientList { width: 280; gradient: ' + fade + '; property var log: []; onEdited: args => log.push(args) }')
         t.settle()
         t.near(list.room(), 0.3, 1e-9, "one more colour goes into the largest gap")

@@ -1509,6 +1509,7 @@ fn every_action_errors_typed() {
         ("arrange_nodes", json!({ "how": "left" }).to_string()),
         ("move_layer", json!({ "node": 1 }).to_string()),
         ("set_layer", json!({ "node": 1, "set": {} }).to_string()),
+        ("add_picture", json!({ "asset": 1 }).to_string()),
         (
             "draw_node",
             json!({ "tool": "teapot", "x": 1, "y": 1, "x2": 2, "y2": 2 }).to_string(),

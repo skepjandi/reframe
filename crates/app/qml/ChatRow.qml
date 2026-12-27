@@ -194,7 +194,7 @@ Item {
                 return root.offer !== null && root.offer.versions.some(function (version) { return mine.indexOf(version.draft) >= 0 })
             }
             onCompareRequested: root.versionsRequested(root.item.answer === null ? root.item.ask : -1)
-            onDecided: decision => root.run("answer", { ask: root.item.ask, decision: decision })
+            onDecided: (decision, without) => root.run("answer", { ask: root.item.ask, decision: decision, without: without })
             onReplied: text => root.run("answer", { ask: root.item.ask, text: text })
         }
     }

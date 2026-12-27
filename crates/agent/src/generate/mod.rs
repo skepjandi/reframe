@@ -9,6 +9,7 @@ mod catalogue;
 mod direct;
 mod gemini;
 mod jobs;
+mod pictures;
 
 use ::base64::Engine as _;
 use ::base64::engine::general_purpose::STANDARD;
@@ -19,6 +20,8 @@ use crate::model::http::{Auth, Call, Reply, send};
 use crate::model::{ApiKey, Cancel, Endpoint, ModelError};
 use catalogue::Price;
 pub use catalogue::{Model, Studio};
+use pictures::Canvases;
+pub use pictures::{Canvas, ENLARGED, PARTS, Painting, Picture, Pictures, Task, words};
 
 /// The most letters of a text to speak or of a description.
 pub const MAX_PROMPT: usize = 4_000;
@@ -86,6 +89,7 @@ impl Shape {
 pub struct Wish {
     pub kind: Kind,
     /// The words to speak, or a description of what to make.
+    #[serde(default)]
     pub prompt: String,
     #[serde(default)]
     pub voice: Option<String>,
@@ -99,6 +103,15 @@ pub struct Wish {
     /// One of [`Studio::models`], or a name the user's own server knows.
     #[serde(default)]
     pub model: Option<String>,
+    /// What to do, for a picture.
+    #[serde(default)]
+    pub task: Task,
+    /// Of the picture that is made, or that goes along, in pixels.
+    #[serde(default)]
+    pub size: Option<[u32; 2]>,
+    /// How many pictures go along to show what something looks like.
+    #[serde(skip)]
+    pub references: usize,
 }
 
 /// A wish that a service can carry out.
@@ -107,6 +120,7 @@ pub struct Order {
     studio: Studio,
     model: &'static Model,
     wish: Wish,
+    pictures: Pictures,
 }
 
 impl Order {
@@ -127,11 +141,69 @@ impl Order {
             None => format!("{} does not make this", studio.name()),
         })?;
         check(&wish, model)?;
+        if let (Some(painting), Some(size)) = (model.painting, wish.size) {
+            painting.canvases.canvas(size, wish.task)?;
+        }
         Ok(Order {
             studio,
             model,
             wish,
+            pictures: Pictures::default(),
         })
+    }
+
+    /// The same with the pictures that go along. They have to be those the user is shown.
+    #[must_use]
+    pub fn with(self, pictures: Pictures) -> Order {
+        Order { pictures, ..self }
+    }
+
+    pub fn pictures(&self) -> &Pictures {
+        &self.pictures
+    }
+
+    /// The size its pictures have to have, and the answer will have.
+    pub fn canvas(&self) -> Option<Canvas> {
+        let canvases = self.model.painting?.canvases;
+        canvases.canvas(self.wish.size?, self.wish.task).ok()
+    }
+
+    /// Whether nothing is around the thing that comes back.
+    pub fn is_see_through(&self) -> bool {
+        let can = self.model.painting.is_some_and(|own| own.see_through);
+        can && self.wish.task == Task::Cutout
+    }
+
+    /// The words as they are sent.
+    pub fn words(&self) -> String {
+        let wish = &self.wish;
+        match wish.kind {
+            Kind::Picture => pictures::words(
+                wish.task,
+                &wish.prompt,
+                wish.references,
+                self.is_see_through(),
+            ),
+            _ => wish.prompt.clone(),
+        }
+    }
+
+    /// Whether its mask is open where something new comes, and not white.
+    pub fn wants_open_mask(&self) -> bool {
+        self.model.painting.is_some_and(|own| own.open_mask)
+    }
+
+    /// How many pictures go along. A mask is part of its picture.
+    pub fn sent(&self) -> usize {
+        usize::from(self.wish.task.has_picture()) + self.wish.references
+    }
+
+    /// The pictures are there that it needs.
+    fn is_complete(&self) -> bool {
+        let (task, own) = (self.wish.task, &self.pictures);
+        own.base.is_some() == task.has_picture()
+            && own.mask.is_some() == task.has_mask()
+            && own.references.len() == self.wish.references
     }
 
     pub fn studio(&self) -> Studio {
@@ -175,7 +247,17 @@ impl Order {
         #[expect(clippy::cast_precision_loss)]
         let letters = self.wish.prompt.chars().count() as f64;
         let seconds = f64::from(self.seconds());
-        let dollars = match self.model.price {
+        let price = match (self.model.painting, self.canvas()) {
+            (
+                Some(Painting {
+                    canvases: Canvases::Google,
+                    ..
+                }),
+                Some(canvas),
+            ) => Price::File(canvas.tier.price()),
+            _ => self.model.price,
+        };
+        let dollars = match price {
             Price::Free => return 0,
             Price::File(price) => price,
             Price::Second(price) => seconds * price,
@@ -183,6 +265,14 @@ impl Order {
             Price::Letters(price) => letters * price,
             Price::Speech(price) => speaking(&self.wish.prompt) * price,
         };
+        let parts = if self.wish.task == Task::Split {
+            PARTS
+        } else {
+            1
+        };
+        #[expect(clippy::cast_precision_loss)]
+        let sent = self.sent() as f64 * self.model.painting.map_or(0.0, |own| own.each);
+        let dollars = dollars * f64::from(parts) + sent;
         // A fraction of a cent for the words sent there.
         #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let cents = (dollars * 100.0 + 0.2).ceil() as u64;
@@ -191,7 +281,7 @@ impl Order {
 
     /// All that is sent, for the user to read before.
     pub fn told(&self) -> Value {
-        let mut told = json!({ "prompt": self.wish.prompt });
+        let mut told = json!({ "prompt": self.words() });
         if !self.model().is_empty() {
             told["model"] = self.model().into();
         }
@@ -201,7 +291,9 @@ impl Order {
         if let Some(style) = &self.wish.style {
             told["style"] = style.as_str().into();
         }
-        if !self.model.shapes.is_empty() {
+        if let Some([width, height]) = self.wish.size {
+            told["size"] = format!("{width} x {height}").into();
+        } else if !self.model.shapes.is_empty() {
             told["shape"] = self.shape().id().into();
         }
         if self.model.seconds.is_some() {
@@ -223,12 +315,14 @@ fn speaking(text: &str) -> f64 {
 
 fn check(wish: &Wish, model: &Model) -> Result<(), String> {
     let letters = wish.prompt.chars().count();
-    if wish.prompt.trim().is_empty() || letters > model.max_prompt {
+    let silent = wish.kind == Kind::Picture && !wish.task.needs_words();
+    if (wish.prompt.trim().is_empty() && !silent) || letters > model.max_prompt {
         let most = model.max_prompt;
         return Err(format!(
             "`prompt` needs 1 to {most} letters; it has {letters}"
         ));
     }
+    check_picture(wish, model)?;
     if let Some(voice) = &wish.voice {
         if wish.kind != Kind::VoiceOver {
             return Err("`voice` is for a voice-over".to_owned());
@@ -275,6 +369,44 @@ fn check(wish: &Wish, model: &Model) -> Result<(), String> {
     }
 }
 
+/// The least and most pixels of a side that can be asked for.
+const SIDES: std::ops::RangeInclusive<u32> = 16..=8_192;
+
+fn check_picture(wish: &Wish, model: &Model) -> Result<(), String> {
+    let task = wish.task;
+    if wish.kind != Kind::Picture {
+        let plain = task == Task::New && wish.size.is_none() && wish.references == 0;
+        return match plain {
+            true => Ok(()),
+            false => Err("`task` and `size` are for a picture".to_owned()),
+        };
+    }
+    if !model.tasks().contains(&task) {
+        let tasks: Vec<_> = model.tasks().iter().map(|task| task.id()).collect();
+        return Err(format!("this one can only do: {}", tasks.join(", ")));
+    }
+    let most = model.painting.map_or(0, |own| own.references);
+    if wish.references > most {
+        return Err(match most {
+            0 => "this one takes no pictures of how something looks".to_owned(),
+            most => format!("this one takes {most} pictures at most"),
+        });
+    }
+    match wish.size {
+        Some(_) if wish.shape.is_some() => Err("say either `size` or `shape`".to_owned()),
+        Some(_) if model.painting.is_none() => {
+            Err("this one makes only its own sizes; say a `shape`".to_owned())
+        }
+        Some(size) if !size.iter().all(|side| SIDES.contains(side)) => Err(format!(
+            "each side of `size` is {} to {} pixels",
+            SIDES.start(),
+            SIDES.end()
+        )),
+        None if task.has_picture() => Err("the size of the picture is not known".to_owned()),
+        _ => Ok(()),
+    }
+}
+
 /// Cents as dollars.
 pub fn dollars(cents: u64) -> f64 {
     #[expect(clippy::cast_precision_loss)]
@@ -286,13 +418,19 @@ pub fn dollars(cents: u64) -> f64 {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Made {
     pub bytes: Vec<u8>,
+    /// The others, when a picture was taken apart: the first is at the bottom.
+    pub more: Vec<Vec<u8>>,
     /// What the service says it cost, rounded up.
     pub cents: Option<u64>,
 }
 
 impl Made {
     fn without_price(bytes: Vec<u8>) -> Made {
-        Made { bytes, cents: None }
+        Made {
+            bytes,
+            more: Vec::new(),
+            cents: None,
+        }
     }
 }
 
@@ -326,6 +464,13 @@ pub fn make(
         key,
         cancel,
     };
+    if !order.is_complete() {
+        // A mistake of the caller. Nothing leaves the device.
+        return Err(Failure {
+            error: ModelError::BadRequest,
+            free: true,
+        });
+    }
     if order.studio.needs_key() {
         sending.key()?;
     }
@@ -670,6 +815,176 @@ mod tests {
             let error = Order::new(studio, wish(value)).unwrap_err();
             assert!(error.contains(word), "{error}");
         }
+    }
+
+    /// A picture of these bytes, and all that `task` needs of them.
+    fn pictures(task: Task, references: usize) -> Pictures {
+        let picture = |name: &str| Picture {
+            png: name.as_bytes().to_vec(),
+        };
+        Pictures {
+            base: task.has_picture().then(|| picture("base")),
+            mask: task.has_mask().then(|| picture("mask")),
+            references: (0..references).map(|_| picture("like this")).collect(),
+        }
+    }
+
+    fn painting(studio: Studio, task: Task, prompt: &str) -> Order {
+        let value =
+            json!({ "kind": "picture", "task": task, "prompt": prompt, "size": [900, 600] });
+        let mut wish = wish(value);
+        wish.references = 1;
+        Order::new(studio, wish).unwrap().with(pictures(task, 1))
+    }
+
+    fn all_pictures(value: &Value, found: &mut Vec<Vec<u8>>) {
+        match value {
+            Value::String(text) => {
+                let data = text.strip_prefix("data:image/png;base64,").unwrap_or(text);
+                let bytes = STANDARD.decode(data).unwrap_or_default();
+                if ["base", "mask", "like this"]
+                    .iter()
+                    .any(|own| own.as_bytes() == bytes)
+                {
+                    found.push(bytes);
+                }
+            }
+            Value::Array(values) => values.iter().for_each(|own| all_pictures(own, found)),
+            Value::Object(values) => values.values().for_each(|own| all_pictures(own, found)),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn a_task_sends_its_pictures_and_no_others() {
+        let step = |n: usize| {
+            let image = json!({ "type": "image", "data": "iVBORw==" });
+            json!({ "status": "completed", "steps": [{ "type": "model_output", "content": vec![image; n] }] })
+        };
+        for task in Task::ALL {
+            let order = painting(Studio::Gemini, task, "A boat");
+            let (made, asked) = ask(&order, vec![Script::json(200, &step(3).to_string())]);
+            let parts = if task == Task::Split { 2 } else { 0 };
+            assert_eq!(made.unwrap().more.len(), parts, "{task:?}");
+            let body = asked[0].json();
+            let content = body["input"][0]["content"].as_array().unwrap();
+            let words = content.last().unwrap()["text"].as_str().unwrap();
+            assert_eq!(order.told()["prompt"], words);
+            assert!(words.contains("A boat"));
+            let mut sent = Vec::new();
+            all_pictures(&body, &mut sent);
+            assert_eq!(
+                sent.len(),
+                order.sent() + usize::from(task.has_mask()),
+                "{task:?}"
+            );
+            let role = |at: usize| &content[at]["annotations"][0]["reference_type"];
+            assert_eq!(role(0) == "base_image", task.has_mask());
+            assert_eq!(role(1) == "mask", task.has_mask());
+            let format = &body["response_format"];
+            assert_eq!(format["background"] == "transparent", task == Task::Cutout);
+            assert_eq!(format["aspect_ratio"], "3:2");
+
+            if !Studio::OpenAi.models()[0].tasks().contains(&task) {
+                continue;
+            }
+            let order = painting(Studio::OpenAi, task, "A boat");
+            let png = json!({ "data": [{ "b64_json": "iVBORw==" }] }).to_string();
+            let (made, asked) = ask(&order, vec![Script::json(200, &png)]);
+            made.unwrap();
+            let body = asked[0].json();
+            assert!(asked[0].head.starts_with("POST /v1/images/edits "));
+            assert_eq!(body["store"], false);
+            assert_eq!(body["images"].as_array().unwrap().len(), order.sent());
+            assert_eq!(body["mask"].is_object(), task.has_mask());
+            assert_eq!(body["size"], "992x672");
+            assert_eq!(order.told()["prompt"], body["prompt"]);
+        }
+    }
+
+    #[test]
+    fn an_order_without_its_pictures_is_not_sent() {
+        let whole = painting(Studio::Gemini, Task::Fill, "");
+        for less in [
+            pictures(Task::Change, 1),
+            pictures(Task::Fill, 0),
+            pictures(Task::New, 1),
+        ] {
+            let (made, asked) = ask(&whole.clone().with(less), Vec::new());
+            assert!(made.unwrap_err().free && asked.is_empty());
+        }
+    }
+
+    #[test]
+    fn what_a_model_cannot_do_is_said_before() {
+        for (studio, value, word) in [
+            (
+                Studio::OpenAi,
+                json!({ "task": "enlarge", "size": [9, 9] }),
+                "change",
+            ),
+            (
+                Studio::Fal,
+                json!({ "task": "fill", "size": [99, 99] }),
+                "only do",
+            ),
+            (
+                Studio::Fal,
+                json!({ "prompt": "x", "size": [99, 99] }),
+                "shape",
+            ),
+            (
+                Studio::Gemini,
+                json!({ "task": "change", "size": [99, 99] }),
+                "prompt",
+            ),
+            (Studio::Gemini, json!({ "task": "fill" }), "size"),
+            (
+                Studio::Gemini,
+                json!({ "prompt": "x", "size": [9, 99] }),
+                "side",
+            ),
+            (
+                Studio::Gemini,
+                json!({ "prompt": "x", "size": [99, 99], "shape": "1:1" }),
+                "either",
+            ),
+            (
+                Studio::Gemini,
+                json!({ "task": "enlarge", "size": [4000, 4000] }),
+                "too large",
+            ),
+            (
+                Studio::Gemini,
+                json!({ "kind": "music", "prompt": "x", "task": "fill" }),
+                "picture",
+            ),
+        ] {
+            let mut full = json!({ "kind": "picture", "prompt": "" });
+            full.as_object_mut()
+                .unwrap()
+                .extend(value.as_object().unwrap().clone());
+            let error = Order::new(studio, wish(full)).unwrap_err();
+            assert!(error.contains(word), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_larger_picture_and_more_of_them_cost_more() {
+        let google = |value: Value| {
+            let mut full = json!({ "kind": "picture", "prompt": "x" });
+            full.as_object_mut()
+                .unwrap()
+                .extend(value.as_object().unwrap().clone());
+            order(Studio::Gemini, full).cents()
+        };
+        assert_eq!(google(json!({ "size": [600, 600] })), 4);
+        assert_eq!(google(json!({ "size": [2000, 2000] })), 6);
+        assert_eq!(
+            google(json!({ "task": "enlarge", "size": [2000, 2000] })),
+            12
+        );
+        assert_eq!(google(json!({ "task": "split", "size": [2000, 2000] })), 21);
     }
 
     #[test]

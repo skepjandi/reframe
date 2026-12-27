@@ -4,7 +4,8 @@ import QtQuick.Layouts
 // Makes a picture, a voice-over, music, a sound effect or a video, on this device or with the user's
 // own account at a service. What is sent and what it costs stands above the button; the result joins
 // the project's media. Properties: making (the published JSON), run (the assistant's action).
-// Signals: setupRequested(), makeRequested(asked), assetAdded(id), linkRequested(address).
+// assets (the published media), design (the clip of the open graphic, or "").
+// Signals: setupRequested(), makeRequested(asked), assetAdded(id), assetPlaced(id), linkRequested(address).
 ScrollArea {
     id: root
     name: qsTr("Generate")
@@ -13,6 +14,10 @@ ScrollArea {
     signal setupRequested
     signal makeRequested(var asked)
     signal assetAdded(string id)
+    signal assetPlaced(string id)
+    property var assets: []
+    property string design: ""
+    readonly property var pictures: assets.filter(function (asset) { return asset.kind === "image" && !asset.missing })
 
     readonly property var labels: ({
         picture: qsTr("Picture"), voice_over: qsTr("Voice-over"), music: qsTr("Music"),
@@ -64,6 +69,14 @@ ScrollArea {
     readonly property int chosenSeconds: way === null || way.can.seconds === null ? 0
             : Format.clamp(seconds > 0 ? seconds : kind === "music" ? 30 : 5, way.can.seconds[0], way.can.seconds[1])
 
+    property bool cutout: false
+    readonly property bool canCutOut: way !== null && kind === "picture" && way.can.tasks.indexOf("cutout") >= 0
+    // pictures that show what something should look like
+    property var likes: []
+    readonly property var chosenLikes: way === null || kind !== "picture" ? [] : likes.filter(function (id) {
+        return root.pictures.some(function (asset) { return String(asset.id) === id })
+    }).slice(0, way.can.references)
+
     readonly property var asked: {
         if (way === null)
             return null
@@ -78,7 +91,15 @@ ScrollArea {
             wish.seconds = chosenSeconds
         if (way.can.style && style.text.trim() !== "")
             wish.style = style.text.trim()
-        return { maker: way.maker.id, wish: wish }
+        if (canCutOut && cutout)
+            wish.task = "cutout"
+        var given = { maker: way.maker.id, wish: wish }
+        if (kind === "picture" && (design !== "" || chosenLikes.length > 0)) {
+            given.site = { references: chosenLikes.map(Number) }
+            if (design !== "")
+                given.site.clip = Number(design)
+        }
+        return given
     }
     // what the assistant says to that: {cents, sent}, or {problem}
     property var answer: ({ problem: "" })
@@ -93,7 +114,7 @@ ScrollArea {
         // the price that is shown is the one that was worked out for these very words
         look()
         if (canMake)
-            makeRequested({ maker: asked.maker, wish: asked.wish, cents: answer.cents })
+            makeRequested(Object.assign({ cents: answer.cents }, asked))
     }
 
     component Label: Txt {
@@ -184,6 +205,32 @@ ScrollArea {
             selection: root.way === null ? 0 : root.way.can.shapes.indexOf(root.chosenShape)
             onPicked: (index, value) => root.shape = value
         }
+        Toggle {
+            visible: root.canCutOut
+            Layout.fillWidth: true
+            text: qsTr("One thing without a background")
+            follows: root.cutout
+            onToggled: on => root.cutout = on
+        }
+        Btn {
+            id: likeButton
+            visible: root.kind === "picture" && root.way !== null && root.way.can.references > 0 && root.pictures.length > 0
+            Layout.fillWidth: true
+            icon: "image"
+            text: root.chosenLikes.length === 0 ? qsTr("Show what it should look like") : qsTr("%n picture(s) show what it should look like", "", root.chosenLikes.length)
+            onActivated: likeMenu.openAt(likeButton)
+            PopupMenu {
+                id: likeMenu
+                name: qsTr("Pictures that show what it should look like")
+                model: root.pictures.map(function (asset) {
+                    return { id: String(asset.id), label: asset.name, icon: root.chosenLikes.indexOf(String(asset.id)) >= 0 ? "check" : "image" }
+                })
+                onTriggered: (index, entry) => {
+                    var on = root.chosenLikes.indexOf(entry.id) < 0
+                    root.likes = root.chosenLikes.filter(function (id) { return id !== entry.id }).concat(on ? [entry.id] : [])
+                }
+            }
+        }
         RowLayout {
             visible: root.chosenSeconds > 0
             Layout.fillWidth: true
@@ -197,6 +244,10 @@ ScrollArea {
             }
         }
 
+        Hint {
+            visible: root.canMake && root.answer.pictures > 0
+            text: qsTr("You see the pictures and are asked before they are sent.")
+        }
         Hint {
             visible: root.way !== null && root.answer.problem !== ""
             text: !root.canMake ? Format.told(root.answer.problem)
@@ -220,7 +271,8 @@ ScrollArea {
             ColumnLayout {
                 id: job
                 required property var modelData
-                readonly property bool runs: modelData.state === "running" || modelData.state === "stopping"
+                readonly property bool runs: ["running", "stopping", "asking"].indexOf(modelData.state) >= 0
+                readonly property bool placed: (modelData.layers || []).length > 0
                 Layout.fillWidth: true
                 spacing: Theme.space1
                 Txt {
@@ -231,10 +283,10 @@ ScrollArea {
                 Progress {
                     visible: job.runs
                     Layout.fillWidth: true
-                    label: job.modelData.state === "stopping" ? qsTr("Stopping") : qsTr("Making it")
+                    label: job.modelData.state === "stopping" ? qsTr("Stopping") : job.modelData.state === "asking" ? qsTr("Waits for your answer") : qsTr("Making it")
                     indeterminate: typeof job.modelData.done !== "number"
                     value: job.modelData.done || 0
-                    cancellable: job.modelData.state === "running"
+                    cancellable: job.modelData.state === "running" || job.modelData.state === "asking"
                     onCanceled: root.run("dismiss_making", { job: job.modelData.id })
                 }
                 Hint {
@@ -242,11 +294,27 @@ ScrollArea {
                     text: job.modelData.state === "failed" ? qsTr("It did not work. %1.").arg(Format.told(job.modelData.error)) : ""
                     color: Theme.danger
                 }
+                Hint {
+                    visible: job.modelData.state === "done" && !!job.modelData.note
+                    text: job.modelData.note ? qsTr("Good to know: %1.").arg(Format.told(job.modelData.note)) : ""
+                }
                 RowLayout {
                     visible: !job.runs
                     Layout.fillWidth: true
                     Btn {
-                        visible: job.modelData.state === "done"
+                        visible: job.modelData.state === "done" && job.modelData.kind === "picture" && root.design !== "" && !job.placed
+                        text: qsTr("Add to design")
+                        name: qsTr("Add %1 to the design").arg(job.modelData.words)
+                        icon: "plus"
+                        onActivated: root.assetPlaced(job.modelData.asset)
+                    }
+                    Txt {
+                        visible: job.modelData.state === "done" && job.placed
+                        text: qsTr("In the design")
+                        muted: true
+                    }
+                    Btn {
+                        visible: job.modelData.state === "done" && root.design === ""
                         text: qsTr("Add to timeline")
                         name: qsTr("Add %1 to the timeline").arg(job.modelData.words)
                         icon: "plus"

@@ -368,3 +368,40 @@ fn every_new_field_of_a_graphic_asks_for_v8_and_has_limits() {
         assert!(update(&mut project, node, &changes).is_err(), "{changes}");
     }
 }
+
+/// How a generated picture was asked for is of v8; a mark without it is not.
+#[test]
+fn what_a_picture_was_made_from_asks_for_v8_and_has_limits() {
+    use reframe_core::{AssetKind, How, Id, MAX_MADE_FROM, Made};
+    let made = |how: Option<How>| Made {
+        by: "Somebody".into(),
+        model: "One".into(),
+        prompt: "A lake".into(),
+        at: 1,
+        terms: String::new(),
+        how: how.map(Box::new),
+    };
+    let how = |from: usize| How {
+        task: "fill".into(),
+        width: 64,
+        height: 32,
+        seed: Some(7),
+        from: vec![Id(3); from],
+    };
+    let import = |how: Option<How>| {
+        let mut project = Project::untitled();
+        let op = Operation::ImportAsset {
+            kind: AssetKind::Image,
+            path: "media/a.png".into(),
+            made: Some(made(how)),
+        };
+        apply(&mut project, op).map(|_| project)
+    };
+    let written = |project: &Project| project.to_json().unwrap();
+    assert!(written(&import(None).unwrap()).contains("\"min_version\": 7"));
+    let kept = import(Some(how(2))).unwrap();
+    assert!(!written(&kept).contains("min_version"));
+    let back = Project::from_json(&written(&kept)).unwrap();
+    assert_eq!(back.assets[0].made, Some(made(Some(how(2)))));
+    assert!(import(Some(how(MAX_MADE_FROM + 1))).is_err());
+}

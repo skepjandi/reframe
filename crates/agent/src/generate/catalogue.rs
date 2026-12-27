@@ -3,6 +3,7 @@
 //! Read on 2026-12-26 from the services' own pages and lists of models, named beside each table.
 //! Prices are list prices, rounded so that the bill is rather lower.
 
+use super::pictures::{Canvases, Painting, Task};
 use super::{Kind, MAX_PROMPT, Shape};
 use crate::model::{GEMINI_ENDPOINT, OPENAI_ENDPOINT};
 
@@ -36,6 +37,8 @@ pub struct Model {
     /// Whether it takes words on how to speak.
     pub style: bool,
     pub max_prompt: usize,
+    /// What it does with pictures beyond making one from words in a `shape`.
+    pub painting: Option<Painting>,
     pub(super) price: Price,
 }
 
@@ -106,7 +109,18 @@ const fn model(kind: Kind, id: &'static str, name: &'static str, price: Price) -
         seconds: None,
         style: false,
         max_prompt: MAX_PROMPT,
+        painting: None,
         price,
+    }
+}
+
+impl Model {
+    pub fn tasks(&self) -> &'static [Task] {
+        match (self.painting, self.kind) {
+            (Some(painting), _) => painting.tasks,
+            (None, Kind::Picture) => &[Task::New, Task::Cutout],
+            _ => &[],
+        }
     }
 }
 
@@ -124,6 +138,14 @@ const GEMINI: &[Model] = &[
     },
     Model {
         shapes: ALL_SHAPES,
+        painting: Some(Painting {
+            tasks: &Task::ALL,
+            references: 6,
+            see_through: true,
+            open_mask: false,
+            canvases: Canvases::Google,
+            each: 0.001,
+        }),
         ..model(
             Kind::Picture,
             "gemini-nano-banana-3",
@@ -188,6 +210,21 @@ const OPEN_ROUTER: &[Model] = &[
 /// than for 1024 x 1024 because the pictures are larger.
 const OPEN_AI: &[Model] = &[Model {
     shapes: ALL_SHAPES,
+    painting: Some(Painting {
+        tasks: &[
+            Task::New,
+            Task::Cutout,
+            Task::Change,
+            Task::Fill,
+            Task::Extend,
+        ],
+        references: 6,
+        see_through: true,
+        open_mask: true,
+        canvases: Canvases::Steps,
+        // Not named there for one picture; it charges for the pictures it reads by their size.
+        each: 0.02,
+    }),
     ..model(
         Kind::Picture,
         "gpt-image-2.6-flare",

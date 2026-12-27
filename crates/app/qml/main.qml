@@ -2364,6 +2364,19 @@ ApplicationWindow {
         hasProject: !!project.folder
         onLinkRequested: address => win.openLink(address)
     }
+    SendDialog {
+        id: sendDialog
+        readonly property var asking: win.making.jobs.filter(function (job) { return job.state === "asking" })[0] || null
+        onAskingChanged: {
+            if (asking !== null && !visible) {
+                job = asking
+                var maker = win.making.makers.filter(function (own) { return own.id === asking.maker })[0]
+                service = maker ? ModelText.service(maker.id, maker.name) : ""
+                open()
+            }
+        }
+        onAnswered: yes => win.agent("answer_making", { job: job.id, yes: yes })
+    }
     NotesDialog {
         id: notesDialog
         pins: timelineData.pins
@@ -2445,7 +2458,10 @@ ApplicationWindow {
             onSetupRequested: generateSettingsDialog.open()
             // files are copied into the project's folder, so there has to be one
             onMakeRequested: asked => win.withFolder(function () { win.agent("make", asked) })
+            assets: assetData.assets
+            design: win.graphic !== null ? String(inspectorData.clip) : ""
             onAssetAdded: id => act("add_to_timeline", { asset: id })
+            onAssetPlaced: id => act("add_picture", { asset: id })
         }
     }
     Component {
