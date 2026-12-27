@@ -75,6 +75,7 @@ ColumnLayout {
         }
         Btn { text: qsTr("Hide it"); icon: "eye-off"; onActivated: root.ran("use_pick", { as: "hide" }) }
         Btn { text: qsTr("Keep only this"); icon: "scissors"; onActivated: root.ran("use_pick", { as: "keep" }) }
+        Btn { text: qsTr("Fill it with a model"); icon: "sparkles"; onActivated: root.ran("use_pick", { as: "mark" }) }
         Btn { text: qsTr("Change its light and colour"); icon: "sun"; onActivated: root.ran("use_pick", { as: "part" }) }
     }
     Btn {

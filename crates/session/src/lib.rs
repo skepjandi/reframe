@@ -37,6 +37,7 @@ pub mod props;
 pub mod proxy_job;
 pub mod recent;
 pub mod registries;
+pub mod remake;
 pub mod schema;
 pub mod selection;
 pub mod shelf;

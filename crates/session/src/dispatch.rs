@@ -43,6 +43,7 @@ use crate::error::{AppError, Result};
 use crate::export_job::{ExportSettings, available_colors};
 use crate::pick::{FlatRequest, Then};
 use crate::registries::brief_aspect;
+use crate::remake::Marker;
 use crate::schema::ActionResult;
 use crate::selection::SelectMode;
 use crate::smart::SmartRequest;
@@ -197,6 +198,7 @@ pub const ACTIONS: &[&str] = &[
     "extract_audio",
     // markers
     "add_marker",
+    "add_picture",
     "move_marker",
     "remove_marker",
     // notes on the picture
@@ -310,6 +312,13 @@ pub const ACTIONS: &[&str] = &[
     "pick_in",
     "pick_back",
     "use_pick",
+    "open_mark",
+    "close_mark",
+    "mark",
+    "mark_back",
+    "show_result",
+    "unused_results",
+    "delete_unused_results",
     "to_path",
     "set_node",
     "toggle_node_key",
@@ -1791,6 +1800,7 @@ impl EditorState {
                 self.move_layer(a.id("node")?, a.opt_id("parent")?, index)
             }
             "set_layer" => self.set_layer(a.id("node")?, a.fields("set")?),
+            "add_picture" => self.add_picture(a.id("asset")?),
             "draw_node" => {
                 let tool = Tool::parse(a.str("tool")?);
                 self.draw_node(
@@ -1923,6 +1933,28 @@ impl EditorState {
             "pick_at" => self.pick_at(a.point("x", "y")?, a.flag("away", false)?),
             "pick_in" => self.pick_in(a.point("x", "y")?, a.point("to_x", "to_y")?),
             "pick_back" => self.pick_back(),
+            "use_pick" if a.str("as")? == "mark" => self.mark_pick(),
+            "open_mark" => self.open_mark(),
+            "close_mark" => {
+                self.close_mark();
+                none
+            }
+            "mark" => {
+                let how = Marker::parse(a.str("with")?);
+                let way = a.get("points").cloned().unwrap_or_default();
+                let way: Vec<[f64; 2]> =
+                    serde_json::from_value(way).map_err(|_| bad("points", "a list of [x, y]"))?;
+                self.mark(
+                    how.ok_or_else(|| bad("with", "frame, line or brush"))?,
+                    &way,
+                    a.opt_f64("size")?.unwrap_or(40.0),
+                    a.flag("erase", false)?,
+                )
+            }
+            "mark_back" => self.mark_back(),
+            "show_result" => self.show_result(a.id("node")?, a.id("asset")?),
+            "unused_results" => Ok(self.unused_results()),
+            "delete_unused_results" => self.delete_unused_results(),
             "use_pick" => {
                 let then = Then::parse(a.str("as")?, a.flag("fill", true)?);
                 self.use_pick(then.ok_or_else(|| bad("as", "layer, hide, keep or part"))?)

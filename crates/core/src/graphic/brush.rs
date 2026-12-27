@@ -241,7 +241,7 @@ impl Stroke {
 }
 
 /// Strokes that are painted one over the other.
-pub(super) fn validate_strokes(strokes: &[Stroke]) -> FieldResult {
+pub(crate) fn validate_strokes(strokes: &[Stroke]) -> FieldResult {
     check(strokes.len() <= MAX_STROKES, "brush.strokes")?;
     let points: usize = strokes.iter().map(|stroke| stroke.points.0.len()).sum();
     check(points <= MAX_ALL_POINTS, "brush.points")?;

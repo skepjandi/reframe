@@ -55,7 +55,7 @@ Modal {
         }
 
         Heading { text: qsTr("Services"); topPadding: Theme.space2 }
-        Hint { text: qsTr("With your own account. The words you write go from this device straight to the service, and it charges you there. Your media is never sent.") }
+        Hint { text: qsTr("With your own account. The words you write go from this device straight to the service, and it charges you there. Video and sound are never sent, and pictures only if you allow it here.") }
         Repeater {
             model: root.making.studios
             Column {
@@ -158,8 +158,15 @@ Modal {
             }
         }
 
+        Toggle {
+            text: qsTr("Pictures may be sent to services")
+            follows: root.making.pictures === true
+            onToggled: on => root.run("send_pictures", { on: on })
+        }
+        Hint { text: qsTr("Needed to change, fill, extend or enlarge a picture with a service, or to show it what something looks like. You see the pictures and are asked each time, whether you or the agent wants to send them.") }
+
         Heading { text: qsTr("The agent"); topPadding: Theme.space2 }
-        Hint { text: qsTr("It can use the models on this device by itself. For a service it asks each time and shows the words and the price.") }
+        Hint { text: qsTr("It can use the models on this device by itself. For a service it asks each time and shows the words, the pictures and the price.") }
         Toggle {
             text: qsTr("Let the agent ask for generated media")
             follows: root.making.on

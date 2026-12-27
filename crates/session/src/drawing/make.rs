@@ -171,9 +171,6 @@ impl EditorState {
         uniform: bool,
         picture: Option<Id>,
     ) -> Result<Outcome> {
-        if tool == Tool::Image && picture.is_none() {
-            return Err(AppError::invalid("choose a picture first"));
-        }
         self.drawn(|state| {
             let ink = state.ink();
             let node = state.arranger(|arranger, map| {

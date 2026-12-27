@@ -3,9 +3,12 @@
 
 use serde_json::{Value, json};
 
-use super::{Kind, Made, Order, Outcome, Sending, base64, refusal, unsure};
+use super::{Kind, Made, Order, Outcome, Picture, Sending, Task, base64, refusal, unsure};
 use crate::model::ModelError;
 use crate::model::http::Auth;
+
+/// Of a picture that was taken apart, beside the first.
+const MOST_PARTS: usize = 7;
 
 fn block(kind: Kind) -> &'static str {
     match kind {
@@ -15,8 +18,18 @@ fn block(kind: Kind) -> &'static str {
     }
 }
 
+/// `role` is for a picture with a mask: Google then keeps what is black in it.
+fn image(picture: &Picture, role: Option<&str>) -> Value {
+    let mut image = json!({ "type": "image", "mime_type": "image/png", "data": picture.base64() });
+    if let Some(role) = role {
+        image["annotations"] = json!([{ "type": "image_metadata", "reference_type": role }]);
+    }
+    image
+}
+
 fn body(order: &Order) -> Value {
-    let mut text = json!({ "type": "text", "text": order.wish.prompt });
+    let mut text = json!({ "type": "text", "text": order.words() });
+    let mut content = Vec::new();
     let mut format = json!({ "type": block(order.wish.kind) });
     let mut body = json!({ "model": order.model(), "store": false });
     match order.wish.kind {
@@ -27,8 +40,27 @@ fn body(order: &Order) -> Value {
             body["generation_config"] = json!({ "speech_config": [{ "voice": order.voice() }] });
         }
         Kind::Picture => {
-            format["aspect_ratio"] = order.shape().id().into();
-            format["image_size"] = "2K".into();
+            let (shape, tier) = match order.canvas() {
+                Some(canvas) => (canvas.shape, canvas.tier.id()),
+                None => (order.shape().id(), "2K"),
+            };
+            format["aspect_ratio"] = shape.into();
+            format["image_size"] = tier.into();
+            let task = order.wish.task;
+            if task != Task::New {
+                format["mime_type"] = "image/png".into();
+            }
+            if order.is_see_through() {
+                format["background"] = "transparent".into();
+            }
+            if task == Task::Split {
+                body["generation_config"] = json!({ "thinking_level": "high" });
+            }
+            let pictures = &order.pictures;
+            let base = pictures.mask.as_ref().map(|_| "base_image");
+            content.extend(pictures.base.iter().map(|own| image(own, base)));
+            content.extend(pictures.mask.iter().map(|own| image(own, Some("mask"))));
+            content.extend(pictures.references.iter().map(|own| image(own, None)));
         }
         Kind::Video => {
             format["aspect_ratio"] = order.shape().id().into();
@@ -38,7 +70,8 @@ fn body(order: &Order) -> Value {
         }
         Kind::Music | Kind::SoundEffect => {}
     }
-    body["input"] = json!([{ "type": "user_input", "content": [text] }]);
+    content.push(text);
+    body["input"] = json!([{ "type": "user_input", "content": content }]);
     body["response_format"] = format;
     body
 }
@@ -63,9 +96,15 @@ pub(super) fn make(sending: &Sending<'_>) -> Outcome<Made> {
     let blocks = outputs
         .filter_map(|step| step["content"].as_array())
         .flatten();
-    let file = blocks
+    let mut files = blocks
         .filter(|found| found["type"] == block(order.wish.kind))
-        .filter_map(|found| found["data"].as_str())
-        .next_back();
-    base64(file).map(Made::without_price)
+        .filter_map(|found| found["data"].as_str());
+    if order.wish.task != Task::Split {
+        return base64(files.next_back()).map(Made::without_price);
+    }
+    let mut made = Made::without_price(base64(files.next())?);
+    for file in files.take(MOST_PARTS) {
+        made.more.push(base64(Some(file))?);
+    }
+    Ok(made)
 }

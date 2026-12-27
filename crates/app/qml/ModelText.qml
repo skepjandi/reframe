@@ -19,9 +19,9 @@ QtObject {
     }
     // What a service does with the words it gets, as its own pages say.
     readonly property var _keeps: ({
-        "gemini": qsTr("It is asked to store nothing. With a free account Google may use the words to improve its products."),
+        "gemini": qsTr("It is asked to store nothing. With a free account Google may use the words and pictures to improve its products."),
         "open_router": qsTr("It passes the words on to the company that runs the model, whose rules apply too."),
-        "open_ai": qsTr("It keeps the words for up to 30 days to look for abuse and does not train with them."),
+        "open_ai": qsTr("It keeps the words and pictures for up to 30 days to look for abuse and does not train with them."),
         "eleven_labs": qsTr("It may train with the words unless you switch that off in your account there. What a free account makes is not for commercial use."),
         "fal": qsTr("It is asked not to keep the words. For an hour, anybody who knows the address of the file can open it."),
         "media_server": qsTr("Any server that answers like OpenAI's for pictures or speech, on this device or in your network. The words go nowhere else.")

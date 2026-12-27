@@ -1943,6 +1943,9 @@ ApplicationWindow {
                             brushLook: win.brushLook
                             pickAway: win.pickAway
                             takingFrom: win.takingFrom
+                            marking: win.marking
+                            extend: win.extend
+                            onExtendPicked: sides => win.extend = sides
                             onBrushLookPicked: look => win.brushLook = look
                             onTaken: win.takingFrom = false
                             gradient: win.gradientPath !== "" && win.graphic !== null
@@ -2364,6 +2367,37 @@ ApplicationWindow {
         hasProject: !!project.folder
         onLinkRequested: address => win.openLink(address)
     }
+    Modal {
+        id: tidyDialog
+        property int count: 0
+        property real bytes: 0
+        title: qsTr("Delete %n generated picture(s)?", "", count)
+        acceptText: qsTr("Delete")
+        destructive: true
+        onAccepted: act("delete_unused_results", {})
+        Txt {
+            x: Theme.space4
+            width: parent.width - 2 * Theme.space4
+            text: qsTr("Nothing in the project uses them. Their files, %1, are deleted for good. Pictures that others were made from stay.").arg(Format.megabytes(tidyDialog.bytes))
+            wrapMode: Text.WordWrap
+            elide: Text.ElideNone
+        }
+    }
+    SendDialog {
+        id: sendDialog
+        readonly property var asking: win.making.jobs.filter(function (job) { return job.state === "asking" })[0] || null
+        onAskingChanged: next()
+        onClosed: Qt.callLater(next) // several can wait
+        function next() {
+            if (asking !== null && !visible) {
+                job = asking
+                var maker = win.making.makers.filter(function (own) { return own.id === asking.maker })[0]
+                service = maker ? ModelText.service(maker.id, maker.name) : ""
+                open()
+            }
+        }
+        onAnswered: yes => win.agent("answer_making", { job: job.id, yes: yes })
+    }
     NotesDialog {
         id: notesDialog
         pins: timelineData.pins
@@ -2444,8 +2478,17 @@ ApplicationWindow {
             run: win.agent
             onSetupRequested: generateSettingsDialog.open()
             // files are copied into the project's folder, so there has to be one
-            onMakeRequested: asked => win.withFolder(function () { win.agent("make", asked) })
+            onMakeRequested: asked => win.make(asked)
+            countUnused: function () { return act("unused_results", {}).data || { count: 0, bytes: 0 } }
+            onTidyRequested: (count, bytes) => {
+                tidyDialog.count = count
+                tidyDialog.bytes = bytes
+                tidyDialog.open()
+            }
+            assets: assetData.assets
+            design: win.graphic !== null ? String(inspectorData.clip) : ""
             onAssetAdded: id => act("add_to_timeline", { asset: id })
+            onAssetPlaced: id => act("add_picture", { asset: id })
         }
     }
     Component {
@@ -2750,10 +2793,18 @@ ApplicationWindow {
     property real cropRatio: 0 // width by height of the shape a crop keeps to, 0: any
     property bool pickAway: false
     property var brushLook: ({ size: 60, softness: 0.5, strength: 1, erase: false, color: "" })
+    property var marking: ({ "with": "frame", size: 60, erase: false }) // how a part is marked for a model
+    property var extend: null // how far the edges of a picture are pulled out for one
     property bool takingFrom: false // the next press says where a repair takes from
     property bool levelling: false // the next drag over a photo draws a line that should be level
     property var graphicStage: null
-    onGraphicChanged: if (graphic === null) drawTool = "select"
+    onGraphicChanged: {
+        if (graphic === null) {
+            drawTool = "select"
+            extend = null
+        }
+    }
+    function make(asked) { win.withFolder(function () { win.agent("make", asked) }) }
     // ---- the clipboard of the device
     property string svgBefore: "" // what was there when layers were copied: they are newer
     function arrange(how) {
@@ -2827,12 +2878,27 @@ ApplicationWindow {
             levelling: win.levelling
             photoPart: win.photoPart
             onPhotoPartPicked: part => win.photoPart = part
+            making: win.making
+            run: win.agent
+            clip: inspectorData.clip
+            room: win.graphic !== null ? [project.width / win.graphic.scale, project.height / win.graphic.scale] : [0, 0]
+            marking: win.marking
+            extend: win.extend
+            onMarkingPicked: marking => win.marking = marking
+            onExtendPicked: sides => win.extend = sides
+            onMakeRequested: asked => {
+                win.extend = null
+                win.make(asked)
+            }
+            onSetupRequested: generateSettingsDialog.open()
             onPhotoRan: (action, args) => {
                 act(action, args)
                 if (action === "open_crop") {
                     win.cropRatio = 0
                     win.levelling = false
                 }
+                if (action === "open_mark")
+                    win.drawTool = "select"
                 if (action === "open_pick") {
                     win.drawTool = "select"
                     win.pickAway = false
