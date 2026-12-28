@@ -86,7 +86,7 @@ fn memory() -> u64 {
     let all = *ALL.get_or_init(|| {
         let known = MemoryRefreshKind::nothing().with_ram();
         let known = RefreshKind::nothing().with_memory(known);
-        System::new_with_specifics(known).total_memory()
+        System::new_with_specifics(known).map_or(0, |system| system.total_memory())
     });
     match cfg!(any(target_os = "ios", target_os = "android")) {
         true => all / 2,

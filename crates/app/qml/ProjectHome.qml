@@ -35,9 +35,9 @@ Item {
     Flickable {
         id: scroller
         anchors.fill: parent
-        anchors.topMargin: SafeArea.margins.top
+        anchors.topMargin: root.SafeArea.margins.top
         contentWidth: width
-        contentHeight: column.height + SafeArea.margins.bottom + Theme.space5
+        contentHeight: column.height + root.SafeArea.margins.bottom + Theme.space5
         clip: true
         ScrollBar.vertical: ThemedScrollBar {}
         Column {

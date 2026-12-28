@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.21)
 project(ReframeIos LANGUAGES CXX OBJCXX)
 
 set(REFRAME_RUST_LIB "" CACHE FILEPATH "libreframe_mobile.a for the target SDK")
-set(REFRAME_VERSION "1.1.3" CACHE STRING "CFBundleShortVersionString (the Cargo version; scripts/ios-build.sh passes it)")
+set(REFRAME_VERSION "1.2.0" CACHE STRING "CFBundleShortVersionString (the Cargo version; scripts/ios-build.sh passes it)")
 set(REFRAME_BUILD "1" CACHE STRING "CFBundleVersion: an integer that increases on every store upload")
 if(NOT EXISTS "${REFRAME_RUST_LIB}")
     message(FATAL_ERROR "REFRAME_RUST_LIB must point at libreframe_mobile.a")
@@ -22,6 +22,10 @@ set_source_files_properties(media_picker.mm share.mm background_work.mm device.m
 set(REFRAME_ASSET_CATALOG "${CMAKE_CURRENT_LIST_DIR}/Assets.xcassets")
 target_sources(Reframe PRIVATE "${REFRAME_ASSET_CATALOG}")
 set_source_files_properties("${REFRAME_ASSET_CATALOG}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+# What the app does with the APIs that Apple wants a reason for; App Store Connect refuses an app without it.
+set(REFRAME_PRIVACY_MANIFEST "${CMAKE_CURRENT_LIST_DIR}/PrivacyInfo.xcprivacy")
+target_sources(Reframe PRIVATE "${REFRAME_PRIVACY_MANIFEST}")
+set_source_files_properties("${REFRAME_PRIVACY_MANIFEST}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 set_target_properties(Reframe PROPERTIES
     XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME AppIcon)
 set_target_properties(Reframe PROPERTIES

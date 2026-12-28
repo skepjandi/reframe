@@ -8,6 +8,25 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### chore(release): version 1.2.0
+
+**Area:** `chore(release)`
+
+- Photos and designs beside videos, scenes in HTML and CSS, generated pictures and sound, and the fixes for captions, the Mac App Store and phones below.
+- Projects saved with 1.2.0 have format 8. 1.1.3 opens them only when they use nothing new.
+
+### fix(build): the iOS package has the privacy manifests that Apple asks for
+
+**Area:** `fix(build)`
+
+- App Store Connect refuses an app that reads file dates, free space, the time since the start or its settings without giving a reason. The app and two libraries of FFmpeg now give theirs.
+
+### fix(build): the iOS app builds again with the memory check
+
+**Area:** `fix(build)`
+
+- `sysinfo` 0.38, which asks how much memory a device has, does not compile for iOS. It is 0.40 now, and a system that cannot be asked counts as one without a limit.
+
 ### feat(agent): skills by others, kept up to date
 
 **Area:** `feat(agent)`, `feat(app)`, `feat(build)`

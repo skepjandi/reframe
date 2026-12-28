@@ -40,8 +40,6 @@ export QMAKE="$KIT/bin/qmake"
 export CC_aarch64_linux_android="aarch64-linux-android${ANDROID_API_LEVEL}-clang"
 export CXX_aarch64_linux_android="aarch64-linux-android${ANDROID_API_LEVEL}-clang++"
 export AR_aarch64_linux_android=llvm-ar
-# 16 KB memory pages, which the linker of NDK 27 does not align to by itself (scripts/check-android-pages.sh).
-export CARGO_ENCODED_RUSTFLAGS="-L${SHIM}"$'\x1f'"-Clink-arg=-Wl,-z,max-page-size=16384"
 
 # The vendored LGPL FFmpeg for Android arm64 (`cargo xtask ffmpeg --target aarch64-linux-android`).
 # These stay OUT of the global .cargo/config.toml (which points at the macOS build).
@@ -66,6 +64,10 @@ if [ "$PROFILE" = release ]; then cargo_profile_args=(--release); profile_dir=re
 LICENSES_OUT="$PWD/target/licenses/$RUST_TARGET"
 cargo xtask licenses --target "$RUST_TARGET" --qt-version "$REFRAME_QT_VERSION" --out "$LICENSES_OUT"
 export REFRAME_LICENSES_DIR="$LICENSES_OUT"
+# 16 KB memory pages, which the linker of NDK 27 does not align to by itself (scripts/check-android-pages.sh).
+# Set only here: `cargo xtask licenses` above has no --target, so these would reach the linker of this computer,
+# which on macOS does not know -z.
+export CARGO_ENCODED_RUSTFLAGS="-L${SHIM}"$'\x1f'"-Clink-arg=-Wl,-z,max-page-size=16384"
 cargo build --locked -p reframe-mobile --target "$RUST_TARGET" "${cargo_profile_args[@]}"
 SO="${CARGO_TARGET_DIR:-target}/$RUST_TARGET/$profile_dir/libreframe_mobile.so"
 

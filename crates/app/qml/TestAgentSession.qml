@@ -129,7 +129,8 @@ QtObject {
         press("Choose how")
         drv.wait(300)
         var shown = names()
-        check(shown.indexOf("Download FLUX.2 klein") >= 0 && shown.indexOf("Connect OpenRouter") >= 0, "the ways to generate are not listed: " + shown)
+        // Not its download, which a computer with too little memory for it does not offer.
+        check(shown.indexOf("Licence of FLUX.2 klein") >= 0 && shown.indexOf("Connect OpenRouter") >= 0, "the ways to generate are not listed: " + shown)
         press("Connect Your own server", dialogs)
         drv.settle()
         named(dialogs, "Address of the server").text = win.e2eArg("agent")
