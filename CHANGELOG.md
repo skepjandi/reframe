@@ -21,6 +21,12 @@ All notable changes to reframe are documented here.
 
 - App Store Connect refuses an app that reads file dates, free space, the time since the start or its settings without giving a reason. The app and two libraries of FFmpeg now give theirs.
 
+### fix(build): the iOS app builds again with the memory check
+
+**Area:** `fix(build)`
+
+- `sysinfo` 0.38, which asks how much memory a device has, does not compile for iOS. It is 0.40 now, and a system that cannot be asked counts as one without a limit.
+
 ### feat(agent): skills by others, kept up to date
 
 **Area:** `feat(agent)`, `feat(app)`, `feat(build)`

@@ -30,7 +30,7 @@ tract-tflite.workspace = true
 nnnoiseless.workspace = true
 whisper-rs = { workspace = true, optional = true }
 # How much memory the device has.
-sysinfo = { version = "0.38", default-features = false, features = ["system", "apple-app-store"] }
+sysinfo = { version = "0.40", default-features = false, features = ["system", "apple-app-store"] }
 # Models that come as a bundle of several networks.
 zip = { version = "9", default-features = false }
 

@@ -13,9 +13,12 @@ const SPARE: u64 = 1 << 30;
 /// Asking takes less than a millisecond, and pieces of work take much longer.
 const PAUSE: Duration = Duration::from_millis(100);
 
-/// Bytes of the whole device, and those that can be had without swapping.
+/// Bytes of the whole device, and those that can be had without swapping. A system that cannot be
+/// asked tells nothing: (0, 0).
 fn now() -> (u64, u64) {
-    let mut system = System::new();
+    let Ok(mut system) = System::new() else {
+        return (0, 0);
+    };
     system.refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram());
     (system.total_memory(), system.available_memory())
 }
