@@ -22,6 +22,10 @@ set_source_files_properties(media_picker.mm share.mm background_work.mm device.m
 set(REFRAME_ASSET_CATALOG "${CMAKE_CURRENT_LIST_DIR}/Assets.xcassets")
 target_sources(Reframe PRIVATE "${REFRAME_ASSET_CATALOG}")
 set_source_files_properties("${REFRAME_ASSET_CATALOG}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+# What the app does with the APIs that Apple wants a reason for; App Store Connect refuses an app without it.
+set(REFRAME_PRIVACY_MANIFEST "${CMAKE_CURRENT_LIST_DIR}/PrivacyInfo.xcprivacy")
+target_sources(Reframe PRIVATE "${REFRAME_PRIVACY_MANIFEST}")
+set_source_files_properties("${REFRAME_PRIVACY_MANIFEST}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 set_target_properties(Reframe PROPERTIES
     XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME AppIcon)
 set_target_properties(Reframe PROPERTIES

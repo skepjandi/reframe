@@ -62,6 +62,13 @@ export REFRAME_LICENSES_DIR="$LICENSES_OUT"
 cargo rustc --locked -p reframe-mobile --lib --crate-type staticlib --target "$RUST_TARGET" ${cargo_release[@]+"${cargo_release[@]}"}
 LIB="$(cd "${CARGO_TARGET_DIR:-target}" && pwd)/$RUST_TARGET/$profile_dir/libreframe_mobile.a"
 
+# Apple wants a privacy manifest beside each program that reads file sizes and the like: the app has its own
+# (ios/PrivacyInfo.xcprivacy), and these two libraries of FFmpeg need one, too.
+PRIVACY_FRAMEWORKS="libavformat-reframe libavutil-reframe"
+for lib in $PRIVACY_FRAMEWORKS; do
+  cp ios/ffmpeg/PrivacyInfo.xcprivacy "$FFMPEG_PREFIX/Frameworks/$lib.framework/"
+done
+
 BUILD=ios/build
 rm -rf "$BUILD"
 cmake -S ios -B "$BUILD" -G Xcode \
@@ -90,6 +97,9 @@ check_plist() {
     || { echo "ios-build: $1 may not work in the background: its Info.plist does not name $TASKS" >&2; exit 1; }
   local key; for key in NSPhotoLibraryAddUsageDescription NSMicrophoneUsageDescription UIFileSharingEnabled; do
     /usr/libexec/PlistBuddy -c "Print :$key" "$1/Info.plist" > /dev/null || { echo "ios-build: $1 lacks $key" >&2; exit 1; }
+  done
+  local folder; for folder in "$1" $(printf "$1/Frameworks/%s.framework " $PRIVACY_FRAMEWORKS); do
+    plutil -lint -s "$folder/PrivacyInfo.xcprivacy" || { echo "ios-build: $folder has no valid privacy manifest" >&2; exit 1; }
   done
 }
 destination="generic/platform=$([ "$TARGET" = simulator ] && echo 'iOS Simulator' || echo iOS)"

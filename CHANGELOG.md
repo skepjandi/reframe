@@ -15,6 +15,12 @@ All notable changes to reframe are documented here.
 - Photos and designs beside videos, scenes in HTML and CSS, generated pictures and sound, and the fixes for captions, the Mac App Store and phones below.
 - Projects saved with 1.2.0 have format 8. 1.1.3 opens them only when they use nothing new.
 
+### fix(build): the iOS package has the privacy manifests that Apple asks for
+
+**Area:** `fix(build)`
+
+- App Store Connect refuses an app that reads file dates, free space, the time since the start or its settings without giving a reason. The app and two libraries of FFmpeg now give theirs.
+
 ### feat(agent): skills by others, kept up to date
 
 **Area:** `feat(agent)`, `feat(app)`, `feat(build)`
