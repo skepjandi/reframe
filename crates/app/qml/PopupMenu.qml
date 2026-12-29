@@ -203,7 +203,7 @@ Popup {
                             visible: !row.sep
                             width: Theme.iconSize + Theme.space2
                             height: parent.height
-                            x: Theme.space2
+                            x: root.sheet ? Theme.space3 : Theme.space2 // under the title of the sheet
                             Icon {
                                 anchors.centerIn: parent
                                 name: row.modelData.checked === true ? "check" : (row.modelData.icon ? row.modelData.icon : "")

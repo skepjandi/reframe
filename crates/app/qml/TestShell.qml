@@ -1254,6 +1254,25 @@ QtObject {
         t.check(bar.overflows && tiles.length > 0, "the grid of tiles overflows")
         for (var i = 0; i < tiles.length; i++)
             t.check(t.at(tiles[i], tiles[i].width, 0).x <= t.at(bar, 0, 0).x, "tile " + i + " is clear of the scroll bar")
+        var columns = grid.columns
+        t.near(t.at(tiles[0], 0, 0).x, 20, 1, "the first tile begins where the grid does")
+        t.near(t.at(tiles[columns - 1], tiles[columns - 1].width, 0).x, 320, columns, "the last tile ends where the grid does")
+        t.clear()
+        // A panel that keeps a lane for its bar has the same space at both sides.
+        var panel = t.make('Item { x: 20; y: 20; width: 288; height: 300; SlotHost { slot: SmartPanel { hasClip: true } } }')
+        t.settle()
+        itemsWith(panel, function (it) { return it.variant !== undefined && it.visible }).forEach(function (button) {
+            var left = button.mapToItem(panel, 0, 0).x
+            t.near(left, Theme.pad, 0.5, "the left inset of " + button.text)
+            t.near(panel.width - left - button.width, Theme.pad, 0.5, "the right inset of " + button.text)
+        })
+        t.clear()
+        // Labels of very different lengths stay inside of the control.
+        var uneven = t.make('Segmented { x: 20; y: 20; width: 300; model: [{ value: 0, label: "On the web" }, { value: 1, label: "A program on this computer" }] }')
+        t.settle()
+        var segments = itemsWith(uneven, function (it) { return it.stateLayer !== undefined })
+        t.check(segments[0].width + segments[1].width <= 301, "the segments fit: " + segments[0].width + " + " + segments[1].width)
+        t.check(segments.every(function (segment) { return segment.width >= segment.implicitWidth }), "no label is cut")
         t.clear()
     }
     function itemsWith(root, test) {

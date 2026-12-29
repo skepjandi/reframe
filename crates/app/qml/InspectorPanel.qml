@@ -141,7 +141,6 @@ ScrollArea {
                     }
                     ColorField {
                         visible: prop.type === "color"
-                        Layout.preferredWidth: Theme.space6 * 3 + Theme.space4
                         name: prop.label
                         follows: visible ? String(prop.value) : ""
                         kit: root.kitEverywhere || prop.path.indexOf("text.") === 0 ? root.kit : null

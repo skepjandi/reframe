@@ -72,8 +72,9 @@ Item {
         anchors.bottomMargin: root.safeBottom
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.leftMargin: Theme.space3
-        anchors.rightMargin: Theme.space3
+        // with the inset of the content (SlotHost) this lines up with the title; at the right the body
+        // reaches the edge, where tabs that go on are cut off
+        anchors.leftMargin: Theme.space4 - Theme.pad
         clip: true
     }
 }

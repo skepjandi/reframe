@@ -79,16 +79,20 @@ ColumnLayout {
     GridView {
         id: grid
         objectName: "library-grid"
+        // as in OptionGrid: the space around the tiles and the lane of the bar lie outside
         Layout.fillWidth: true
         Layout.fillHeight: true
+        Layout.margins: -Theme.space1
+        Layout.rightMargin: Theme.touch ? -Theme.space1 : -Theme.space3
+        Layout.bottomMargin: 0
         visible: root.items.length > 0
         clip: true
         model: root.items
         readonly property int columns: Math.max(2, Math.floor(width / (Theme.rowTall * 2)))
-        cellWidth: Math.floor((width - (Theme.touch ? 0 : bar.gridGutter(root.items.length, columns, cellHeight, height))) / columns)
+        cellWidth: Math.floor((root.width + 2 * Theme.space1) / columns)
         cellHeight: Theme.rowTall * 2 + Theme.space4
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ThemedScrollBar { id: bar }
+        ScrollBar.vertical: ThemedScrollBar {}
         Accessible.role: Accessible.List
         Accessible.name: qsTr("Library")
         delegate: Item {

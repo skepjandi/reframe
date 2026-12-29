@@ -129,6 +129,7 @@ ScrollArea {
         EmptyState {
             visible: root.way === null
             Layout.fillWidth: true
+            Layout.topMargin: Theme.phone ? Theme.space1 : Theme.space5
             icon: "brain"
             title: qsTr("Make what you did not film")
             hint: qsTr("Pictures and voices with a model on this device, or also music, sounds and videos with your own account at a service.")
