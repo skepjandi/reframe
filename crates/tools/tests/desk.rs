@@ -28,7 +28,11 @@ fn turn(name: &str) -> Turn {
 }
 
 fn mark(revision: u64) -> Value {
-    json!({ "label": "Mark", "base_revision": revision, "edits": [{ "do": "add_marker", "at": "1" }] })
+    mark_at("1", revision)
+}
+
+fn mark_at(at: &str, revision: u64) -> Value {
+    json!({ "label": "Mark", "base_revision": revision, "edits": [{ "do": "add_marker", "at": at }] })
 }
 
 /// Serves until `calls`, which run on a thread of their own, are done. `user` sees the desk.
@@ -68,9 +72,9 @@ fn calls_of_one_name_are_one_turn() {
         &mut desk,
         move || {
             [
-                ("one", mark(revision)),
-                ("one", mark(revision)),
-                ("two", mark(revision)),
+                ("one", mark_at("1", revision)),
+                ("one", mark_at("2", revision)),
+                ("two", mark_at("3", revision)),
             ]
             .map(|(name, edit)| call(&caller, name, "apply_edits", edit).is_ok())
         },
