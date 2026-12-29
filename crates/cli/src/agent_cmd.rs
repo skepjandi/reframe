@@ -1,24 +1,30 @@
-//! `reframe agent`: the built-in agent without the app, with the user's own key.
+//! `reframe agent`: the built-in agent without the app, with the user's own key or ChatGPT plan.
 
-use std::io::Write;
+use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
 use clap::{Args, Subcommand};
+use reframe_agent::chatgpt::Issuer;
 use reframe_agent::conversation::{Conversation, Outcome};
 use reframe_agent::engine::{Engine, Event, Message, Settings, SharedProvider};
 use reframe_agent::helpers::{Delegating, Helper, Helpers, Room, Roster, Staff, State};
 use reframe_agent::model::{ApiKey, Cancel, Capabilities, ModelInfo, Paced};
 use reframe_agent::project::{ProjectTools, ProjectWorkshop};
 use reframe_agent::service::Service;
+use reframe_agent::signin::SignIn;
 use reframe_agent::skills::Skilled;
+use reframe_assistant::account;
+use reframe_assistant::secrets::{NoStore, SecretError, SecretStore, System};
 use reframe_session::audio_engine::silent_factory;
 use reframe_session::state::EditorState;
 use reframe_skills::Library;
 use reframe_tools::desk::Desk;
 use reframe_tools::policy::{Mode, Policy};
 use reframe_tools::{DRAFT, Tool};
+use zeroize::Zeroizing;
 
 use crate::eval;
 
@@ -51,6 +57,18 @@ pub enum AgentCommand {
     EvalCheck(eval::CheckArgs),
     /// Show two results of `eval` side by side to a person who does not know which is which.
     Compare(eval::CompareArgs),
+    /// Sign in to a provider, or keep its key in the system's key store. ChatGPT opens the browser,
+    /// as OpenRouter does; for the others, paste the key when asked or pipe it in.
+    Login {
+        /// anthropic, open_ai, chat_gpt, gemini, open_router, ollama, lm_studio or custom.
+        #[arg(long, value_parser = service)]
+        service: Service,
+    },
+    /// Forget a provider's key, or sign out of it.
+    Logout {
+        #[arg(long, value_parser = service)]
+        service: Service,
+    },
     /// The models a key can use.
     Models {
         #[command(flatten)]
@@ -60,8 +78,9 @@ pub enum AgentCommand {
 
 #[derive(Args)]
 pub struct ServiceArgs {
-    /// anthropic, open_ai, gemini, open_router, ollama, lm_studio or custom. The key is read from
-    /// the variable that service usually uses, such as ANTHROPIC_API_KEY.
+    /// anthropic, open_ai, chat_gpt, gemini, open_router, ollama, lm_studio or custom. The key is
+    /// read from the variable that service usually uses, such as ANTHROPIC_API_KEY, or else from
+    /// what `agent login` or the app kept.
     #[arg(long, value_parser = service)]
     service: Service,
     /// Address of a server of your own, such as http://localhost:11434/v1.
@@ -155,23 +174,130 @@ fn service(text: &str) -> Result<Service, String> {
     Service::from_id(text).ok_or_else(|| format!("choose one of {known}"))
 }
 
+/// Where keys are kept. `REFRAME_KEY_STORE=off` leaves the system's store alone, for scripts and
+/// tests that must use only what they were given.
+fn key_store() -> Arc<dyn SecretStore> {
+    if std::env::var_os("REFRAME_KEY_STORE").is_some_and(|value| value == "off") {
+        Arc::new(NoStore(SecretError::Unavailable))
+    } else {
+        Arc::new(System::default())
+    }
+}
+
 impl ServiceArgs {
     fn connect(&self) -> Result<SharedProvider, String> {
-        let variable = self.service.key_variable();
-        let key = std::env::var(variable).ok().filter(|key| !key.is_empty());
-        if key.is_none() && self.service.needs_key() {
+        let service = self.service;
+        let variable = service.key_variable();
+        let given = std::env::var(variable).ok().filter(|key| !key.is_empty());
+        let key = match given {
+            Some(key) => Some(ApiKey::new(key).map_err(|error| error.to_string())?),
+            None => {
+                let store = key_store();
+                if service == Service::ChatGpt {
+                    let signed_in = account::load(&*store).is_ok_and(|account| account.is_some());
+                    return if signed_in {
+                        Ok(Arc::new(account::Plan { store }))
+                    } else {
+                        Err("sign in first: reframe agent login --service chat_gpt".to_owned())
+                    };
+                }
+                account::key(service, &*store, &Cancel::new()).map_err(|e| e.to_string())?
+            }
+        };
+        if key.is_none() && service.needs_key() {
             return Err(format!(
-                "set {variable} to your key for {}",
-                self.service.name()
+                "set {variable} to your key for {}, or run: reframe agent login --service {}",
+                service.name(),
+                service.id()
             ));
         }
-        let key = key
-            .map(ApiKey::new)
-            .transpose()
-            .map_err(|e| e.to_string())?;
-        let connected = self.service.connect(self.address.as_deref(), key);
+        let connected = service.connect(self.address.as_deref(), key);
         connected.map_err(|error| error.to_string())
     }
+}
+
+fn login(service: Service) -> Result<(), String> {
+    let store = key_store();
+    let kept = |error: SecretError| error.to_string();
+    let failed = |error: reframe_agent::model::ModelError| error.to_string();
+    let interactive = std::io::stdin().is_terminal();
+    match service {
+        Service::ChatGpt => {
+            let (host, known) = account::starting(&*store).map_err(kept)?;
+            let issuer = Issuer::openai().map_err(failed)?;
+            let signin = issuer.sign_in(&host, known).map_err(failed)?;
+            browse(&signin.url());
+            let account = signin.finish(&Cancel::new()).map_err(failed)?;
+            account::keep(&*store, &account).map_err(kept)?;
+            let who = account.email.as_deref().unwrap_or("your account");
+            println!("Signed in to ChatGPT as {who}.");
+        }
+        Service::OpenRouter if interactive => {
+            let signin = SignIn::start().map_err(failed)?;
+            browse(&signin.url());
+            let key = signin.finish(&Cancel::new()).map_err(failed)?;
+            store.set(service.id(), &key).map_err(kept)?;
+            println!("Signed in to OpenRouter.");
+        }
+        _ => {
+            let key = if interactive {
+                eprint!("Key for {}: ", service.name());
+                console::Term::stderr()
+                    .read_secure_line()
+                    .map_err(|error| error.to_string())?
+            } else {
+                let mut line = String::new();
+                std::io::stdin()
+                    .lock()
+                    .read_line(&mut line)
+                    .map_err(|error| error.to_string())?;
+                line
+            };
+            let key = Zeroizing::new(key.trim().to_owned());
+            ApiKey::new(key.as_str()).map_err(failed)?;
+            store.set(service.id(), &key).map_err(kept)?;
+            println!("The key for {} is kept.", service.name());
+        }
+    }
+    Ok(())
+}
+
+/// Opens the page for the user, and shows it for when that does not work.
+fn browse(url: &str) {
+    eprintln!("Sign in at this address, on this computer:\n\n{url}\n");
+    let mut open = if cfg!(target_os = "macos") {
+        Command::new("open")
+    } else if cfg!(windows) {
+        let mut open = Command::new("rundll32");
+        open.arg("url.dll,FileProtocolHandler");
+        open
+    } else {
+        Command::new("xdg-open")
+    };
+    // The address is printed; a computer without a browser to start loses nothing.
+    let _ = open
+        .arg(url)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+}
+
+fn logout(service: Service) -> Result<(), String> {
+    let store = key_store();
+    let kept = |error: SecretError| error.to_string();
+    if service == Service::ChatGpt {
+        if let Some(account) = account::forget(&*store).map_err(kept)? {
+            let revoked =
+                Issuer::openai().and_then(|issuer| issuer.revoke(&account, &Cancel::new()));
+            if revoked.is_err() {
+                eprintln!("OpenAI did not confirm it; disconnect reframe in ChatGPT's settings.");
+            }
+        }
+    } else {
+        store.delete(service.id()).map_err(kept)?;
+    }
+    println!("Signed out of {}.", service.name());
+    Ok(())
 }
 
 pub fn run(command: AgentCommand) -> Result<(), String> {
@@ -179,6 +305,8 @@ pub fn run(command: AgentCommand) -> Result<(), String> {
         AgentCommand::Eval(args) => eval::run(args),
         AgentCommand::EvalCheck(args) => eval::check(&args),
         AgentCommand::Compare(args) => eval::compare(&args),
+        AgentCommand::Login { service } => login(service),
+        AgentCommand::Logout { service } => logout(service),
         AgentCommand::Models { service } => {
             let models = service.connect()?.models(&Cancel::new());
             for model in models.map_err(|error| error.to_string())? {

@@ -5,6 +5,9 @@ import QtQuick
 QtObject {
     readonly property var _failures: ({
         bad_key: qsTr("The provider refused the key. Check it in the AI settings."),
+        signed_out: qsTr("The sign-in ran out. Sign in again in the AI settings."),
+        plan_limit: qsTr("The usage limit of your ChatGPT plan is reached. See the usage in ChatGPT's settings."),
+        plan_unavailable: qsTr("This ChatGPT account cannot use its plan here. It takes a plan that includes this, and your permission when signing in."),
         no_credit: qsTr("The account at the provider has no credit left."),
         rate_limited: qsTr("The provider gets too many requests right now. Try again in a minute."),
         overloaded: qsTr("The provider is overloaded. Try again in a minute."),
@@ -36,6 +39,7 @@ QtObject {
     // Why the agent cannot work yet: what is missing, and what the button says.
     readonly property var setup: ({
         no_provider: { title: qsTr("Edit by asking for it"), hint: qsTr("Say what you want and an AI model edits this project. You need an account at a provider, which charges for use. Editing by hand never needs it."), action: qsTr("Set up AI") },
+        no_sign_in: { title: qsTr("Sign in to the provider"), hint: qsTr("The agent uses your ChatGPT plan once you signed in."), action: qsTr("Sign in") },
         no_key: { title: qsTr("The provider needs a key"), hint: qsTr("A key is a password that lets this app use your account at the provider."), action: qsTr("Add the key") },
         no_model: { title: qsTr("Choose a model"), hint: qsTr("Pick which of the provider's models does the work."), action: qsTr("Choose a model") },
         no_agent_consent: { title: qsTr("One more thing before it starts"), hint: qsTr("Read what your own agent may do on this computer."), action: qsTr("Review") },

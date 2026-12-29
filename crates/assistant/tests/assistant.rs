@@ -1363,3 +1363,30 @@ fn mark_without_reading() -> (&'static str, Value) {
     let batch = json!({ "label": "Mark it", "base_revision": 0, "edits": [edit] });
     ("apply_edits", batch)
 }
+
+#[test]
+fn a_chatgpt_plan_is_signed_in_to_and_takes_no_key() {
+    let mut app = App::with(Arc::new(SessionStore::default()));
+    app.act("choose_service", json!({ "service": "chat_gpt" }));
+    let settings = app.settings();
+    assert_eq!(settings["has_key"], false);
+    assert_eq!(settings["ready"], "no_key");
+    let plan = settings["services"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|service| service["id"] == "chat_gpt")
+        .unwrap();
+    assert_eq!(
+        (&plan["signs_in"], &plan["takes_key"]),
+        (&json!(true), &json!(false))
+    );
+    let refused = app.try_act("set_key", json!({ "key": "sk-x" }));
+    assert!(refused.is_err());
+    // The page to open is OpenAI's, and giving up closes the wait.
+    let url = app.act("sign_in", json!({}));
+    let url = url["url"].as_str().unwrap();
+    assert!(url.starts_with("https://auth.openai.com/api/accounts/authorize?"));
+    app.act("stop_sign_in", json!({}));
+    assert!(app.settings()["signing_in"].is_null());
+}

@@ -15,6 +15,8 @@ use crate::model::{
 pub enum Service {
     Anthropic,
     OpenAi,
+    /// OpenAI, paid by the user's ChatGPT plan: signed in to, without a key.
+    ChatGpt,
     Gemini,
     OpenRouter,
     /// On the user's own computer.
@@ -25,9 +27,10 @@ pub enum Service {
 }
 
 impl Service {
-    pub const ALL: [Service; 7] = [
+    pub const ALL: [Service; 8] = [
         Service::Anthropic,
         Service::OpenAi,
+        Service::ChatGpt,
         Service::Gemini,
         Service::OpenRouter,
         Service::Ollama,
@@ -40,6 +43,7 @@ impl Service {
         match self {
             Service::Anthropic => "anthropic",
             Service::OpenAi => "open_ai",
+            Service::ChatGpt => "chat_gpt",
             Service::Gemini => "gemini",
             Service::OpenRouter => "open_router",
             Service::Ollama => "ollama",
@@ -57,6 +61,7 @@ impl Service {
         match self {
             Service::Anthropic => "Anthropic",
             Service::OpenAi => "OpenAI",
+            Service::ChatGpt => "ChatGPT plan",
             Service::Gemini => "Google Gemini",
             Service::OpenRouter => "OpenRouter",
             Service::Ollama => "Ollama",
@@ -69,7 +74,7 @@ impl Service {
     pub fn address(self) -> Option<&'static str> {
         match self {
             Service::Anthropic => Some(ANTHROPIC_ENDPOINT),
-            Service::OpenAi => Some(OPENAI_ENDPOINT),
+            Service::OpenAi | Service::ChatGpt => Some(OPENAI_ENDPOINT),
             Service::Gemini => Some(GEMINI_ENDPOINT),
             Service::OpenRouter => Some("https://openrouter.ai/api/v1"),
             Service::Ollama => Some("http://localhost:11434/v1"),
@@ -88,11 +93,22 @@ impl Service {
         !self.takes_address()
     }
 
+    /// Whether the user can sign in to it in their browser.
+    pub fn signs_in(self) -> bool {
+        matches!(self, Service::ChatGpt | Service::OpenRouter)
+    }
+
+    /// Whether the user can paste a key for it. A ChatGPT plan is only signed in to.
+    pub fn takes_key(self) -> bool {
+        self != Service::ChatGpt
+    }
+
     /// The variable that programs of this provider read the key from.
     pub fn key_variable(self) -> &'static str {
         match self {
             Service::Anthropic => "ANTHROPIC_API_KEY",
             Service::OpenAi => "OPENAI_API_KEY",
+            Service::ChatGpt => "CHATGPT_ACCESS_TOKEN",
             Service::Gemini => "GEMINI_API_KEY",
             Service::OpenRouter => "OPENROUTER_API_KEY",
             Service::Ollama | Service::LmStudio | Service::Custom => "REFRAME_AGENT_KEY",
@@ -112,7 +128,8 @@ impl Service {
         known.map(|(_, service)| service)
     }
 
-    /// A provider that is ready to be asked. Nothing is sent yet.
+    /// A provider that is ready to be asked. Nothing is sent yet. For [`Service::ChatGpt`] the
+    /// key is the access token of the signed-in account.
     ///
     /// # Errors
     /// [`ModelError::BadKey`] without a key where one is needed, [`ModelError::Address`] for an
@@ -130,6 +147,7 @@ impl Service {
         Ok(match self {
             Service::Anthropic => Arc::new(Anthropic::new(endpoint, needed(key)?)),
             Service::OpenAi => Arc::new(OpenAi::new(endpoint, needed(key)?)),
+            Service::ChatGpt => Arc::new(OpenAi::with_plan(endpoint, needed(key)?)),
             Service::Gemini => Arc::new(Gemini::new(endpoint, needed(key)?)),
             Service::OpenRouter => Arc::new(OpenAiCompatible::new(endpoint, Some(needed(key)?))),
             Service::Ollama | Service::LmStudio | Service::Custom => {

@@ -8,12 +8,14 @@
 //! Nothing in this crate runs unless the user set a provider up.
 
 pub mod agent;
+pub mod chatgpt;
 pub mod conversation;
 pub mod engine;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
 pub mod generate;
 pub mod helpers;
+mod loopback;
 pub mod model;
 pub mod notes;
 pub mod plan;

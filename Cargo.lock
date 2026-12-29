@@ -1091,6 +1091,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "console"
+version = "0.16.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dd750a4de70c5061be919fd94fc5a79d6edb134ca5c1b18e0826c8de9e4f72f3"
+dependencies = [
+ "encode_unicode",
+ "libc",
+ "windows-link 0.101.0",
+]
+
+[[package]]
 name = "const-oid"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1819,6 +1830,12 @@ dependencies = [
  "vswhom",
  "winreg",
 ]
+
+[[package]]
+name = "encode_unicode"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "34aa73646ffb006b8f5147f3dc182bd4bcb190227ce861fc4a4844bf8e3cb2c0"
 
 [[package]]
 name = "encoding_rs"
@@ -5072,6 +5089,7 @@ dependencies = [
 name = "reframe-agent"
 version = "1.2.0"
 dependencies = [
+ "aws-lc-rs",
  "base64 0.22.1",
  "getrandom 0.4.4",
  "reframe-core",
@@ -5133,6 +5151,7 @@ dependencies = [
  "android-native-keyring-store",
  "apple-native-keyring-store",
  "base64 0.22.1",
+ "getrandom 0.4.4",
  "keyring-core",
  "proptest",
  "reframe-acp",
@@ -5174,9 +5193,11 @@ name = "reframe-cli"
 version = "1.2.0"
 dependencies = [
  "clap",
+ "console",
  "png",
  "reframe-agent",
  "reframe-ai",
+ "reframe-assistant",
  "reframe-core",
  "reframe-frame",
  "reframe-mcp",
@@ -5190,6 +5211,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml",
+ "zeroize",
 ]
 
 [[package]]

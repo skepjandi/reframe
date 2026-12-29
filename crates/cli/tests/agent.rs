@@ -4,7 +4,7 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use reframe_core::store::ProjectStore;
 use serde_json::{Value, json};
@@ -13,7 +13,10 @@ fn reframe() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_reframe"));
     command
         .env_remove("ANTHROPIC_API_KEY")
-        .env_remove("REFRAME_AGENT_KEY");
+        .env_remove("REFRAME_AGENT_KEY")
+        .env_remove("CHATGPT_ACCESS_TOKEN")
+        // Never the keys of the person who runs the tests.
+        .env("REFRAME_KEY_STORE", "off");
     command
 }
 
@@ -154,6 +157,34 @@ fn without_a_key_it_says_what_to_do() {
         .output()
         .unwrap();
     assert!(String::from_utf8_lossy(&run.stderr).contains("open_router"));
+}
+
+#[test]
+fn signing_in_needs_somewhere_to_keep_it() {
+    let run = reframe()
+        .args(["agent", "models", "--service", "chat_gpt"])
+        .output()
+        .unwrap();
+    assert!(!run.status.success());
+    assert!(String::from_utf8_lossy(&run.stderr).contains("agent login --service chat_gpt"));
+    // A piped key is read; without a key store it is refused, not written somewhere else.
+    for service in ["anthropic", "chat_gpt"] {
+        let mut login = reframe()
+            .args(["agent", "login", "--service", service])
+            .stdin(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        login
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(b"sk-ant-x\n")
+            .unwrap();
+        let run = login.wait_with_output().unwrap();
+        assert!(!run.status.success());
+        assert!(String::from_utf8_lossy(&run.stderr).contains("no secure place"));
+    }
 }
 
 #[test]

@@ -46,7 +46,11 @@ Below it are notes about the user's taste, for every project. They are plain tex
 - There is no file to fall back to. On a Linux desktop without a Secret Service the app says so, and offers to keep the key until it closes.
 - The interface can set, replace and delete a key and learn whether there is one. It cannot read one.
 - `agent.json` in the app's settings folder holds everything else: provider, model, switches, limit.
-- OpenRouter can be signed in to in the browser (OAuth with PKCE). The answer comes back to a port on `127.0.0.1` that is open for that long.
+- OpenRouter and ChatGPT can be signed in to in the browser (OAuth with PKCE). The answer comes back to a port on `127.0.0.1` that is open for that long.
+- *ChatGPT plan* uses OpenAI's [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source) for open-source programs: requests are paid by the user's plan. The signed identity is checked against OpenAI's public keys, and nothing is kept unless the plan was allowed. The tokens are renewed when they end; a sign-in that OpenAI refuses is dropped. Long tokens are split over several entries of the store, because Windows limits the size of one. *Sign out* deletes them here and revokes them at OpenAI. A plan takes a narrower request: no output limit, and the tools as the first item of the conversation ([preview limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)).
+- A Claude Pro, Max or Team plan cannot be signed in to: Anthropic [does not allow](https://code.claude.com/docs/en/legal-and-compliance) other programs to do that. Claude takes an API key, or the plan is used through [Claude Code as the user's own agent](./outside-agents.md).
+- `/login` in the chat opens these settings.
+- In a terminal, `reframe agent login --service <id>` and `logout` use the same store, and `agent run` and `agent models` read it when the key's variable is not set. `REFRAME_KEY_STORE=off` leaves the store alone.
 - With `REFRAME_CONFIG_DIR` set, as in tests, keys stay in memory.
 
 ## Consent
@@ -83,6 +87,6 @@ Tokens are counted for the conversation. A cost is shown, and a cost limit works
 
 ## Not verified
 
-- A real provider, and OpenRouter's sign-in page: there is no key to test with.
+- A real provider, and the sign-in pages of OpenRouter and ChatGPT: the flows run against stand-ins on this computer. In particular no real ChatGPT plan has answered a request yet.
 - A real phone: the keyboard over the chat, Android's Keystore and iOS's Keychain.
 - The key stores of Windows and Linux. The one of macOS has a test that is run by hand.

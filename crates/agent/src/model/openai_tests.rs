@@ -498,3 +498,84 @@ fn the_debug_text_hides_the_key() {
     let server = Server::start(vec![]);
     assert!(!format!("{:?}", provider(&server)).contains("sk-secret"));
 }
+
+fn planned(server: &Server) -> OpenAi {
+    OpenAi::with_plan(server.endpoint(), ApiKey::new("at-secret").unwrap())
+}
+
+#[test]
+fn a_plan_takes_the_tools_as_an_item_and_no_output_limit() {
+    let server = Server::start(vec![Script::events_in_pieces(
+        &[REASONING_DONE, MESSAGE_OK_DONE, COMPLETED],
+        4096,
+    )]);
+    let mut asked = request("hi");
+    asked.tools = vec![ToolSpec {
+        name: "trim".into(),
+        description: "Trims".into(),
+        parameters: json!({"type": "object"}),
+    }];
+    let answer = collect(&planned(&server), &asked).0.unwrap();
+    let sent = server.requests().remove(0);
+    assert_eq!(sent.header("authorization"), Some("Bearer at-secret"));
+    let body = sent.json();
+    assert_eq!(body["store"], false);
+    assert_eq!(body["stream"], true);
+    assert!(body.get("max_output_tokens").is_none() && body.get("tools").is_none());
+    assert_eq!(body["input"][0]["type"], "additional_tools");
+    assert_eq!(body["input"][0]["role"], "developer");
+    assert_eq!(body["input"][0]["tools"][0]["name"], "trim");
+    // Its reasoning belongs to that account and is not replayed with an API key.
+    let kinds: Vec<_> = answer
+        .turn
+        .blocks
+        .iter()
+        .filter_map(|block| match block {
+            Block::Provider(item) => Some(item.provider),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(kinds, [ProviderKind::ChatGpt, ProviderKind::ChatGpt]);
+}
+
+#[test]
+fn a_plan_lists_the_models_it_shows() {
+    let list = r#"{"models":[
+        {"slug":"gpt-6.2-sol","display_name":"GPT-6.2 Sol","visibility":"list"},
+        {"slug":"gpt-6.2-hidden","display_name":"Hidden","visibility":"hide"}]}"#;
+    let server = Server::start(vec![Script::json(200, list)]);
+    let models = planned(&server).models(&Cancel::new()).unwrap();
+    assert_eq!(models.len(), 1);
+    assert_eq!(
+        (&*models[0].id, &*models[0].name),
+        ("gpt-6.2-sol", "GPT-6.2 Sol")
+    );
+}
+
+#[test]
+fn a_plan_says_why_it_refuses() {
+    let coded = |code: &str| format!(r#"{{"error":{{"code":"{code}"}}}}"#);
+    for (status, body, expected) in [
+        (401, r#"{"detail":"no"}"#.to_owned(), ModelError::SignedOut),
+        (
+            403,
+            coded("subscription_sharing_user_not_eligible"),
+            ModelError::PlanUnavailable,
+        ),
+        (
+            429,
+            coded("subscription_sharing_usage_limit_exceeded"),
+            ModelError::PlanLimit,
+        ),
+    ] {
+        let server = Server::start(vec![Script::json(status, &body)]);
+        let error = collect(&planned(&server), &request("hi")).0.unwrap_err();
+        assert_eq!(error, expected);
+        assert!(!error.is_temporary());
+    }
+    // The limit can also be reached after the answer began.
+    let failed = r#"{"type":"response.failed","response":{"error":{"code":"subscription_sharing_usage_limit_exceeded"}}}"#;
+    let server = Server::start(vec![Script::events_in_pieces(&[failed], 4096)]);
+    let error = collect(&planned(&server), &request("hi")).0.unwrap_err();
+    assert_eq!(error, ModelError::PlanLimit);
+}

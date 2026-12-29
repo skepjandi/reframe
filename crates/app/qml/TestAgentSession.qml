@@ -92,6 +92,25 @@ QtObject {
     }
     function names() { return JSON.parse(drv.a11yScan()).map(function (entry) { return entry.name }) }
 
+    function close() {
+        drv.key(0, Qt.Key_Escape, 0, "")
+        drv.key(1, Qt.Key_Escape, 0, "")
+        drv.wait(300)
+    }
+
+    // A ChatGPT plan is signed in to and takes no key. The sign-in itself would open a browser.
+    function plan() {
+        win.agent("choose_service", { service: "chat_gpt" })
+        drv.wait(100)
+        check(win.agentStatus.ready === "no_key", "a plan without a sign-in is " + win.agentStatus.ready)
+        press("Sign in")
+        drv.wait(300)
+        var shown = names()
+        check(shown.indexOf("Continue with ChatGPT") >= 0, "there is no sign-in: " + shown)
+        check(shown.indexOf("Key") < 0, "a plan asks for a key: " + shown)
+        close()
+    }
+
     // What needs a model asks first; "Not now" downloads nothing.
     function onDeviceModels(clip) {
         check(!win.act("set_cutout", { clip: clip, on: true }).ok, "a cutout works without its model")
@@ -242,6 +261,8 @@ QtObject {
         check(names().indexOf("Set up AI") >= 0, "the chat does not offer to set up AI")
         check(shell.player.width > 60 && shell.player.height > 60, "the player is not visible beside the chat")
 
+        plan()
+
         win.agent("choose_service", { service: "custom" })
         win.agent("set_address", { address: win.e2eArg("agent") })
         win.agent("set_key", { key: "test-key" })
@@ -250,6 +271,13 @@ QtObject {
         check(win.agentStatus.ready === "no_consent", "the agent is ready without consent")
         win.agent("accept", {})
         drv.wait(100)
+
+        type("/login")
+        send()
+        drv.wait(300)
+        check(names().indexOf("Test connection") >= 0, "/login does not open the settings")
+        check(store.draft === "" && rows().length === 0, "/login went to the model")
+        close()
 
         type("/rough")
         until(function () { return control(shell, "/rough-cut") !== null }, "the offer of a skill")
