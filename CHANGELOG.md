@@ -8,6 +8,15 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### fix(ui): messages and buttons that say what is possible
+
+**Area:** `fix(ui)`
+
+- A refused edit is explained by what is on the screen: *The track Overlay 1 is locked; unlock it first*, not a number. A file that is used says so when it is removed.
+- Shapes can be combined, groups taken apart and cutouts corrected only when what is selected allows it. Screen readers hear which entries of a menu are disabled.
+- A clip whose speed is changed and set back is exactly as long as before.
+- The table of a chart keeps the name of its first column while it is open. Looks that come with the app keep their names after the project is opened again.
+
 ### fix(ui): what a full pass over every panel found
 
 **Area:** `fix(ui)`

@@ -444,6 +444,17 @@ QtObject {
         ex.reset()
         t.eq(ex.value, 4, "reset gives the default itself")
         t.clear()
+        var chart = t.make('ChartPanel { width: 300; height: 600 }')
+        chart.chart = { data: "Label,Visitors\nJan,1200", set: { kind: "bar" } }
+        t.eq(chart._named("Label,Visitors\nJan,1200"), "Month,Visitors\nJan,1200", "the table keeps what its first column was called")
+        t.eq(chart._named("Label,Sales\nJan,5"), "Label,Sales\nJan,5", "and another chart does not take it over")
+        t.clear()
+        var draw = t.make('DrawPanel { width: 300; height: 900; graphic: ({ nodes: [2, 3], layers: ['
+                          + '{ id: 2, name: "A", kind: "rectangle", depth: 0, parent: null, index: 0, hidden: false, locked: false, selected: true, shape: true },'
+                          + ' { id: 3, name: "B", kind: "painting", depth: 0, parent: null, index: 1, hidden: false, locked: false, selected: true, shape: false }] }) }')
+        var offers = function (how) { return draw.fits(draw.ways.filter(function (way) { return way.how === how })[0]) }
+        t.check(!offers("unite") && !offers("ungroup") && offers("group"), "a painting cannot be united, and what is no group not taken apart")
+        t.clear()
         var words = t.make('Txt { text: "a <b>name</b>" }')
         t.check(words.textFormat === Text.PlainText, "a name is never read as markup, which could load a picture from the internet")
         t.clear()

@@ -28,7 +28,7 @@ use reframe_core::visual::{
 };
 use reframe_core::{
     AspectPreset, AssetKind, Background, Canvas, Clip, ClipKind, ColorSettings, FrameRate, Graphic,
-    Id, LutColors, Operation, ProjectKind, TICKS_PER_SECOND, Ticks, Track, TrackKind,
+    Id, LutColors, Operation, ProjectError, ProjectKind, TICKS_PER_SECOND, Ticks, Track, TrackKind,
 };
 use reframe_engine::TransitionKind;
 use reframe_fx::{effects, filters};
@@ -257,7 +257,13 @@ impl EditorState {
     // ------------------------------------------------------------ assets
 
     pub fn remove_asset(&mut self, asset: Id) -> Result<Outcome> {
-        self.batch(vec![Operation::RemoveAsset { asset }])
+        let removed = self.batch(vec![Operation::RemoveAsset { asset }]);
+        removed.map_err(|error| match error.of_core() {
+            (_, Some(ProjectError::MissingAsset { .. })) => {
+                AppError::state("that file is used in the project; delete what shows it first")
+            }
+            _ => error,
+        })
     }
 
     /// Says whose work a file is. Empty parts are left out; an empty credit removes it.

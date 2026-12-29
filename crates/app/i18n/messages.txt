@@ -120,6 +120,7 @@ an asset with path %1 already exists
 an export is already running
 an operation batch holds at most %1 operations and nests %2 deep
 an outline around a box is missing
+another clip is in the way there
 argument %1 must be %2
 asset %1 does not exist
 asset %1 has no poster
@@ -329,6 +330,7 @@ only a path or a shape has points
 only a project kept in the app's own storage can be deleted here
 only a repair takes from another place
 only a video media clip can be tracked
+only shapes and text can be made one shape
 only shapes and texts can become a path
 only text in one colour, without outline, shadow, box or emoji, can become a path
 only travel goes from or to a node
@@ -425,6 +427,7 @@ that clip is no graphic
 that clip is not a photo
 that clip is too long to analyse in one go; split it into shorter clips
 that clip makes no sound
+that file is used in the project; delete what shows it first
 that is not a graphic
 that is not a picture of this project
 that is too long to analyse
@@ -434,6 +437,7 @@ that layer is no picture
 that part is not in %1, which lasts %2 seconds
 that project is already open
 that track does not exist
+that value for %1 is not possible
 that video has too many frames to analyse
 that would be too large
 the %1 preset has no colours to choose
@@ -458,12 +462,14 @@ the collection of skills is damaged: %1
 the computation failed: %1
 the conversation could not be saved or read: %1
 the conversation is too long for this model
+the crop has to leave some of the picture
 the crop path has too many keyframes to apply atomically
 the disk is full
 the download could not be written
 the download does not match the published checksum
 the encoder is already finished
 the export range is empty or negative
+the fades together are longer than the clip
 the file is no longer in the open project
 the file of the picture has changed
 the graphic has no control %1
@@ -571,6 +577,7 @@ the template needs a newer version of reframe
 the text or sticker is not visible at the playhead
 the timeline is empty
 the timeline is empty, there is nothing to play
+the track %1 is locked; unlock it first
 the tracked region has no texture to follow
 the update is not trusted: %1
 the update package is not valid: %1

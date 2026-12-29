@@ -1455,7 +1455,7 @@ fn text_defs() -> Vec<Def> {
             NONE,
         ),
         num("text.size", "Size", (1.0, 4000.0), 1.0, 64.0, Some("px")),
-        def("text.color", "Color", "color", json!("#FFFFFFFF")),
+        def("text.color", "Colour", "color", json!("#FFFFFFFF")),
         flag("text.bold", "Bold", false),
         num("text.weight", "Weight", (100.0, 900.0), 50.0, 400.0, None),
         flag("text.italic", "Italic", false),
@@ -1503,7 +1503,7 @@ fn text_defs() -> Vec<Def> {
         ),
         def(
             "text.stroke_color",
-            "Outline color",
+            "Outline colour",
             "color",
             json!("#000000FF"),
         ),
@@ -1533,7 +1533,7 @@ fn text_defs() -> Vec<Def> {
         ),
         def(
             "text.shadow_color",
-            "Shadow color",
+            "Shadow colour",
             "color",
             json!("#000000FF"),
         ),
@@ -1558,7 +1558,7 @@ fn text_defs() -> Vec<Def> {
         flag("text.box_shrink", "Shrink to fit the box", false),
         def(
             "text.background_color",
-            "Box color",
+            "Box colour",
             "color",
             json!("#000000A0"),
         ),

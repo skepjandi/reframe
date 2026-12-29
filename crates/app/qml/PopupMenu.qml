@@ -175,6 +175,7 @@ Popup {
                         required property var modelData
                         readonly property bool sep: modelData.separator === true
                         readonly property bool live: !sep && modelData.enabled !== false
+                        enabled: live
                         width: col.width
                         height: sep ? Theme.space2 + 1 : root.rowHeight
                         implicitWidth: sep ? 0 : lead.width + label.implicitWidth + shortcut.implicitWidth + 4 * Theme.space3

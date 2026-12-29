@@ -34,7 +34,15 @@ ScrollArea {
         titleField.text = chart.set.title || ""
         sourceField.text = chart.set.source || ""
         if (!table.activeFocus)
-            table.text = chart.data
+            table.text = _named(chart.data)
+    }
+    // A chart does not keep what its column of labels is called; what was typed there stays for its table.
+    function _named(data) {
+        var typed = /^([^,;\t\n"]+)[,;\t](.*)/.exec(table.text), header = data.split("\n")[0]
+        var blank = "Label" // not text
+        if (typed === null || header !== blank + "," + typed[2].replace(/[;\t]/g, ","))
+            return data
+        return typed[1] + data.slice(blank.length)
     }
     function _set() {
         return { kind: kind, title: titleField.text, source: sourceField.text,
