@@ -48,8 +48,12 @@ FocusScope {
     function focusFromPointer() {
         var focused = root.Window.activeFocusItem
         _pointerFocus = true
-        if (keepsFocus || (focused && focused.cursorPosition !== undefined))
+        if (keepsFocus) {
             forceActiveFocus()
+        } else if (focused && focused.cursorPosition !== undefined) {
+            forceActiveFocus()
+            focus = false // or it gets the keyboard back later, and Space presses it
+        }
         _pointerFocus = activeFocus
         _keyboardFocus = false
     }

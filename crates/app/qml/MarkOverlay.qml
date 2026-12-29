@@ -23,6 +23,8 @@ FocusScope {
         held = false
         if (visible)
             forceActiveFocus()
+        else
+            focus = false // hidden, it must not keep the keyboard from the canvas
     }
     function begin(x, y) {
         forceActiveFocus()

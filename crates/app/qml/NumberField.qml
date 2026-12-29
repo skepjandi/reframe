@@ -28,6 +28,8 @@ Interactive {
     onFollowsChanged: _follow()
     Component.onCompleted: _follow()
 
+    readonly property string text: input.text // what a screen reader tells as the value
+
     implicitWidth: Theme.touch ? 88 : 72
     keyActivates: false
     Accessible.role: Accessible.EditableText
@@ -119,20 +121,19 @@ Interactive {
         font.family: Theme.monoFamily
         font.pixelSize: Theme.fontSizeMono
         readOnly: true
+        enabled: !readOnly // at rest a press is for the field: a click types, a drag scrubs
         selectByMouse: true
         activeFocusOnTab: false
         text: root.format(root.value)
+        Accessible.ignored: readOnly
         Accessible.name: root.name
         Accessible.role: Accessible.EditableText
         Keys.onPressed: event => {
             if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                if (input.readOnly) root.beginEdit(); else root.commit()
+                root.commit()
                 event.accepted = true
-            } else if (event.key === Qt.Key_Escape && !input.readOnly) {
+            } else if (event.key === Qt.Key_Escape) {
                 root.cancel()
-                event.accepted = true
-            } else if (input.readOnly && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
-                root.setValue(root.value + (event.key === Qt.Key_Up ? 1 : -1) * root.step)
                 event.accepted = true
             }
         }

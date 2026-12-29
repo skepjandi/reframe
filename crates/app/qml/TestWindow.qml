@@ -13,6 +13,7 @@ QtObject {
         noFrame()
         buttons()
         bar()
+        wheel()
         WindowChrome.os = os
         WindowChrome.fullScreen = false
         WindowChrome.nativeButtons = Qt.size(0, 0)
@@ -56,6 +57,18 @@ QtObject {
         WindowChrome.os = "ios"
         t.eq(WindowChrome.height + WindowChrome.leftInset + WindowChrome.rightInset, 0, "a phone has no window frame")
         t.eq(WindowChrome.flags, Qt.Window, "and asks for none")
+    }
+    function wheel() {
+        WindowChrome.os = "linux"
+        t.setClass("desktop")
+        var box = t.make('Item { width: 400; height: 400; property alias rows: rows; WindowFrame {}'
+                         + ' Popup { x: 20; y: 80; width: 200; height: 200; modal: true; visible: true;'
+                         + ' contentItem: Flickable { id: rows; contentHeight: 2000; Rectangle { width: 100; height: 2000 } } } }')
+        t.pause()
+        t.drv.wheel(100, 180, 0, -240, 0)
+        t.pause()
+        t.check(box.rows.contentY > 0, "the wheel reaches a dialog under the window's frame")
+        t.clear()
     }
     function buttons() {
         WindowChrome.os = "linux"

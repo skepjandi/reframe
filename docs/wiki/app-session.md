@@ -15,7 +15,7 @@ Supporting modules in `crates/session/src`: `look.rs` (what a choice in a grid l
 
 The invariant: **every project change goes through `EditorState::apply(Operation)`**, which runs the operation through the history (so it is undoable and journaled), prunes the selection, bumps the revision, refreshes cached facts and asks the preview for a new picture. QML never constructs an operation, never does time arithmetic, never touches the project file. Time is `Ticks` (1 tick = 1/705,600,000 s, an integer); pixel geometry (`x`, `width`, `playhead_x`) is computed in Rust from the zoom and published in the JSON, so QML only places things.
 
-History coalescing: one action is normally one undo step. A slider drag is bracketed with `begin_gesture` / `end_gesture`, and edits inside a gesture merge into one step; typing coalesces without a gesture when consecutive edits carry the same key (successive `set_property` calls on the same clip+path merge into one step, for example). `undo`/`redo` end the active gesture first.
+History coalescing: one action is normally one undo step. A slider drag is bracketed with `begin_gesture` / `end_gesture`, and edits inside a gesture merge into one step; typing and sliders coalesce without a gesture when consecutive edits carry the same key with less than a second between them (successive `set_property` calls on the same clip+path merge into one step, for example). `undo`/`redo` end the active gesture first.
 
 **Turns of the agent** (`turns.rs`). `begin_turn` returns an id; `agent_edit` runs any editing actions for it on a copy of the project and applies the difference as one undo step, so a batch happens completely or not at all. The batch names the revision the agent last read. The session remembers the last 500 changes and who made them. If someone else changed a clip the batch touches, or the same captions, canvas, markers or track order, the batch is refused with `AppError::Stale`, which says what changed; edits elsewhere are no conflict. The project is kept before the turn's first edit (`versions`). Undo, redo and restoring a version stop the running turn: its later edits are refused.
 
@@ -226,7 +226,7 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | `move_clips` | `clips` (ids), `delta` (ticks) | | Moves them together, keeping their distances |
 | `group_clips` | `clips?` | created: the compound clip | Turns the clips into one compound clip |
 | `ungroup_clip` | `clip?` | created: the clips | Puts the parts of a compound clip back |
-| `trim_clip` | `clip` (id), `edge` `"head"` \| `"tail"`, `delta` (ticks), `ripple?` (default false), `snap?` (default false) | | With `snap`, the edge is pulled to a nearby clip edge, marker or the playhead first (8 screen pixels at the current zoom) |
+| `trim_clip` | `clip` (id), `edge` `"head"` \| `"tail"`, `delta` (ticks), `ripple?` (default false), `snap?` (default false) | | With `snap`, the edge is pulled to a nearby clip edge, marker or the playhead first (8 screen pixels at the current zoom). An edge pulled past the other one stops where one frame is left |
 | `move_clip` | `clip` (id), `track?` (default its own), `start` (ticks), `snap?` | | With `snap`, either edge is pulled to a nearby target |
 
 ### Properties and keyframes
@@ -351,7 +351,7 @@ One graphic can be open (`crates/session/src/drawing/`): a tap on the picture is
 
 | Action | Arguments | created |
 |--------|-----------|---------|
-| `add_marker` | `label?` (default ""), `time?` (default the playhead), `color?` (default green) | the marker id |
+| `add_marker` | `label?` (default ""), `time?` (default the playhead), `color?` (default green) | the marker id; without a label, that of the marker that is there already |
 | `move_marker` | `marker` (id), `time` (ticks) | |
 | `remove_marker` | `marker` (id) | |
 

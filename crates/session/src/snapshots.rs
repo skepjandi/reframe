@@ -227,6 +227,13 @@ fn fnv(values: &[i64]) -> u64 {
     hash
 }
 
+/// Tells the pictures of two files apart. Undo gives ids back, so another file can have the same one.
+fn file_key(path: &str) -> i64 {
+    path.bytes().fold(0, |key: i64, byte| {
+        key.wrapping_mul(0x0100_01b3) ^ i64::from(byte)
+    })
+}
+
 /// The last full timeline publish, so the next one sends only what changed.
 #[derive(Debug, Clone, Default)]
 pub struct TimelineBase {
@@ -398,6 +405,7 @@ impl EditorState {
                 clip.speed.rate.den(),
                 i64::from(clip.speed.reverse),
                 count as i64,
+                info.map_or(0, |i| file_key(&i.path)),
             ]);
             (
                 Some(format!(
@@ -426,6 +434,7 @@ impl EditorState {
                     i64::from(clip.speed.reverse),
                     id.0 as i64,
                     i64::from(peaks_ready),
+                    file_key(&info.path),
                 ]);
                 Some(format!(
                     "image://waveforms/clip/{}/{key}/{}",
@@ -989,10 +998,10 @@ impl EditorState {
                         error: info.and_then(|i| i.error.clone()),
                         made_by: asset.made.as_ref().map(|made| made.by.clone()),
                         uses: uses(asset.id),
-                        poster: analysis
-                            .as_ref()
-                            .and_then(|a| a.poster.as_ref())
-                            .map(|_| format!("image://thumbs/asset/{}", asset.id.0)),
+                        poster: analysis.as_ref().and_then(|a| a.poster.as_ref()).map(|_| {
+                            let key = file_key(&asset.path);
+                            format!("image://thumbs/asset/{}/{key:x}", asset.id.0)
+                        }),
                         credit: asset.credit.clone(),
                         lut_colors: (asset.kind == AssetKind::Lut).then_some(asset.lut_colors),
                         waveform_buckets: analysis.and_then(|a| a.peaks).map_or(0, |p| p.len()),

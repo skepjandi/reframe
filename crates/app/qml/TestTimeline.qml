@@ -395,10 +395,10 @@ QtObject {
         t.same(only("trim"), [["trim", "A", "end", 0, 1 * tps]], "] trims the end to the playhead")
         view.log = []
         t.key(Qt.Key_Right, Qt.AltModifier)
-        t.same(only("move"), [["move", "A", "v1", "v1", fr]], "Alt+Right nudges one frame")
+        t.same(only("moves"), [["moves", ["A"], fr]], "Alt+Right nudges one frame, and does not snap back")
         view.log = []
         t.key(Qt.Key_Left, Qt.AltModifier | Qt.ShiftModifier)
-        t.eq(only("move").length, 0, "nudging left of zero changes nothing")
+        t.eq(only("moves").length, 0, "nudging left of zero changes nothing")
         view.log = []
         t.key(Qt.Key_M)
         t.same(only("marker"), [["marker", 1 * tps]], "M asks for a marker at the playhead")

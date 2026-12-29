@@ -460,6 +460,9 @@ QtObject {
         t.key(Qt.Key_Return)
         t.key(Qt.Key_Escape)
         t.same(s.log, [], "Escape cancels capture without rebinding")
+        t.key(Qt.Key_Escape)
+        t.pause()
+        t.check(!sheet.opened, "and the next Escape closes the sheet")
         t.clear()
     }
 
@@ -1456,7 +1459,7 @@ QtObject {
         t.same(d.licenceText, "== inter/OFL.txt ==\n\ntext of inter/OFL.txt", "the selected component shows its licence text")
         t.check(shownRow(d.contentItem, "Inter").checked, "the selected row is marked")
         d.catalog = { installed: true, error: "qt/LICENSE.txt is missing", components: d.catalog.components }
-        t.check(findText(d.contentItem, "The licence folder could not be read. Qt/LICENSE.txt is missing") !== null, "a broken folder says why, even when the embedded copy is served")
+        t.check(findText(d.contentItem, "The licence folder could not be read. qt/LICENSE.txt is missing") !== null, "a broken folder says why, even when the embedded copy is served")
         t.key(Qt.Key_Escape)
         t.pause()
         t.check(!d.opened, "desktop: Escape closes the dialog")

@@ -237,7 +237,7 @@ impl EditorState {
             node,
             changes,
         };
-        self.apply_keyed(op, &choosing(&landing))?;
+        self.apply_joined(op, &choosing(&landing))?;
         Ok(Outcome::none())
     }
 

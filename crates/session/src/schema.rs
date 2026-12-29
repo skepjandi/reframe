@@ -444,7 +444,7 @@ pub struct AssetJson {
     pub made_by: Option<String>,
     /// How many clips use it.
     pub uses: usize,
-    /// `image://thumbs/asset/<id>` once the background worker made the poster.
+    /// `image://thumbs/asset/<id>/<key>` once the background worker made the poster.
     pub poster: Option<String>,
     /// Whose work it is, as the user said.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -690,3 +690,125 @@ fn write_audio(path: &Path) -> PathBuf {
     .unwrap();
     path.to_path_buf()
 }
+
+#[test]
+fn one_drag_of_a_slider_is_one_undo_step() {
+    type Edit = (&'static str, fn(f64) -> Value);
+    let drags: [Edit; 5] = [
+        (
+            "set_transition",
+            |x| json!({"edge": "head", "kind": "fade", "duration": (x * 1e8) as i64}),
+        ),
+        (
+            "set_animation",
+            |x| json!({"slot": "in", "animation": "fade", "duration": (x * 1e8) as i64}),
+        ),
+        (
+            "apply_filter",
+            |x| json!({"filter": "noir", "intensity": x / 10.0}),
+        ),
+        (
+            "set_background",
+            |x| json!({"background": {"solid": format!("#0000{:02X}", x as u8)}}),
+        ),
+        ("set_teleprompter", |x| json!({"speed": 100 + x as u32})),
+    ];
+    for (action, args) in drags {
+        let mut state = EditorState::with_audio(silent_factory());
+        text_clip(&mut state);
+        let before = state.history().undo_len();
+        for x in 1..=8 {
+            must(&mut state, action, args(f64::from(x)));
+        }
+        assert_eq!(state.history().undo_len(), before + 1, "{action}");
+    }
+}
+
+#[test]
+fn undoing_a_teleprompter_setting_keeps_the_script() {
+    let mut state = EditorState::with_audio(silent_factory());
+    must(&mut state, "set_teleprompter", json!({"script": "Hello"}));
+    must(&mut state, "set_teleprompter", json!({"speed": 210}));
+    must(&mut state, "set_teleprompter", json!({"speed": 220}));
+    must(&mut state, "undo", json!({}));
+    let prompter = &state.project().teleprompter;
+    assert_eq!(prompter.script, "Hello");
+    assert!(![210, 220].contains(&prompter.speed));
+}
+
+#[test]
+fn an_edge_trimmed_past_the_other_one_leaves_a_frame() {
+    let frame = FrameRate::FPS_30.ticks_per_frame();
+    for (edge, delta) in [("head", 1), ("tail", -1)] {
+        let mut state = EditorState::with_audio(silent_factory());
+        let clip = text_clip(&mut state);
+        let delta = (delta * 60 * TICKS_PER_SECOND).to_string();
+        let args = json!({"clip": clip.0.to_string(), "edge": edge, "delta": delta});
+        must(&mut state, "trim_clip", args);
+        let left = &state.project().timeline.overlay[0].clips[0];
+        assert_eq!(left.duration, frame, "{edge}");
+    }
+}
+
+#[test]
+fn what_is_added_goes_over_what_is_there() {
+    let mut state = EditorState::with_audio(silent_factory());
+    let lower = text_clip(&mut state);
+    must(&mut state, "add_text", json!({"text": "over it"}));
+    // The lower track is free now, and hidden under the upper one.
+    must(
+        &mut state,
+        "delete_clips",
+        json!({"clips": [lower.0.to_string()]}),
+    );
+    let added = text_clip(&mut state);
+    let overlay = &state.project().timeline.overlay;
+    assert_eq!(overlay[0].clips[0].id, added);
+
+    let mut locked = EditorState::with_audio(silent_factory());
+    must(&mut locked, "add_track", json!({"kind": "overlay"}));
+    let track = locked.project().timeline.overlay[0].id.0.to_string();
+    let lock = json!({"track": track, "switch": "locked", "on": true});
+    must(&mut locked, "set_track_switch", lock);
+    text_clip(&mut locked);
+    assert_eq!(locked.project().timeline.overlay.len(), 2);
+}
+
+#[test]
+fn a_second_marker_at_the_same_place_is_the_first() {
+    let mut state = EditorState::with_audio(silent_factory());
+    let first = must(&mut state, "add_marker", json!({}));
+    let again = must(&mut state, "add_marker", json!({}));
+    assert_eq!(first["created"], again["created"]);
+    assert_eq!(state.project().markers.len(), 1);
+    must(&mut state, "add_marker", json!({"label": "Chorus"}));
+    assert_eq!(state.project().markers.len(), 2);
+}
+
+#[test]
+fn a_file_with_the_id_of_an_undone_one_has_its_own_pictures() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = EditorState::with_audio(silent_factory());
+    let folder = dir.path().join("project").display().to_string();
+    must(&mut state, "save_project_as", json!({"folder": folder}));
+    let mut strips = Vec::new();
+    for (name, shade) in [("a.png", 0), ("b.png", 255)] {
+        let path = dir.path().join(name);
+        let frame = Frame::from_rgba(64, 64, vec![shade; 64 * 64 * 4]).unwrap();
+        fs::write(&path, reframe_media::encode_png(&frame).unwrap()).unwrap();
+        must(
+            &mut state,
+            "import_media",
+            json!({"paths": [path.display().to_string()]}),
+        );
+        let asset = state.project().assets[0].id.0.to_string();
+        must(&mut state, "add_to_timeline", json!({"assets": [asset]}));
+        let clip = &state.timeline_snapshot().tracks[0].clips[0];
+        strips.push((clip.id, clip.thumb.clone().unwrap()));
+        must(&mut state, "undo", json!({}));
+        must(&mut state, "undo", json!({}));
+        assert!(state.project().assets.is_empty());
+    }
+    assert_eq!(strips[0].0, strips[1].0, "undo gives the id back");
+    assert_ne!(strips[0].1, strips[1].1);
+}

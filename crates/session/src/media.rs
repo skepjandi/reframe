@@ -196,6 +196,14 @@ impl AssetCache {
         self.infos.clear();
     }
 
+    /// The assets that left the project since the last [`AssetCache::sync`].
+    pub fn gone(&self, assets: &[Asset]) -> Vec<Id> {
+        let known = self.infos.keys().copied();
+        known
+            .filter(|id| assets.iter().all(|asset| asset.id != *id))
+            .collect()
+    }
+
     /// Learns about every asset that is not known yet and forgets assets that left the project.
     /// What the project noted about a file is used at once; those assets are returned, to be read
     /// on a worker. A file without notes is read here.

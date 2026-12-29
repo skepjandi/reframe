@@ -459,7 +459,7 @@ impl EditorState {
             changes,
         };
         let key = format!("brush:{}:{}:{}", open.node.0, open.since, open.count);
-        self.apply_keyed(op, &key)?;
+        self.apply_joined(op, &key)?;
         self.drawing.brush = Some(open);
         Ok(Outcome::none())
     }

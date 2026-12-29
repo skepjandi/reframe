@@ -110,6 +110,9 @@ FocusScope {
         for (var i = 0; i < toolGroups.length; i++)
             if (toolGroups[i].tools.indexOf(tool) >= 0)
                 return toolGroups[i]
+        // a phone has some of a clip's properties in panels of their own
+        if (tool === "speed" || tool === "volume")
+            return { id: tool, icon: "", label: toolLabel(tool), tools: [tool] }
         return toolGroups[0]
     }
     readonly property var activeGroupTools: {

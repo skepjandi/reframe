@@ -140,8 +140,10 @@ ColumnLayout {
             Layout.fillWidth: true
             name: qsTr("New caption text")
             placeholder: qsTr("Caption text")
+            onAccepted: addCue.activate()
         }
         Btn {
+            id: addCue
             text: qsTr("Add")
             icon: "plus"
             name: qsTr("Add caption to selected track")

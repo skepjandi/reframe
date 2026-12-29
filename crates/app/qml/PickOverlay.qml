@@ -21,6 +21,8 @@ FocusScope {
         from = null
         if (visible)
             forceActiveFocus()
+        else
+            focus = false // hidden, it must not keep the keyboard from the canvas
     }
     function say(x, y, not) {
         var p = stage.toCanvas(x, y)

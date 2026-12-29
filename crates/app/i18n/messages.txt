@@ -447,6 +447,7 @@ the answer is too large
 the answer was interrupted
 the arguments must be a JSON object
 the brand kit has a value that is not allowed: %1
+the captions are not text in UTF-8; save the file as UTF-8 and import it again
 the clip changed while it was being analysed; run the tool again
 the clip could not be split
 the clip does not exist

@@ -530,7 +530,7 @@ FocusScope {
             var hit = TimelineMath.find(tracks, ids[0])
             var s = Math.max(0, hit.clip.start + delta)
             if (s !== hit.clip.start && TimelineMath.fit(tracks[hit.track].clips, ids, s, hit.clip.duration) === s)
-                clipMoved(ids[0], tracks[hit.track].id, tracks[hit.track].id, s)
+                clipsMoved(ids, s - hit.clip.start) // not `clipMoved`, which snaps back to where it was
         } else if (ids.length > 1 && _groupFits(ids, delta)) {
             clipsMoved(ids, delta)
         }
