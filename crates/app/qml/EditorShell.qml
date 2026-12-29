@@ -274,7 +274,12 @@ FocusScope {
         if (many) {
             list.push({ action: "link_clips", label: qsTr("Keep these clips in sync"), icon: "link" })
             list.push({ action: "make_group", label: qsTr("Move these clips together"), icon: "group" })
-            list.push({ action: "group", label: qsTr("Make a compound clip"), icon: "layers" })
+            // a compound clip takes the place of clips that lie on one track of pictures
+            var on = timelineView.tracks.filter(function (track) {
+                return track.clips.some(function (clip) { return timelineView.selection.indexOf(clip.id) >= 0 })
+            })
+            if (on.length === 1 && on[0].kind !== "audio")
+                list.push({ action: "group", label: qsTr("Make a compound clip"), icon: "layers" })
         }
         if (selectedClip && selectedClip.out_of_sync !== undefined)
             list.push({ action: "sync_link", label: qsTr("Bring back in sync"), icon: "refresh-cw" })

@@ -962,6 +962,15 @@ impl EditorState {
     /// Joins the clips (default the selection) into one compound clip.
     pub fn group_clips(&mut self, clips: Option<&[Id]>) -> Result<Outcome> {
         let clips = self.targets(clips)?;
+        let timeline = &self.project().timeline;
+        let mut tracks = clips.iter().filter_map(|id| timeline.find_clip(*id));
+        if let Some(first) = tracks.next()
+            && (first.kind == TrackKind::Audio || tracks.any(|at| at.track != first.track))
+        {
+            return Err(AppError::invalid(
+                "a compound clip is made of clips on one track of pictures",
+            ));
+        }
         let made = self.batch(vec![Operation::CreateCompound { clips }])?;
         Ok(self.selecting(made))
     }

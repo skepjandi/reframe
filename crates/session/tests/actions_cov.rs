@@ -775,6 +775,16 @@ fn what_is_added_goes_over_what_is_there() {
 }
 
 #[test]
+fn a_compound_of_clips_on_two_tracks_says_what_is_wrong() {
+    let mut state = EditorState::with_audio(silent_factory());
+    let clips = [text_clip(&mut state), text_clip(&mut state)].map(|id| id.0.to_string());
+    assert_eq!(state.project().timeline.overlay.len(), 2);
+    let refused = call(&mut state, "group_clips", json!({"clips": clips}));
+    assert!(refused["error"].as_str().unwrap().contains("one track"));
+    must(&mut state, "group_clips", json!({"clips": clips[..1]}));
+}
+
+#[test]
 fn a_second_marker_at_the_same_place_is_the_first() {
     let mut state = EditorState::with_audio(silent_factory());
     let first = must(&mut state, "add_marker", json!({}));

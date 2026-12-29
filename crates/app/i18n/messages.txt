@@ -79,6 +79,7 @@ a chart has no setting %1; it has %2
 a clip cannot start before 0
 a clip could not be %1; switch that off or run it again, then export
 a clip is still being %1; export again when that is done
+a compound clip is made of clips on one track of pictures
 a dashed line on one side is now a plain one
 a drawing in the page may look different
 a filter on a box is missing

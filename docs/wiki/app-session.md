@@ -224,7 +224,7 @@ Grouped as `ACTIONS` in `dispatch.rs` groups them. "—" in *created/data* means
 | `delete_clips` | `clips?` (ids, default the selection), `ripple?` (default true) | | "select a clip first" |
 | `duplicate_clips` | `clips?` | created: the new ids | Each copy goes to the first free place after its original |
 | `move_clips` | `clips` (ids), `delta` (ticks) | | Moves them together, keeping their distances |
-| `group_clips` | `clips?` | created: the compound clip | Turns the clips into one compound clip |
+| `group_clips` | `clips?` | created: the compound clip | Turns the clips, which lie on one track of pictures, into one compound clip |
 | `ungroup_clip` | `clip?` | created: the clips | Puts the parts of a compound clip back |
 | `trim_clip` | `clip` (id), `edge` `"head"` \| `"tail"`, `delta` (ticks), `ripple?` (default false), `snap?` (default false) | | With `snap`, the edge is pulled to a nearby clip edge, marker or the playhead first (8 screen pixels at the current zoom). An edge pulled past the other one stops where one frame is left |
 | `move_clip` | `clip` (id), `track?` (default its own), `start` (ticks), `snap?` | | With `snap`, either edge is pulled to a nearby target |

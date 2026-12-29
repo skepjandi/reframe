@@ -877,7 +877,7 @@ impl EditorState {
     }
 
     /// Opens the first picture of a project that is no video, unless it became one.
-    fn show_first_picture(&mut self) {
+    pub(crate) fn show_first_picture(&mut self) {
         let project = self.project();
         let first = project.stills.first().map(|still| still.id);
         if project.kind != ProjectKind::Video && project.clip_count() == 0 {

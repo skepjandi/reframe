@@ -20,7 +20,8 @@ All notable changes to reframe are documented here.
 - Safe areas, notes and the hints of the player are over the picture, and drawing the box of a note no longer moves the clip.
 - After the brush, the crop or a changed shortcut, the keyboard works on the canvas and Escape closes the dialog again. Space plays after a click on a transport button.
 - New texts, stickers and drawings go over what is there, never under a clip that hides them.
-- An edge trimmed past the other one leaves one frame. *Delete and close the gap* also closes it on a main track that is not kept packed. Nudging with Alt and the arrows does not snap back. A second marker at the same place is not added.
+- An edge trimmed past the other one leaves one frame. *Delete and close the gap* also closes it on a main track that is not kept packed. Nudging with Alt and the arrows does not snap back. A second marker at the same place is not added. *Make a compound clip* is offered only for clips on one track.
+- In a design, undoing a new picture shows the one before it, not an empty video.
 - After an undo, a new clip no longer shows the thumbnails of the one before it, and the templates no longer say *Select a clip first*.
 - The canvas keeps its shape when its size changes: 1080 × 1920, not 1080 × 1924. At a cut, the handles of the clip that ended are gone. The Brand panel is as wide as its place.
 - A file that cannot be imported says so. Closing during an export asks every time. Only the last three messages about finished exports stay.
