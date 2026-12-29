@@ -465,6 +465,11 @@ ApplicationWindow {
         if (wantsFonts)
             Qt.callLater(function () { win.fontFamilies = act("fonts", {}).data.families || [] })
     }
+    // Looks of the project by the names of the included ones, not by those of their files.
+    readonly property var projectLooks: assetData.assets.filter(function (a) { return a.kind === "lut" }).map(function (a) {
+        var own = includedEntries.filter(function (e) { return e.file.split("/").pop() === a.name })[0]
+        return Object.assign({}, a, { file: a.name, name: own ? own.name : a.name.replace(/\.cube$/i, "") })
+    })
     // Assets imported from the included packs, so using a sticker twice does not copy it twice.
     property var includedAssets: ({})
     function includedAsset(key) {
@@ -3225,9 +3230,9 @@ ApplicationWindow {
         ColorPanel {
             inspector: inspectorData
             ranges: registriesData.hsl_ranges
-            luts: assetData.assets.filter(function (a) { return a.kind === "lut" })
+            luts: win.projectLooks
             included: win.includedEntries.filter(function (e) {
-                return e.icon === "pipette" && win.includedAssets[e.key] === undefined
+                return e.icon === "pipette" && !win.projectLooks.some(function (look) { return look.file === e.file.split("/").pop() })
             })
             onLutPicked: id => act("set_lut", { lut: id })
             onIncludedPicked: key => win.withFolder(function () {

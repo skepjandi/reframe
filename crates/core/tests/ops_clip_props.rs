@@ -547,6 +547,17 @@ fn constant_speed_changes_the_timeline_length() {
 }
 
 #[test]
+fn a_speed_that_is_dragged_and_set_back_leaves_the_clip_as_it_was() {
+    let mut f = fixture();
+    let before = clip(&f.project, f.a);
+    for step in (101..10_000).step_by(37).chain([100]) {
+        let rate = r(step, 100);
+        ok(&mut f.project, Operation::SetSpeed { clip: f.a, rate });
+    }
+    assert_eq!(clip(&f.project, f.a).duration, before.duration);
+}
+
+#[test]
 fn speed_on_overlay_collides_instead_of_pushing() {
     let mut f = fixture();
     let overlay = add_track(&mut f.project, TrackKind::Overlay);

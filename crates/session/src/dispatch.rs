@@ -25,8 +25,8 @@ use reframe_core::op::{Edge, TrackSwitch};
 use reframe_core::otio::Draw;
 use reframe_core::store::StoreError;
 use reframe_core::{
-    Background, ColorSettings, FrameRate, Id, LutColors, ProjectKind, TICKS_PER_SECOND, Ticks,
-    TrackKind,
+    Background, ColorSettings, FrameRate, Id, LutColors, OpError, ProjectError, ProjectKind,
+    TICKS_PER_SECOND, Ticks, Track, TrackKind,
 };
 use reframe_fx::effects::{self, ParamKind};
 use reframe_media::{CameraData, VideoColors};
@@ -47,6 +47,7 @@ use crate::remake::Marker;
 use crate::schema::ActionResult;
 use crate::selection::SelectMode;
 use crate::smart::SmartRequest;
+use crate::snapshots::track_name;
 use crate::state::EditorState;
 use crate::stills::Output;
 use crate::stills::{self, NewStill, StillChange, StillExport};
@@ -819,6 +820,7 @@ impl EditorState {
                 ActionResult::ok(outcome.created, outcome.data)
             }
             Err(error) => {
+                let error = self.explained(error);
                 let message = error.to_string();
                 if matches!(error, AppError::Store(StoreError::RecoveryPending)) {
                     // Not a failure yet either: the interface asks what to do with those edits.
@@ -839,6 +841,31 @@ impl EditorState {
                     ..ActionResult::err(message)
                 }
             }
+        }
+    }
+
+    /// The error in words for what the user sees: core names clips, tracks and settings by their
+    /// ids, which are shown nowhere.
+    fn explained(&self, error: AppError) -> AppError {
+        match error.of_core() {
+            (Some(OpError::TrackLocked(id)), _) => {
+                let timeline = &self.project().timeline;
+                let at = |tracks: &[Track]| tracks.iter().position(|track| track.id == *id);
+                let kind = timeline.track(*id).map_or(TrackKind::Main, |found| found.1);
+                let index = at(&timeline.overlay).or_else(|| at(&timeline.audio));
+                let name = track_name(kind, index.unwrap_or(0));
+                AppError::state(format!("the track {name} is locked; unlock it first"))
+            }
+            (Some(OpError::Overlap { .. }), _) | (_, Some(ProjectError::Overlap { .. })) => {
+                AppError::state("another clip is in the way there")
+            }
+            (_, Some(ProjectError::InvalidField { field, .. })) => match *field {
+                "crop" => AppError::invalid("the crop has to leave some of the picture"),
+                "audio.fade" => AppError::invalid("the fades together are longer than the clip"),
+                "group.combine" => AppError::invalid("only shapes and text can be made one shape"),
+                field => AppError::invalid(format!("that value for {field} is not possible")),
+            },
+            _ => error,
         }
     }
 

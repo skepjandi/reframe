@@ -82,6 +82,10 @@ pub struct LayerJson {
     /// `group`, `rectangle`, `ellipse`, `polygon`, `path`, `text`, `image`, `chart`, `device`, `mark`,
     /// `particles` or `painting`.
     pub kind: String,
+    /// It can be made one shape with others.
+    pub shape: bool,
+    /// A picture of which only the subject is shown.
+    pub cutout: bool,
     /// What a group makes of the shapes in it, or empty.
     pub combine: String,
     /// The layer beside it that cuts it to its shape.
@@ -227,6 +231,8 @@ impl EditorState {
                 id: node.id.0,
                 name: name_of(node),
                 kind: kind_name(&node.kind).to_owned(),
+                shape: node.has_area(),
+                cutout: node.photo.as_ref().is_some_and(|photo| photo.cutout),
                 combine: node.combined().map_or("", |how| how.name()).to_owned(),
                 cut_by: node.matte.map(|matte| matte.node.0),
                 cuts: nodes

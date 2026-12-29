@@ -581,6 +581,8 @@ fn generated_media_actions_import_place_freeze_and_remove_reversibly() {
     let unchanged = state.project_json();
     let refused = call(&mut state, "remove_asset", json!({"asset": video_asset.0}));
     assert_eq!(refused["ok"], false);
+    let told = refused["error"].as_str().unwrap();
+    assert!(told.starts_with("that file is used"), "{told}");
     assert_eq!(state.project_json(), unchanged);
 
     let frame = TICKS_PER_SECOND / 30;
@@ -821,4 +823,27 @@ fn a_file_with_the_id_of_an_undone_one_has_its_own_pictures() {
     }
     assert_eq!(strips[0].0, strips[1].0, "undo gives the id back");
     assert_ne!(strips[0].1, strips[1].1);
+}
+
+#[test]
+fn a_refusal_names_what_the_user_sees() {
+    let mut state = EditorState::with_audio(silent_factory());
+    let clip = text_clip(&mut state).0.to_string();
+    let error = |state: &mut EditorState, action: &str, args: Value| {
+        let refused = call(state, action, args);
+        refused["error"].as_str().unwrap().to_owned()
+    };
+    for path in ["crop.left", "crop.right"] {
+        let half = json!({"clip": clip, "path": path, "value": 0.6});
+        let result = call(&mut state, "set_property", half);
+        if path == "crop.right" {
+            let told = result["error"].as_str().unwrap();
+            assert_eq!(told, "the crop has to leave some of the picture");
+        }
+    }
+    let track = state.project().timeline.overlay[0].id.0.to_string();
+    let lock = json!({"track": track, "switch": "locked", "on": true});
+    must(&mut state, "set_track_switch", lock);
+    let told = error(&mut state, "delete_clips", json!({"clips": [clip]}));
+    assert_eq!(told, "the track Overlay 1 is locked; unlock it first");
 }

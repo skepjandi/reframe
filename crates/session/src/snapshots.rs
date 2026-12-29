@@ -243,6 +243,15 @@ pub struct TimelineBase {
     clips: HashMap<u64, String>,
 }
 
+/// What a track is called on the timeline.
+pub(crate) fn track_name(kind: TrackKind, index: usize) -> String {
+    match kind {
+        TrackKind::Main => "Main".to_owned(),
+        TrackKind::Overlay => format!("Overlay {}", index + 1),
+        TrackKind::Audio => format!("Audio {}", index + 1),
+    }
+}
+
 fn track_row(
     track: &reframe_core::Track,
     kind: TrackKind,
@@ -258,11 +267,7 @@ fn track_row(
         }
         .to_owned(),
         index,
-        name: match kind {
-            TrackKind::Main => "Main".to_owned(),
-            TrackKind::Overlay => format!("Overlay {}", index + 1),
-            TrackKind::Audio => format!("Audio {}", index + 1),
-        },
+        name: track_name(kind, index),
         locked: track.locked,
         muted: track.muted,
         hidden: track.hidden,
@@ -424,8 +429,10 @@ impl EditorState {
             })
         };
         let waveform = match (asset, info) {
-            (Some(id), Some(info)) if has_audio => {
-                let peaks_ready = self.worker.analysis(id).is_some_and(|a| a.peaks.is_some());
+            // Before the peaks are there, there is no picture to ask for.
+            (Some(id), Some(info))
+                if has_audio && self.worker.analysis(id).is_some_and(|a| a.peaks.is_some()) =>
+            {
                 let key = fnv(&[
                     clip.trim_in.0,
                     clip.duration.0,
@@ -433,7 +440,6 @@ impl EditorState {
                     clip.speed.rate.den(),
                     i64::from(clip.speed.reverse),
                     id.0 as i64,
-                    i64::from(peaks_ready),
                     file_key(&info.path),
                 ]);
                 Some(format!(
@@ -1256,7 +1262,14 @@ mod tests {
 
     #[test]
     fn timeline_json_is_the_documented_encoding() {
-        let (state, asset, clip, _dir) = built_project();
+        let (mut state, asset, clip, _dir) = built_project();
+        for _ in 0..500 {
+            if state.worker.analysis(asset).is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            state.poll();
+        }
         let raw: serde_json::Value = serde_json::from_str(&state.timeline_json()).unwrap();
         let typed: TimelineJson = serde_json::from_value(raw.clone()).unwrap();
 

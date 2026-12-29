@@ -35,7 +35,8 @@ Interactive {
         if (checkable) {
             checked = !checked
             toggled(checked)
-            _follow()
+            if (typeof _follow === "function") // the button is gone when its own list was made anew
+                _follow()
         }
     }
 

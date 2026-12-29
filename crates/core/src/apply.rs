@@ -22,6 +22,7 @@ use crate::project::{
     Asset, AssetKind, Id, Marker, Project, ProjectError, Timeline, Track, TrackKind,
 };
 use crate::property::PropertyPath;
+use crate::rational::Rational;
 use crate::speed::{Speed, TimeMap};
 use crate::time::Ticks;
 
@@ -1117,12 +1118,14 @@ impl Run {
     /// Change a clip's speed while keeping the source range it plays.
     fn retime(&mut self, p: &mut Project, id: Id, speed: Speed) -> Result<(), OpError> {
         let loc = locate(&p.timeline, id)?;
+        let frame = p.canvas.frame_rate.ticks_per_frame();
         {
             let clip = clip_mut(p, id)?;
             let span = clip.time_map()?.source_span();
             clip.speed = speed;
             let probe = TimeMap::new(&clip.speed, clip.trim_in, Ticks(1))?;
-            clip.duration = probe.timeline_duration(span)?.max(Ticks(1));
+            let length = probe.timeline_duration(span)?.max(Ticks(1));
+            clip.duration = without_rounding(length, frame, clip.speed.rate);
             fit_to_duration(clip);
         }
         self.main_touched |= loc.kind == TrackKind::Main;
@@ -1383,6 +1386,18 @@ impl Run {
         }
         p.timeline.audio.extend(nested.audio);
         Ok(())
+    }
+}
+
+/// `length`, or the whole frames it stands for: a speed that is dragged and set back leaves some
+/// millionths of a second from rounding at every step. Never more than 0.1 ms of the source.
+fn without_rounding(length: Ticks, frame: Ticks, rate: Rational) -> Ticks {
+    let rounding = (70_000 * rate.den() / rate.num().max(1)).clamp(1, 70_000);
+    let frames = (length.0 + frame.0 / 2) / frame.0;
+    let whole = frames * frame.0;
+    match frames > 0 && whole.abs_diff(length.0) <= rounding.unsigned_abs() {
+        true => Ticks(whole),
+        false => length,
     }
 }
 

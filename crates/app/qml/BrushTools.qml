@@ -3,13 +3,14 @@ import QtQuick.Layouts
 
 // What a brush can be used for on the selected layer, and how it paints.
 // Properties: brush (the session's `graphic.brush`, null while none is open), look ({ size, softness, strength,
-//   erase, color }), isPicture, taking, kit (colours of the project).
+//   erase, color }), isPicture, isCutout (only its subject is shown), taking, kit (colours of the project).
 // Signals: ran(action, args), lookPicked(look), takingToggled(bool).
 ColumnLayout {
     id: root
     property var brush: null
     property var look: ({ size: 60, softness: 0.5, strength: 1, erase: false, color: "" })
     property bool isPicture: false
+    property bool isCutout: false
     property bool taking: false
     property var kit: null
     signal ran(string action, var args)
@@ -46,7 +47,7 @@ ColumnLayout {
         }
         Way { what: "layer"; icon: "eraser" }
         Way { what: "part"; icon: "brush"; visible: root.isPicture }
-        Way { what: "cutout"; icon: "scissors"; visible: root.isPicture }
+        Way { what: "cutout"; icon: "scissors"; visible: root.isCutout }
         Way { what: "heal"; icon: "droplet"; visible: root.isPicture }
         Way { what: "clone"; icon: "copy"; visible: root.isPicture }
     }

@@ -79,6 +79,20 @@ impl AppError {
         }
     }
 
+    /// The refusal of an operation, and what was wrong with the project it would have made.
+    pub(crate) fn of_core(&self) -> (Option<&OpError>, Option<&ProjectError>) {
+        match self {
+            AppError::Op(op) | AppError::Store(StoreError::Op(op)) => match op {
+                OpError::Project(project) => (Some(op), Some(project)),
+                _ => (Some(op), None),
+            },
+            AppError::Project(project) | AppError::Store(StoreError::Project(project)) => {
+                (None, Some(project))
+            }
+            _ => (None, None),
+        }
+    }
+
     /// True when the error is the user cancelling an export or a render.
     pub fn is_cancelled(&self) -> bool {
         matches!(

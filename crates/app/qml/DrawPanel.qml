@@ -74,6 +74,11 @@ ScrollArea {
     readonly property var points: graphic ? graphic.points || null : null
     readonly property var chosenKinds: layers.filter(function (layer) { return layer.selected }).map(function (layer) { return layer.kind })
     readonly property bool combined: layers.some(function (layer) { return layer.selected && !!layer.combine })
+    readonly property bool shapes: layers.every(function (layer) { return !layer.selected || layer.shape !== false })
+    readonly property bool grouped: chosenKinds.indexOf("group") >= 0
+    function fits(way) {
+        return selected >= way.least && (!way.combined || combined) && (!way.cut || cut) && (!way.shapes || shapes) && (!way.grouped || grouped)
+    }
     readonly property bool isText: chosenKinds.indexOf("text") >= 0
     readonly property bool canBecomePath: chosenKinds.length > 0 && chosenKinds.every(function (kind) { return ["text", "rectangle", "ellipse", "polygon"].indexOf(kind) >= 0 })
     readonly property int selected: graphic ? graphic.nodes.length : 0
@@ -94,15 +99,15 @@ ScrollArea {
         { how: "bottom", icon: "align-end-horizontal", name: qsTr("Bottom edges"), least: 1 },
         { how: "spread_across", icon: "move-horizontal", name: qsTr("Equal gaps across"), least: 3 },
         { how: "spread_down", icon: "move-vertical", name: qsTr("Equal gaps down"), least: 3 },
-        { how: "unite", icon: "layers", name: qsTr("Unite the shapes"), least: 2 },
-        { how: "subtract", icon: "blend", name: qsTr("Cut the upper shapes out of the lowest"), least: 2 },
-        { how: "intersect", icon: "contrast", name: qsTr("Keep only where the shapes meet"), least: 2 },
-        { how: "exclude", icon: "ban", name: qsTr("Keep only where the shapes do not meet"), least: 2 },
+        { how: "unite", icon: "layers", name: qsTr("Unite the shapes"), least: 2, shapes: true },
+        { how: "subtract", icon: "blend", name: qsTr("Cut the upper shapes out of the lowest"), least: 2, shapes: true },
+        { how: "intersect", icon: "contrast", name: qsTr("Keep only where the shapes meet"), least: 2, shapes: true },
+        { how: "exclude", icon: "ban", name: qsTr("Keep only where the shapes do not meet"), least: 2, shapes: true },
         { how: "flatten", icon: "spline", name: qsTr("Make one path of the combined shapes"), least: 1, combined: true },
         { how: "mask", icon: "square-dashed", name: qsTr("Use the upper layer as a mask for the others"), least: 2 },
         { how: "release_mask", icon: "expand", name: qsTr("Release the mask"), least: 1, cut: true },
         { how: "group", icon: "group", name: qsTr("Group (Ctrl+G)"), least: 1 },
-        { how: "ungroup", icon: "ungroup", name: qsTr("Ungroup (Ctrl+Shift+G)"), least: 1 },
+        { how: "ungroup", icon: "ungroup", name: qsTr("Ungroup (Ctrl+Shift+G)"), least: 1, grouped: true },
         { how: "forward", icon: "arrow-up", name: qsTr("One up (])"), least: 1 },
         { how: "backward", icon: "arrow-down", name: qsTr("One down ([)"), least: 1 },
         { how: "duplicate", icon: "copy", name: qsTr("Duplicate (Ctrl+D)"), least: 1 },
@@ -303,6 +308,7 @@ ScrollArea {
             look: root.brushLook
             kit: root.kit
             isPicture: root.chosenKinds.length === 1 && root.chosenKinds[0] === "image"
+            isCutout: isPicture && root.layers.some(function (layer) { return layer.selected && layer.cutout === true })
             taking: root.takingFrom
             onRan: (action, args) => root.photoRan(action, args)
             onLookPicked: look => root.brushLookPicked(look)
@@ -384,7 +390,7 @@ ScrollArea {
                     icon: modelData.icon
                     name: modelData.name
                     size: Theme.touch ? Theme.hitMinTouch : Theme.controlHeight
-                    enabled: root.selected >= modelData.least && (!modelData.combined || root.combined) && (!modelData.cut || root.cut)
+                    enabled: root.fits(modelData)
                     onActivated: root.arranged(modelData.how)
                 }
             }
