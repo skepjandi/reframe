@@ -158,10 +158,13 @@ Popup {
                 ListView {
                     id: list
                     anchors.top: search.bottom
-                    anchors.topMargin: Theme.space3
+                    anchors.topMargin: Theme.space1
                     anchors.bottom: parent.bottom
                     anchors.left: parent.left
                     anchors.right: parent.right
+                    // room for the focus ring around a row
+                    anchors.leftMargin: -Theme.space1
+                    anchors.rightMargin: -Theme.space1
                     clip: true
                     model: root.shown
                     ScrollBar.vertical: ThemedScrollBar { id: bar }
@@ -170,23 +173,33 @@ Popup {
                     section.property: "kind"
                     section.criteria: ViewSection.FullString
                     section.delegate: Text {
+                        leftPadding: Theme.space1
+                        topPadding: Theme.space3
+                        bottomPadding: Theme.space2
                         width: list.width
                         text: section
                         color: Theme.muted
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontSizeSmall
                     }
-                    delegate: ActionRow {
+                    delegate: Item {
+                        id: entry
                         required property var modelData
                         required property int index
-                        width: list.width - bar.gutter
-                        title: modelData.name
-                        subtitle: modelData.license + (modelData.version ? "  " + modelData.version : "")
-                        chevron: false
-                        checked: root.isCurrent(modelData)
-                        onActivated: {
-                            list.currentIndex = index
-                            root.select(modelData)
+                        width: list.width
+                        height: entryRow.implicitHeight
+                        ActionRow {
+                            id: entryRow
+                            x: Theme.space1
+                            width: parent.width - 2 * Theme.space1 - bar.gutter
+                            title: entry.modelData.name
+                            subtitle: entry.modelData.license + (entry.modelData.version ? "  " + entry.modelData.version : "")
+                            chevron: false
+                            checked: root.isCurrent(entry.modelData)
+                            onActivated: {
+                                list.currentIndex = entry.index
+                                root.select(entry.modelData)
+                            }
                         }
                     }
                     Keys.onReturnPressed: event => {

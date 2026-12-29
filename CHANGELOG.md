@@ -25,6 +25,13 @@ All notable changes to reframe are documented here.
 - After an undo, a new clip no longer shows the thumbnails of the one before it, and the templates no longer say *Select a clip first*.
 - The canvas keeps its shape when its size changes: 1080 × 1920, not 1080 × 1924. At a cut, the handles of the clip that ended are gone. The Brand panel is as wide as its place.
 - A file that cannot be imported says so. Closing during an export asks every time. Only the last three messages about finished exports stay.
+### fix(ui): even margins in the panels, dialogs and sheets
+
+**Area:** `fix(ui)`
+
+- Panels have the same margin at both sides: the lane of the scroll bar was added to the margin at the right, the tabs of a tool touched the left border, and tiles did not line up with the controls above them.
+- The switches of a sound track no longer touch the timeline, the tools of the rail are centred in it, and captions in the list have room around their text.
+- In the export dialog a label is close to its own control, and on a phone the Export button no longer sits on the bottom edge. A long choice under *Servers for the agent* is no longer cut off there.
 
 ### chore(release): version 1.2.0
 

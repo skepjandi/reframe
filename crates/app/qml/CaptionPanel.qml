@@ -192,6 +192,7 @@ ColumnLayout {
         id: cueList
         Layout.fillWidth: true
         Layout.fillHeight: true
+        Layout.rightMargin: Theme.phone ? 0 : -Theme.space3 // the lane of its bar
         clip: true
         model: root.laneCues.length
         boundsBehavior: Flickable.StopAtBounds
@@ -217,7 +218,8 @@ ColumnLayout {
                     }
                     RowLayout {
                         anchors.fill: parent
-                        anchors.margins: Theme.space1
+                        anchors.leftMargin: Theme.space3
+                        anchors.rightMargin: Theme.space3
                         Txt { text: modelData.text; elide: Text.ElideRight; Layout.fillWidth: true }
                         Icon {
                             visible: modelData.clip !== null

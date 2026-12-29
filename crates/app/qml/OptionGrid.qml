@@ -54,13 +54,17 @@ FocusScope {
 
     GridView {
         id: grid
+        // The tiles end where other controls do: the space around each, and the lane of the bar, lie outside.
         anchors.fill: parent
+        anchors.margins: -Theme.space1
+        anchors.rightMargin: Theme.touch ? -Theme.space1 : -Theme.space3
+        anchors.bottomMargin: 0
         clip: true
         model: root.entries
-        cellWidth: Math.floor((width - (Theme.touch ? 0 : bar.gridGutter(root.entries.length, root.columns, cellHeight, height))) / root.columns)
+        cellWidth: Math.floor((root.width + 2 * Theme.space1) / root.columns)
         cellHeight: Theme.rowTall + Theme.space5 + (root._pictured ? Theme.space5 : 0)
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ThemedScrollBar { id: bar }
+        ScrollBar.vertical: ThemedScrollBar {}
         delegate: Item {
             id: cell
             required property var modelData

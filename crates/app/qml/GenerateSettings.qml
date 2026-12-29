@@ -40,8 +40,12 @@ Modal {
         width: parent.width - 2 * Theme.space4
         spacing: Theme.space4
 
-        Heading { text: qsTr("On this device") }
-        Hint { text: qsTr("Free, private and without a connection once they are downloaded.") }
+        Column {
+            width: parent.width
+            spacing: Theme.space2
+            Heading { text: qsTr("On this device") }
+            Hint { text: qsTr("Free, private and without a connection once they are downloaded.") }
+        }
         Repeater {
             model: root.here
             ModelEntry {
@@ -54,8 +58,12 @@ Modal {
             }
         }
 
-        Heading { text: qsTr("Services"); topPadding: Theme.space2 }
-        Hint { text: qsTr("With your own account. The words you write go from this device straight to the service, and it charges you there. Video and sound are never sent, and pictures only if you allow it here.") }
+        Column {
+            width: parent.width
+            spacing: Theme.space2
+            Heading { text: qsTr("Services"); topPadding: Theme.space2 }
+            Hint { text: qsTr("With your own account. The words you write go from this device straight to the service, and it charges you there. Video and sound are never sent, and pictures only if you allow it here.") }
+        }
         Repeater {
             model: root.making.studios
             Column {

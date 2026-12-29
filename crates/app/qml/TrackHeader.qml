@@ -45,7 +45,8 @@ Rectangle {
     Row {
         visible: !root.compact
         anchors.fill: parent
-        anchors.leftMargin: Theme.space2 + 3
+        anchors.leftMargin: Theme.space2
+        anchors.rightMargin: Theme.space1
         spacing: Theme.space1
         Icon {
             name: root.kindIcon

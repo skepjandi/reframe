@@ -178,7 +178,8 @@ BottomSheet {
     }
     footer: Item {
         width: parent.width
-        height: root.showForm ? Theme.rowTall + Theme.space2 : 0
+        // a phone without a safe area at the bottom still gets a margin under the button
+        height: root.showForm ? Theme.rowTall + Theme.space1 + Math.max(Theme.space1, Theme.space4 - root.safeBottom) : 0
         Btn {
             visible: root.showForm
             x: Theme.space4

@@ -82,6 +82,7 @@ Modal {
             implicitHeight: Math.min(Theme.rowTall * 6, column.implicitHeight)
             anchors.left: parent.left
             anchors.right: parent.right
+            anchors.rightMargin: Theme.phone ? 0 : -Theme.space3 // the lane of its bar
             name: qsTr("Shortcut list")
             visible: root.capture === ""
             Column {

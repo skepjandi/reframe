@@ -2698,6 +2698,7 @@ ApplicationWindow {
                 visible: inspectorData.effects.length > 0
                 name: qsTr("Applied effects")
                 Layout.fillWidth: true
+                Layout.rightMargin: -Theme.space3 // the lane of its bar
                 Layout.fillHeight: true
                 Layout.minimumHeight: Theme.rowTall * 2
             EffectParams {
@@ -2750,6 +2751,7 @@ ApplicationWindow {
     Component {
         id: animationPanel
         Loader {
+            readonly property bool ownLane: item !== null && item.ownLane === true
             // inside of a graphic its parts move, otherwise the clip as a whole
             sourceComponent: win.graphic !== null ? partMotion : clipMotion
         }

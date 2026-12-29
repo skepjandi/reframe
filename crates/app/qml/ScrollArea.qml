@@ -9,6 +9,8 @@ Flickable {
     property string name: qsTr("Scrollable area")
     property bool horizontal: false
     default property alias content: inner.data
+    // As the root of a panel, its content leaves this much free at the right for the bar (SlotHost).
+    readonly property bool ownLane: !Theme.phone
 
     clip: true
     boundsBehavior: Flickable.StopAtBounds
