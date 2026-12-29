@@ -812,6 +812,8 @@ FocusScope {
                                     visible: root.activeGroupTools.length > 1
                                     anchors.left: parent.left
                                     anchors.right: parent.right
+                                    anchors.leftMargin: Theme.pad
+                                    anchors.rightMargin: Theme.pad
                                     anchors.top: parent.top
                                     model: root.activeGroupTools
                                     selection: root.activeGroupIndex
@@ -819,7 +821,7 @@ FocusScope {
                                     onPicked: index => root.chooseGroupTool(index)
                                 }
                                 SlotHost {
-                                    anchors.topMargin: groupTabs.visible ? groupTabs.height + Theme.space1 : 0
+                                    anchors.topMargin: groupTabs.visible ? groupTabs.height + Theme.space3 : 0
                                     slot: root.toolPanelSlot
                                     emptyTitle: root.toolLabel(root.tool)
                                     emptyHint: qsTr("Import media to begin")
@@ -1024,6 +1026,8 @@ FocusScope {
                         visible: root.activeGroupTools.length > 1
                         anchors.left: parent.left
                         anchors.right: parent.right
+                        anchors.leftMargin: Theme.pad
+                        endSpace: Theme.space4
                         anchors.top: parent.top
                         model: root.activeGroupTools
                         selection: root.activeGroupIndex
@@ -1031,7 +1035,8 @@ FocusScope {
                         onPicked: index => root.chooseGroupTool(index)
                     }
                     SlotHost {
-                        anchors.topMargin: phoneGroupTabs.visible ? phoneGroupTabs.height + Theme.space1 : 0
+                        anchors.rightMargin: Theme.space4
+                        anchors.topMargin: phoneGroupTabs.visible ? phoneGroupTabs.height + Theme.space2 : 0
                         slot: root.toolPanelSlot
                         emptyTitle: root.toolLabel(root.tool)
                         emptyHint: qsTr("Import media to begin")

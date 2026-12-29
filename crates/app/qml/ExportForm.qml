@@ -135,14 +135,23 @@ Column {
         small: true
         font.weight: Font.Medium
     }
-
-    Caption { text: qsTr("Format") }
-    Dropdown {
+    // A label close to the controls under it.
+    component Labelled: Column {
+        property alias label: caption.text
         width: parent.width
-        name: qsTr("Format")
-        selection: root.presetIndex
-        model: root.offered.map(function (p) { return { value: p.id, label: p.label } })
-        onPicked: index => root.presetIndex = index
+        spacing: Theme.space1
+        Caption { id: caption }
+    }
+
+    Labelled {
+        label: qsTr("Format")
+        Dropdown {
+            width: parent.width
+            name: qsTr("Format")
+            selection: root.presetIndex
+            model: root.offered.map(function (p) { return { value: p.id, label: p.label } })
+            onPicked: index => root.presetIndex = index
+        }
     }
     Check {
         visible: root.preset.alpha === true
@@ -160,14 +169,16 @@ Column {
         wrapMode: Text.WordWrap
         elide: Text.ElideNone
     }
-    Caption { visible: root.colorOptions.length > 1 && root.preset.kind === "video"; text: qsTr("Colours") }
-    Dropdown {
+    Labelled {
         visible: root.colorOptions.length > 1 && root.preset.kind === "video"
-        width: parent.width
-        name: qsTr("Colours of the file")
-        selection: root.colorIndex
-        model: root.colorOptions.map(function (c) { return { value: c.value, label: c.label } })
-        onPicked: (index, value) => root.pickedColors = value
+        label: qsTr("Colours")
+        Dropdown {
+            width: parent.width
+            name: qsTr("Colours of the file")
+            selection: root.colorIndex
+            model: root.colorOptions.map(function (c) { return { value: c.value, label: c.label } })
+            onPicked: (index, value) => root.pickedColors = value
+        }
     }
     Txt {
         visible: text !== ""
@@ -187,35 +198,41 @@ Column {
         follows: root.alsoNormal
         onToggled: on => root.alsoNormal = on
     }
-    Caption { visible: root.picture; text: root.canUpscale && root.upscale > 1 ? qsTr("Size (the upscale sets it)") : qsTr("Size") }
-    Dropdown {
+    Labelled {
         visible: root.picture
-        width: parent.width
-        enabled: !root.canUpscale || root.upscale === 1
-        name: qsTr("Output resolution")
-        selection: root.resolutionIndex + 1
-        model: [{ value: 0, label: qsTr("Canvas size (%1p)").arg(Math.min(root.canvasWidth, root.canvasHeight)) }]
-                .concat(root.resolutions.map(function (h) { return { value: h, label: h >= 2160 ? qsTr("4K (2160p)") : h + "p" } }))
-        onPicked: index => root.resolutionIndex = index - 1
+        label: root.canUpscale && root.upscale > 1 ? qsTr("Size (the upscale sets it)") : qsTr("Size")
+        Dropdown {
+            width: parent.width
+            enabled: !root.canUpscale || root.upscale === 1
+            name: qsTr("Output resolution")
+            selection: root.resolutionIndex + 1
+            model: [{ value: 0, label: qsTr("Canvas size (%1p)").arg(Math.min(root.canvasWidth, root.canvasHeight)) }]
+                    .concat(root.resolutions.map(function (h) { return { value: h, label: h >= 2160 ? qsTr("4K (2160p)") : h + "p" } }))
+            onPicked: index => root.resolutionIndex = index - 1
+        }
     }
-    Caption { visible: root.picture; text: qsTr("Frame rate") }
-    Dropdown {
+    Labelled {
         visible: root.picture
-        width: parent.width
-        name: qsTr("Frame rate")
-        selection: root.rateIndex + 1
-        model: [{ value: 0, label: qsTr("Canvas rate (%1 fps)").arg(Format.number(root.canvasFps)) }]
-                .concat(root.frameRates.map(function (r) { return { value: r.label, label: qsTr("%1 fps").arg(r.label) } }))
-        onPicked: index => root.rateIndex = index - 1
+        label: qsTr("Frame rate")
+        Dropdown {
+            width: parent.width
+            name: qsTr("Frame rate")
+            selection: root.rateIndex + 1
+            model: [{ value: 0, label: qsTr("Canvas rate (%1 fps)").arg(Format.number(root.canvasFps)) }]
+                    .concat(root.frameRates.map(function (r) { return { value: r.label, label: qsTr("%1 fps").arg(r.label) } }))
+            onPicked: index => root.rateIndex = index - 1
+        }
     }
-    Caption { visible: root.lossy; text: qsTr("Quality") }
-    Segmented {
+    Labelled {
         visible: root.lossy
-        width: parent.width
-        name: qsTr("Rate control")
-        selection: root.byBitrate ? 1 : 0
-        model: [{ value: "crf", label: qsTr("By look") }, { value: "bitrate", label: qsTr("By bitrate") }]
-        onPicked: index => root.byBitrate = index === 1
+        label: qsTr("Quality")
+        Segmented {
+            width: parent.width
+            name: qsTr("Rate control")
+            selection: root.byBitrate ? 1 : 0
+            model: [{ value: "crf", label: qsTr("By look") }, { value: "bitrate", label: qsTr("By bitrate") }]
+            onPicked: index => root.byBitrate = index === 1
+        }
     }
     Segmented {
         visible: root.lossy && !root.byBitrate
@@ -246,23 +263,27 @@ Column {
         Column {
             width: parent.width
             spacing: Theme.space3
-            Caption { visible: root.canUpscale; text: qsTr("Upscale (Lanczos and sharpening)") }
-            Dropdown {
+            Labelled {
                 visible: root.canUpscale
-                width: parent.width
-                name: qsTr("Classical upscale")
-                selection: root.upscales.findIndex(function (u) { return u.value === root.upscale })
-                model: root.upscales
-                onPicked: (index, value) => root.upscale = value
+                label: qsTr("Upscale (Lanczos and sharpening)")
+                Dropdown {
+                    width: parent.width
+                    name: qsTr("Classical upscale")
+                    selection: root.upscales.findIndex(function (u) { return u.value === root.upscale })
+                    model: root.upscales
+                    onPicked: (index, value) => root.upscale = value
+                }
             }
-            Caption { visible: root.ranges.length > 1; text: qsTr("Part") }
-            Dropdown {
+            Labelled {
                 visible: root.ranges.length > 1
-                width: parent.width
-                name: qsTr("Part to export")
-                selection: root.rangeIndex
-                model: root.ranges.map(function (r) { return r.label })
-                onPicked: index => root.rangeIndex = index
+                label: qsTr("Part")
+                Dropdown {
+                    width: parent.width
+                    name: qsTr("Part to export")
+                    selection: root.rangeIndex
+                    model: root.ranges.map(function (r) { return r.label })
+                    onPicked: index => root.rangeIndex = index
+                }
             }
             Check {
                 visible: root.sound

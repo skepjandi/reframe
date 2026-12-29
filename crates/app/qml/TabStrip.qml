@@ -12,6 +12,7 @@ FocusScope {
     property int current: 0
     property var selection: undefined
     property string name: qsTr("Tabs")
+    property real endSpace: 0 // after the last tab on a phone, for a strip that runs to the edge of the screen
     signal picked(int index)
 
     function choose(i) {
@@ -34,8 +35,8 @@ FocusScope {
             return
         if (tab.x < phoneStrip.contentX)
             phoneStrip.contentX = tab.x
-        else if (tab.x + tab.width > phoneStrip.contentX + phoneStrip.width)
-            phoneStrip.contentX = tab.x + tab.width - phoneStrip.width
+        else if (tab.x + tab.width + endSpace > phoneStrip.contentX + phoneStrip.width)
+            phoneStrip.contentX = tab.x + tab.width + endSpace - phoneStrip.width
     }
     onSelectionChanged: _follow()
     onCurrentChanged: Qt.callLater(_reveal)
@@ -76,7 +77,7 @@ FocusScope {
             selected: on
             activeFocusOnTab: false
             keyActivates: false
-            implicitWidth: tabRow.implicitWidth + 2 * Theme.space3
+            implicitWidth: tabRow.implicitWidth + 2 * (Theme.phone ? Theme.space3 : Theme.space2)
             Accessible.role: Accessible.PageTab
             Accessible.checkable: true
             Accessible.checked: on
@@ -137,7 +138,7 @@ FocusScope {
         clip: true
         interactive: contentWidth > width
         boundsBehavior: Flickable.StopAtBounds
-        contentWidth: Math.max(width, phoneRow.implicitWidth)
+        contentWidth: Math.max(width, phoneRow.implicitWidth + root.endSpace)
         contentHeight: height
         Row {
             id: phoneRow

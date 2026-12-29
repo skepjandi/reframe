@@ -30,7 +30,18 @@ FocusScope {
 
     activeFocusOnTab: true
     implicitHeight: Theme.controlHeight
-    implicitWidth: row.implicitWidth
+    implicitWidth: _labels.widest * model.length
+    // Equal segments, or, when the longest label does not fit in its share, what each label needs.
+    readonly property var _labels: {
+        var widest = 0, together = 0
+        for (var i = 0; i < segments.count; i++) {
+            var need = segments.itemAt(i) ? segments.itemAt(i).implicitWidth : 0
+            widest = Math.max(widest, need)
+            together += need
+        }
+        return { widest: widest, together: together }
+    }
+    readonly property real _share: width / Math.max(1, model.length)
     Accessible.role: Accessible.Grouping
     Accessible.name: name
     Keys.onPressed: event => {
@@ -49,6 +60,7 @@ FocusScope {
         id: row
         height: parent.height
         Repeater {
+            id: segments
             model: root.model
             delegate: Interactive {
                 id: seg
@@ -56,7 +68,8 @@ FocusScope {
                 required property var modelData
                 readonly property bool on: root.current === index
                 height: row.height
-                width: Math.max(implicitWidth, root.width / Math.max(1, root.model.length))
+                width: root._labels.widest <= root._share ? root._share
+                     : implicitWidth + Math.max(0, root.width - root._labels.together) / Math.max(1, root.model.length)
                 name: modelData.label !== undefined && modelData.label !== "" ? modelData.label : modelData.value
                 selected: on
                 activeFocusOnTab: false

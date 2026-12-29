@@ -46,6 +46,7 @@ Modal {
             spacing: Theme.space2
             Segmented {
                 visible: root.programs
+                width: parent.width
                 name: qsTr("Where the server is")
                 model: [{ value: false, label: qsTr("On the web") }, { value: true, label: qsTr("A program on this computer") }]
                 selection: root.program ? 1 : 0

@@ -37,6 +37,8 @@ FocusScope {
         var fullCells = Math.floor((width + gap) / (_nominalCellWidth + gap))
         return Math.max(Theme.hitMinTouch, (width - fullCells * gap) / (fullCells + 0.5))
     }
+    // the space of the scroll bar, only while there is something to scroll
+    readonly property real _lane: !horizontal && !Theme.touch && strip.contentHeight - strip.height > 2 ? Theme.space3 : 0
     implicitWidth: horizontal ? Math.min(flow.width, flow.implicitWidth) : (collapsed ? Theme.toolRailCollapsed : Theme.toolRailWidth)
     implicitHeight: horizontal ? _cell + Theme.space2 : flow.implicitHeight + (collapseBtn.visible ? collapseBtn.height : 0)
     activeFocusOnTab: true
@@ -128,7 +130,7 @@ FocusScope {
                     selected: on
                     activeFocusOnTab: false
                     keyActivates: false
-                    width: root.horizontal ? root._cellWidth : Math.max(0, root.width - Theme.space3)
+                    width: root.horizontal ? root._cellWidth : Math.max(0, root.width - root._lane)
                     height: root.horizontal ? root._cell : (root.collapsed ? root._cell : root._cell + Theme.fontSizeSmall + Theme.space1)
                     Accessible.checkable: true
                     Accessible.checked: on
