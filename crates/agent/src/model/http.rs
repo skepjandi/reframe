@@ -212,7 +212,8 @@ fn build(method: &str, call: &Call<'_>) -> Result<HttpRequest<()>> {
     let mut request = HttpRequest::builder()
         .method(method)
         .uri(call.endpoint.url(call.path));
-    if call.body.is_some() {
+    let typed = call.headers.iter().any(|(name, _)| *name == "content-type");
+    if call.body.is_some() && !typed {
         request = request.header("content-type", "application/json");
     }
     for (name, value) in call.headers {

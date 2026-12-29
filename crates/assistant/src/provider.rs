@@ -7,12 +7,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use reframe_agent::engine::SharedProvider;
 use reframe_agent::model::{
-    Answer, ApiKey, Block, Cancel, ModelError, ModelEvent, ModelInfo, Provider, ProviderKind,
-    Request, Result, Turn,
+    Answer, Block, Cancel, ModelError, ModelEvent, ModelInfo, Provider, ProviderKind, Request,
+    Result, Turn,
 };
 use reframe_agent::service::Service;
 use serde::Serialize;
 
+use crate::account;
 use crate::secrets::SecretStore;
 
 const MAX_SENT: usize = 200;
@@ -144,12 +145,11 @@ pub struct Chosen {
 }
 
 impl Chosen {
-    fn connect(&self) -> Result<SharedProvider> {
+    fn connect(&self, cancel: &Cancel) -> Result<SharedProvider> {
         if self.gate.rules().agreed.as_deref() != Some(&self.address) {
             return Err(ModelError::NotAllowed);
         }
-        let key = self.secrets.get(self.service.id()).ok().flatten();
-        let key = key.map(|key| ApiKey::new(key.as_str())).transpose()?;
+        let key = account::key(self.service, &*self.secrets, cancel)?;
         self.service.connect(Some(&self.address), key)
     }
 
@@ -185,6 +185,7 @@ impl Provider for Chosen {
         match self.service {
             Service::Anthropic => ProviderKind::Anthropic,
             Service::OpenAi => ProviderKind::OpenAi,
+            Service::ChatGpt => ProviderKind::ChatGpt,
             Service::Gemini => ProviderKind::Gemini,
             Service::OpenRouter | Service::Ollama | Service::LmStudio | Service::Custom => {
                 ProviderKind::Compatible
@@ -198,7 +199,7 @@ impl Provider for Chosen {
         cancel: &Cancel,
         on_event: &mut dyn FnMut(ModelEvent),
     ) -> Result<Answer> {
-        let provider = self.connect()?;
+        let provider = self.connect(cancel)?;
         let request = self.allowed(request);
         self.gate.note(
             &self.address,
@@ -212,8 +213,7 @@ impl Provider for Chosen {
     /// Asks only for the list of models, which the user does to test the connection. It carries the
     /// key and nothing of the project, so it needs no consent.
     fn models(&self, cancel: &Cancel) -> Result<Vec<ModelInfo>> {
-        let key = self.secrets.get(self.service.id()).ok().flatten();
-        let key = key.map(|key| ApiKey::new(key.as_str())).transpose()?;
+        let key = account::key(self.service, &*self.secrets, cancel)?;
         self.service
             .connect(Some(&self.address), key)?
             .models(cancel)

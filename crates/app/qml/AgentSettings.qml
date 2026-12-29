@@ -73,10 +73,20 @@ Modal {
             follows: root.settings.address || ""
             onCommitted: text => root.run("set_address", { address: text })
         }
+        Hint {
+            visible: root.settings.service === "chat_gpt" && !root.own
+            text: qsTr("Uses the usage included in your ChatGPT plan instead of an API key. You can see and limit it in ChatGPT's settings.")
+        }
+        Hint {
+            visible: root.settings.service === "anthropic" && !root.own
+            text: qsTr("Anthropic does not let other apps sign in to a Claude Pro or Max plan. Paste an API key, or, on a computer, choose Claude Code as your own agent to use your plan.")
+        }
         Btn {
-            visible: root.service !== null && root.service.signs_in && !root.settings.has_key
+            visible: root.service !== null && root.service.signs_in && !root.settings.has_key && !root.settings.key_store
             width: parent.width
-            text: root.settings.signing_in ? qsTr("Waiting for the browser. Cancel") : qsTr("Sign in with %1").arg(root.service ? root.service.name : "")
+            text: root.settings.signing_in ? qsTr("Waiting for the browser. Cancel")
+                  : root.settings.service === "chat_gpt" ? qsTr("Continue with ChatGPT")
+                  : qsTr("Sign in with %1").arg(root.service ? root.service.name : "")
             icon: "external-link"
             onActivated: {
                 if (root.settings.signing_in) {
@@ -106,7 +116,7 @@ Modal {
             spacing: Theme.gap
             Field {
                 id: key
-                visible: !root.settings.has_key
+                visible: !root.settings.has_key && root.service !== null && root.service.takes_key
                 width: parent.width - save.width - parent.spacing
                 name: qsTr("Key")
                 password: true
@@ -128,13 +138,15 @@ Modal {
                 visible: root.settings.has_key === true
                 width: parent.width - remove.width - parent.spacing
                 height: Theme.controlHeight
-                text: qsTr("A key is kept in the system's key store")
+                text: root.settings.service !== "chat_gpt" ? qsTr("A key is kept in the system's key store")
+                      : root.settings.account ? qsTr("Signed in as %1").arg(root.settings.account) : qsTr("Signed in")
+                textFormat: Text.PlainText
                 muted: true
             }
             Btn {
                 id: remove
                 visible: root.settings.has_key === true
-                text: qsTr("Delete key")
+                text: root.settings.service === "chat_gpt" ? qsTr("Sign out") : qsTr("Delete key")
                 variant: "destructive"
                 onActivated: root.run("delete_key", {})
             }

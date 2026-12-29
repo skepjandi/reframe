@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::calls::{PartialCall, check_count};
 use super::compatible::explain;
-use super::http::{Auth, Call, Source, send};
+use super::http::{Auth, Call, Explain, Source, send};
 use super::sse::Events;
 use super::{
     Answer, ApiKey, Block, Cancel, Capabilities, Effort, Endpoint, Media, ModelError, ModelEvent,
@@ -39,11 +39,27 @@ const NOT_CHAT: [&str; 6] = [
 pub struct OpenAi {
     endpoint: Endpoint,
     key: ApiKey,
+    /// The key is the access token of a ChatGPT plan, which takes a narrower request and lists
+    /// its models in another form.
+    plan: bool,
 }
 
 impl OpenAi {
     pub fn new(endpoint: Endpoint, key: ApiKey) -> OpenAi {
-        OpenAi { endpoint, key }
+        OpenAi {
+            endpoint,
+            key,
+            plan: false,
+        }
+    }
+
+    /// The same API, paid by the user's ChatGPT plan (Sign in with ChatGPT).
+    pub fn with_plan(endpoint: Endpoint, token: ApiKey) -> OpenAi {
+        OpenAi {
+            endpoint,
+            key: token,
+            plan: true,
+        }
     }
 
     fn auth(&self) -> Auth<'_> {
@@ -52,24 +68,32 @@ impl OpenAi {
 
     fn body(&self, request: &Request) -> Result<Vec<u8>> {
         let mut input = Vec::new();
+        let mut tools: Vec<Value> = request.tools.iter().map(tool_spec).collect();
+        // A plan takes no `tools` of its own; they are given as the first item, where they stay.
+        if self.plan && !tools.is_empty() {
+            input.push(Input::Json(json!({
+                "type": "additional_tools",
+                "role": "developer",
+                "tools": std::mem::take(&mut tools),
+            })));
+        }
         for turn in &request.turns {
             match turn.role {
                 Role::User => user(turn, &mut input)?,
-                Role::Assistant => assistant(turn, &request.model, &mut input),
+                Role::Assistant => assistant(turn, self.kind(), &request.model, &mut input),
             }
         }
         let effort = request
             .effort
             .and_then(|effort| effort.fit(&request.capabilities.efforts))
             .map(|effort| effort_name(effort, &request.model));
-        let tools: Vec<Value> = request.tools.iter().map(tool_spec).collect();
         let body = Body {
             model: &request.model,
             instructions: (!request.system.is_empty()).then_some(request.system.as_str()),
             input,
             tools,
             parallel_tool_calls: true,
-            max_output_tokens: request.max_output.max(MIN_OUTPUT),
+            max_output_tokens: (!self.plan).then(|| request.max_output.max(MIN_OUTPUT)),
             reasoning: effort.map(|effort| Reasoning {
                 effort,
                 summary: "auto",
@@ -84,7 +108,11 @@ impl OpenAi {
 
 impl Provider for OpenAi {
     fn kind(&self) -> ProviderKind {
-        ProviderKind::OpenAi
+        if self.plan {
+            ProviderKind::ChatGpt
+        } else {
+            ProviderKind::OpenAi
+        }
     }
 
     fn stream(
@@ -100,8 +128,8 @@ impl Provider for OpenAi {
             headers: &[("accept", "text/event-stream")],
             body: Some(self.body(request)?),
         };
-        let reply = send(call, cancel, explain)?;
-        read(reply, &request.model, on_event)?.finish()
+        let reply = send(call, cancel, self.explain())?;
+        read(reply, self.kind(), &request.model, on_event)?.finish()
     }
 
     fn models(&self, cancel: &Cancel) -> Result<Vec<ModelInfo>> {
@@ -112,13 +140,42 @@ impl Provider for OpenAi {
             headers: &[],
             body: None,
         };
-        let list = send(call, cancel, explain)?.json()?;
+        let list = send(call, cancel, self.explain())?.json()?;
         let list = list
-            .get("data")
+            .get(if self.plan { "models" } else { "data" })
             .and_then(Value::as_array)
             .ok_or(ModelError::Protocol("it is not a list of models"))?;
-        Ok(list.iter().filter_map(model_info).collect())
+        let read = if self.plan { plan_model } else { model_info };
+        Ok(list.iter().filter_map(read).collect())
     }
+}
+
+impl OpenAi {
+    fn explain(&self) -> Explain {
+        if self.plan { explain_plan } else { explain }
+    }
+}
+
+/// A refused token is a sign-in that ended, not a wrong key.
+fn explain_plan(status: u16, body: &Value) -> Option<ModelError> {
+    explain(status, body).or(match status {
+        401 => Some(ModelError::SignedOut),
+        403 => Some(ModelError::PlanUnavailable),
+        _ => None,
+    })
+}
+
+/// A model of the plan's list, which says itself which models to show.
+fn plan_model(model: &Value) -> Option<ModelInfo> {
+    if model.get("visibility")?.as_str()? != "list" {
+        return None;
+    }
+    let slug = model.get("slug")?.as_str()?;
+    let mut info = model_info(&json!({ "id": slug }))?;
+    if let Some(name) = model.get("display_name").and_then(Value::as_str) {
+        name.clone_into(&mut info.name);
+    }
+    Some(info)
 }
 
 fn tool_spec(tool: &ToolSpec) -> Value {
@@ -189,14 +246,12 @@ fn tool_output(result: &ToolResult) -> Result<Value> {
 /// The assistant's turn, in the order it was answered. A replayed message item already carries its
 /// text, so the `Text` block that follows it is not sent twice. Opaque items from another model are
 /// dropped, because their encrypted contents are for the model that wrote them.
-fn assistant<'a>(turn: &'a Turn, model: &str, input: &mut Vec<Input<'a>>) {
+fn assistant<'a>(turn: &'a Turn, kind: ProviderKind, model: &str, input: &mut Vec<Input<'a>>) {
     let mut covered = false;
     for block in &turn.blocks {
         let was_covered = std::mem::take(&mut covered);
         match block {
-            Block::Provider(item)
-                if item.provider == ProviderKind::OpenAi && item.model == model =>
-            {
+            Block::Provider(item) if item.provider == kind && item.model == model => {
                 covered = is_message(&item.json);
                 input.push(Input::Raw(&item.json));
             }
@@ -265,7 +320,8 @@ struct Body<'a> {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tools: Vec<Value>,
     parallel_tool_calls: bool,
-    max_output_tokens: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_output_tokens: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     reasoning: Option<Reasoning>,
     include: [&'static str; 1],
@@ -373,6 +429,7 @@ struct Part {
 
 /// The answer as far as it has arrived.
 struct Assembly {
+    kind: ProviderKind,
     model: String,
     blocks: Vec<Block>,
     /// Calls whose item has not finished yet, by item id.
@@ -384,8 +441,9 @@ struct Assembly {
 }
 
 impl Assembly {
-    fn new(model: &str) -> Assembly {
+    fn new(kind: ProviderKind, model: &str) -> Assembly {
         Assembly {
+            kind,
             model: model.to_owned(),
             blocks: Vec::new(),
             open: HashMap::new(),
@@ -434,7 +492,7 @@ impl Assembly {
                     "function_call" => self.finish_call(item)?,
                     "message" => self.message(item, raw),
                     // Reasoning, and any item this adapter does not read, go back as they came.
-                    _ => self.blocks.push(provider_item(&self.model, raw)),
+                    _ => self.blocks.push(self.provider_item(raw)),
                 }
             }
             "response.completed" | "response.incomplete" => self.last = wire.response,
@@ -499,10 +557,18 @@ impl Assembly {
                 _ => {}
             }
         }
-        self.blocks.push(provider_item(&self.model, raw));
+        self.blocks.push(self.provider_item(raw));
         if !text.is_empty() {
             self.blocks.push(Block::Text(text));
         }
+    }
+
+    fn provider_item(&self, json: Box<RawValue>) -> Block {
+        Block::Provider(ProviderItem {
+            provider: self.kind,
+            model: self.model.clone(),
+            json,
+        })
     }
 
     fn finish(self) -> Result<Answer> {
@@ -549,9 +615,14 @@ impl Assembly {
     }
 }
 
-fn read(reply: impl Source, model: &str, on_event: &mut dyn FnMut(ModelEvent)) -> Result<Assembly> {
+fn read(
+    reply: impl Source,
+    kind: ProviderKind,
+    model: &str,
+    on_event: &mut dyn FnMut(ModelEvent),
+) -> Result<Assembly> {
     let mut events = Events::new(reply);
-    let mut assembly = Assembly::new(model);
+    let mut assembly = Assembly::new(kind, model);
     // The usage comes in the final event, so the stream is read to its end.
     while let Some(event) = events.next()? {
         if event.data.trim() == "[DONE]" {
@@ -587,14 +658,6 @@ fn item_key(item: &OutputItem) -> Result<String> {
         .clone()
         .filter(|id| !id.is_empty())
         .ok_or(ModelError::Protocol("a tool call has no id"))
-}
-
-fn provider_item(model: &str, json: Box<RawValue>) -> Block {
-    Block::Provider(ProviderItem {
-        provider: ProviderKind::OpenAi,
-        model: model.to_owned(),
-        json,
-    })
 }
 
 /// An error that the stream reports. Its text is read for the code, and never passed on.

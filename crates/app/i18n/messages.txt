@@ -561,6 +561,7 @@ the server could not be started
 the server has no such tool
 the server needs sign-in
 the server took too long
+the sign-in is no longer valid
 the size of the picture is not known
 the skill %1 cannot be used: %2
 the skill could not be saved: %1
@@ -581,6 +582,7 @@ the track %1 is locked; unlock it first
 the tracked region has no texture to follow
 the update is not trusted: %1
 the update package is not valid: %1
+the usage limit of the plan is reached
 the user has not allowed sending this
 the user stopped this turn
 the voice-over could not be imported
@@ -657,6 +659,7 @@ there is too much in this page to make layers of it
 these clips are not linked
 these files are there already: %1
 these models are installed already
+this account cannot use its plan here
 this app cannot download models
 this clip has no %1
 this clip is in no group

@@ -17,7 +17,7 @@ Item {
     readonly property bool ready: status.ready === "ready"
     // what the user's own agent reports about itself; null for a provider's model
     readonly property var ownAgent: status.own_agent || null
-    readonly property var missing: ChatText.setup[status.ready] || null
+    readonly property var missing: ChatText.setup[status.ready === "no_key" && settings.service === "chat_gpt" ? "no_sign_in" : status.ready] || null
     readonly property alias composer: composer
     readonly property alias list: list
     readonly property bool empty: list.count === 0
@@ -263,10 +263,16 @@ Item {
             ready: root.ready
             chips: root.status.chips || []
             waiting: root.status.waiting || []
-            skills: root.skillList.filter(function (skill) { return skill.state === "on" }).concat(root.ownAgent !== null ? root.ownAgent.commands : [])
+            skills: [{ call: "login", description: qsTr("Choose a provider, sign in or change the key") }]
+                    .concat(root.skillList.filter(function (skill) { return skill.state === "on" }), root.ownAgent !== null ? root.ownAgent.commands : [])
             text: root.store ? root.store.draft : ""
             onTextChanged: if (root.store) root.store.draft = text
             onSent: (text, without) => {
+                // reframe's own command; nothing goes to a model
+                if (text === "/login") {
+                    root.setupRequested()
+                    return
+                }
                 root.atEnd = true
                 var result = root.call("send", { text: text, without: without })
                 if (!result.ok)

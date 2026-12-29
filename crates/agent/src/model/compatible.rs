@@ -442,6 +442,14 @@ pub(crate) fn explain(status: u16, body: &Value) -> Option<ModelError> {
         ("insufficient_quota", _) | (_, "insufficient_quota") => return Some(ModelError::NoCredit),
         ("invalid_api_key", _) => return Some(ModelError::BadKey),
         ("model_not_found", _) => return Some(ModelError::UnknownModel),
+        ("subscription_sharing_usage_limit_exceeded", _) => return Some(ModelError::PlanLimit),
+        ("subscription_sharing_user_not_eligible", _) => {
+            return Some(ModelError::PlanUnavailable);
+        }
+        ("subscription_sharing_invalid_user", _) => return Some(ModelError::SignedOut),
+        ("subscription_sharing_usage_unavailable" | "subscription_sharing_user_unavailable", _) => {
+            return Some(ModelError::Overloaded);
+        }
         _ => {}
     }
     let too_long = [

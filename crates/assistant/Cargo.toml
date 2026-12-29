@@ -32,6 +32,8 @@ reframe-session = { path = "../session" }
 reframe-skills = { path = "../skills" }
 reframe-tools = { path = "../tools" }
 base64 = "0.22"
+# Names this installation for Sign in with ChatGPT.
+getrandom = "0.4"
 # The system's own store for keys, one crate for each system.
 keyring-core = "1"
 serde.workspace = true

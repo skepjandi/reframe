@@ -8,6 +8,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use reframe_agent::agent::{Agent, When};
+use reframe_agent::chatgpt::{Account, Issuer};
 use reframe_agent::conversation::{Conversation, Listed, Record};
 use reframe_agent::engine::{Event, Message, Settings as TurnSettings, SharedProvider};
 use reframe_agent::helpers::{Delegating, Helper, Helpers, Room, Roster, Staff};
@@ -32,6 +33,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
+use crate::account;
 use crate::chat::Chat;
 use crate::context;
 use crate::making::{ForAgent, Jobs, Making, OnDevice, Purse, Works, now};
@@ -152,7 +154,7 @@ pub const ACTIONS: &[&str] = &[
 /// What a thread worked out for the settings.
 enum Done {
     Models(Service, Result<Vec<ModelInfo>, ModelError>),
-    SignedIn(Result<Zeroizing<String>, ModelError>),
+    SignedIn(Result<Signed, ModelError>),
     /// The page on which the user signs in to one of their servers.
     Page(String, String),
     /// What a server offers now.
@@ -161,6 +163,12 @@ enum Done {
     Skill(Result<String, String>),
     /// The newest community skills, and whether the user asked for them just now.
     Community(bool, Result<String, String>),
+}
+
+/// What a sign-in in the browser brought.
+enum Signed {
+    OpenRouter(Zeroizing<String>),
+    ChatGpt(Box<Account>),
 }
 
 /// What the agent and its helpers say from their threads.
@@ -185,6 +193,8 @@ pub struct Assistant {
     /// Whether the store has a key for the chosen provider, or why it cannot tell. Asked once, not
     /// with every look at the settings.
     key: Result<bool, SecretError>,
+    /// The address of the signed-in account, asked together with `key`.
+    email: Option<String>,
     gate: Arc<Gate>,
     wake: Wake,
 
@@ -328,6 +338,7 @@ impl Assistant {
             test: Test::None,
             problem: None,
             signing: None,
+            email: None,
             done: channel(),
             desk: Desk::new(Arc::clone(&wake)),
             opened: 0,
@@ -505,9 +516,15 @@ impl Assistant {
     }
 
     fn look_for_key(&mut self) {
-        let service = self.settings.service;
-        let found = service.map(|service| self.secrets.get(service.id()));
-        self.key = found.map_or(Ok(false), |found| found.map(|key| key.is_some()));
+        self.email = None;
+        self.key = match self.settings.service {
+            Some(Service::ChatGpt) => account::load(&*self.secrets).map(|account| {
+                self.email = account.as_ref().and_then(|account| account.email.clone());
+                account.is_some()
+            }),
+            Some(service) => self.secrets.get(service.id()).map(|key| key.is_some()),
+            None => Ok(false),
+        };
         self.making_changed = true;
     }
 
@@ -557,7 +574,8 @@ impl Assistant {
                 "needs_key": service.needs_key(),
                 "takes_address": service.takes_address(),
                 "address": set_up.and_then(|p| p.address.as_deref()).or(service.address()),
-                "signs_in": service == Service::OpenRouter,
+                "signs_in": service.signs_in(),
+                "takes_key": service.takes_key(),
             })
         });
         let provider = self.settings.provider().map(|(_, provider)| provider);
@@ -577,6 +595,7 @@ impl Assistant {
             "service": self.settings.service.map(Service::id),
             "address": self.settings.address(),
             "has_key": self.key == Ok(true),
+            "account": self.email,
             "model": provider.and_then(|provider| provider.model.as_ref()),
             "helper": provider.and_then(|provider| provider.helper.as_ref()),
             "models": models.map(|model| json!({ "id": model.id, "name": model.name })).collect::<Vec<_>>(),
@@ -785,14 +804,33 @@ impl Assistant {
 
     fn sign_in(&mut self) -> Outcome {
         self.stop_signing();
-        let signin = SignIn::start().map_err(|error| error.to_string())?;
-        let url = signin.url().map_err(|error| error.to_string())?;
         let cancel = Cancel::new();
-        self.signing = Some((cancel.clone(), url.clone()));
+        let stop = cancel.clone();
+        let (url, wait): (
+            String,
+            Box<dyn FnOnce() -> Result<Signed, ModelError> + std::marker::Send>,
+        ) = match self.settings.service {
+            Some(Service::ChatGpt) => {
+                let (host, known) =
+                    account::starting(&*self.secrets).map_err(|error| error.to_string())?;
+                let signin = Issuer::openai()
+                    .and_then(|issuer| issuer.sign_in(&host, known))
+                    .map_err(|error| error.to_string())?;
+                let url = signin.url();
+                let wait = move || Ok(Signed::ChatGpt(Box::new(signin.finish(&stop)?)));
+                (url, Box::new(wait))
+            }
+            Some(Service::OpenRouter) => {
+                let signin = SignIn::start().map_err(|error| error.to_string())?;
+                let url = signin.url();
+                let wait = move || signin.finish(&stop).map(Signed::OpenRouter);
+                (url, Box::new(wait))
+            }
+            _ => return Err("there is no sign-in for this provider".to_owned()),
+        };
+        self.signing = Some((cancel, url.clone()));
         self.settings_changed = true;
-        self.on_thread("agent-signin", move || {
-            Done::SignedIn(signin.finish(&cancel))
-        });
+        self.on_thread("agent-signin", move || Done::SignedIn(wait()));
         Ok(json!({ "url": url }))
     }
 
@@ -805,6 +843,9 @@ impl Assistant {
 
     fn set_key(&mut self, key: &str) -> Outcome {
         let service = self.settings.service.ok_or("choose a provider first")?;
+        if !service.takes_key() {
+            return Err("sign in instead of pasting a key".to_owned());
+        }
         // Checks its form; what is kept is what the user gave.
         let key = Zeroizing::new(key.trim().to_owned());
         reframe_agent::model::ApiKey::new(key.as_str()).map_err(|error| error.code())?;
@@ -845,21 +886,59 @@ impl Assistant {
             Done::SignedIn(result) => {
                 self.signing = None;
                 match result {
-                    Ok(key) => {
-                        let _ = self.change_settings(|settings| {
-                            settings.service = Some(Service::OpenRouter);
-                            settings.providers.entry(Service::OpenRouter).or_default();
-                        });
-                        self.look_for_key();
-                        if self.set_key(&key).is_err() {
-                            self.test = Test::Failed("key_not_kept");
-                        }
-                    }
+                    Ok(signed) => self.signed_in(signed),
                     Err(ModelError::Cancelled) => {}
                     Err(error) => self.test = Test::Failed(error.code()),
                 }
             }
         }
+    }
+
+    fn signed_in(&mut self, signed: Signed) {
+        let service = match signed {
+            Signed::OpenRouter(_) => Service::OpenRouter,
+            Signed::ChatGpt(_) => Service::ChatGpt,
+        };
+        let _ = self.change_settings(|settings| {
+            settings.service = Some(service);
+            settings.providers.entry(service).or_default();
+        });
+        let kept = match signed {
+            Signed::OpenRouter(key) => self.set_key(&key).is_ok(),
+            Signed::ChatGpt(account) => {
+                let kept = account::keep(&*self.secrets, &account).is_ok();
+                self.look_for_key();
+                self.after_settings();
+                kept && self.start_test().is_ok()
+            }
+        };
+        if !kept {
+            self.look_for_key();
+            self.test = Test::Failed("key_not_kept");
+        }
+    }
+
+    /// Deletes the pasted key, or signs out: here at once, at the provider on a thread.
+    fn forget_key(&mut self) -> Outcome {
+        let service = self.settings.service.ok_or("choose a provider first")?;
+        if service == Service::ChatGpt {
+            let account = account::forget(&*self.secrets).map_err(|error| error.to_string())?;
+            if let Some(account) = account {
+                // Without a thread or a connection the user can still disconnect in ChatGPT.
+                let thread = std::thread::Builder::new().name("agent-signout".to_owned());
+                let _ = thread.spawn(move || {
+                    Issuer::openai().and_then(|issuer| issuer.revoke(&account, &Cancel::new()))
+                });
+            }
+        } else {
+            let deleted = self.secrets.delete(service.id());
+            deleted.map_err(|error| error.to_string())?;
+        }
+        self.look_for_key();
+        self.models.clear();
+        self.test = Test::None;
+        self.after_settings();
+        Ok(Value::Null)
     }
 
     // ------------------------------------------------------------ the conversation
@@ -1470,16 +1549,7 @@ impl Assistant {
                 Ok(json!({ "service": guess.map(Service::id) }))
             }
             "set_key" => self.set_key(text(arguments, "key")?),
-            "delete_key" => {
-                let service = self.settings.service.ok_or("choose a provider first")?;
-                let deleted = self.secrets.delete(service.id());
-                deleted.map_err(|error| error.to_string())?;
-                self.look_for_key();
-                self.models.clear();
-                self.test = Test::None;
-                self.after_settings();
-                Ok(Value::Null)
-            }
+            "delete_key" => self.forget_key(),
             "keep_for_session" => {
                 self.secrets = Arc::new(SessionStore::default());
                 self.works.secrets = Arc::clone(&self.secrets);

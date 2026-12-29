@@ -12,6 +12,7 @@ A `Provider` takes a `Request` (system text, turns, tools, limits, effort) and s
 |---|---|---|---|---|
 | `Anthropic` | Messages, version `2026-10-21` | Yes | No | One mark after the system text (covers the tools), one that moves with the conversation |
 | `OpenAi` | Responses, `store: false` | Yes | No | By the provider; the request starts with the same bytes every turn |
+| `OpenAi::with_plan` | Responses with a ChatGPT plan's token: no output limit, tools as an `additional_tools` item (`chatgpt.rs` signs in) | Yes | No | By the provider, as above |
 | `Gemini` | `streamGenerateContent` | Yes | Yes, up to 100 MiB inline | By the provider, as above |
 | `OpenAiCompatible` | Chat Completions: OpenRouter, Ollama, LM Studio, vLLM, any address | Sent in a user message that follows | No | Depends on the server |
 

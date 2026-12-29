@@ -7,6 +7,13 @@ use std::time::Duration;
 pub enum ModelError {
     #[error("the provider did not accept the key")]
     BadKey,
+    /// A sign-in ran out or was taken back.
+    #[error("the sign-in is no longer valid")]
+    SignedOut,
+    #[error("the usage limit of the plan is reached")]
+    PlanLimit,
+    #[error("this account cannot use its plan here")]
+    PlanUnavailable,
     #[error("the provider account has no credit left")]
     NoCredit,
     #[error("the provider asks to wait before the next request")]
@@ -47,6 +54,9 @@ impl ModelError {
     pub fn code(&self) -> &'static str {
         match self {
             ModelError::BadKey => "bad_key",
+            ModelError::SignedOut => "signed_out",
+            ModelError::PlanLimit => "plan_limit",
+            ModelError::PlanUnavailable => "plan_unavailable",
             ModelError::NoCredit => "no_credit",
             ModelError::RateLimited { .. } => "rate_limited",
             ModelError::Overloaded => "overloaded",

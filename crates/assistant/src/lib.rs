@@ -1,6 +1,7 @@
 //! The agent as the app shows it, without Qt: which provider the user chose, its key, what may be
 //! sent, and the conversation as a list to draw. [`Assistant`] is what the interface talks to.
 
+pub mod account;
 mod assistant;
 mod chat;
 #[cfg(test)]

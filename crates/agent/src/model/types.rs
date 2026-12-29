@@ -13,6 +13,9 @@ use serde_json::value::RawValue;
 pub enum ProviderKind {
     Anthropic,
     OpenAi,
+    /// The Responses API with a ChatGPT plan. Its reasoning belongs to that account, so it is not
+    /// replayed with an API key.
+    ChatGpt,
     Gemini,
     /// Chat Completions: OpenRouter, Ollama, LM Studio, vLLM and custom servers.
     Compatible,

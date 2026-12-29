@@ -8,6 +8,15 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### feat(agent): sign in with ChatGPT, and `/login`
+
+**Area:** `feat(agent)`
+
+- *ChatGPT plan* is a provider: *Continue with ChatGPT* signs in in the browser, and the agent's requests are paid by the plan instead of an API key.
+- `/login` in the chat opens the AI settings.
+- `reframe agent login` and `logout` sign in or keep a key in the system's key store; `agent run` and `agent models` use it.
+- Claude plans cannot be signed in to, because Anthropic does not allow it; the settings say what works instead.
+
 ### fix(ui): messages and buttons that say what is possible
 
 **Area:** `fix(ui)`
