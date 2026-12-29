@@ -388,7 +388,7 @@ impl EditorState {
         }
         graphic.width = area.width.unwrap_or(graphic.width);
         graphic.height = area.height.unwrap_or(graphic.height);
-        self.apply_keyed(Operation::SetStill { still }, &Self::crop_key(open))?;
+        self.apply_joined(Operation::SetStill { still }, &Self::crop_key(open))?;
         Ok(())
     }
 
@@ -434,7 +434,7 @@ impl EditorState {
             node: node.id,
             changes: difference(node),
         };
-        self.apply_keyed(op, &Self::crop_key(open))?;
+        self.apply_joined(op, &Self::crop_key(open))?;
         Ok(Outcome::none())
     }
 

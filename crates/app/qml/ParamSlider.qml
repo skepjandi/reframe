@@ -41,16 +41,19 @@ FocusScope {
 
     function setValue(v) {
         var c = Format.clamp(v, from, to)
-        var snapped = step > 0 ? from + Math.round((c - from) / step) * step : c
-        snapped = Format.clamp(Number(snapped.toFixed(Math.max(decimals, 6))), from, to)
-        if (snapped !== value) {
-            value = snapped
-            moved(snapped)
+        setExactly(step > 0 ? from + Math.round((c - from) / step) * step : c)
+    }
+    // A number that was typed, and the default, need not be on a step of the track.
+    function setExactly(v) {
+        var next = Format.clamp(Number(v.toFixed(Math.max(decimals, 6))), from, to)
+        if (next !== value) {
+            value = next
+            moved(next)
             _follow()
         }
     }
     function reset() {
-        setValue(defaultValue)
+        setExactly(defaultValue)
         resetRequested()
     }
 
@@ -144,6 +147,9 @@ FocusScope {
         }
         TapHandler {
             onPressedChanged: if (pressed) {
+                if (numeric.editing)
+                    numeric.cancel() // what was half typed would overwrite the new value later
+                numeric.focus = false
                 root.forceActiveFocus()
                 root.setValue(track.valueAt(point.position.x))
             }
@@ -170,7 +176,7 @@ FocusScope {
         anchors.rightMargin: Theme.space1
         y: (root._line - height) / 2
         height: Theme.touch ? Theme.hitMinTouch : Theme.controlHeight - 4
-        onEdited: v => root.setValue(v)
+        onEdited: v => root.setExactly(v)
     }
     IconBtn {
         id: resetBtn

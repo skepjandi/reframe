@@ -18,7 +18,8 @@ FocusScope {
 
     Accessible.role: Accessible.Grouping
     Accessible.name: qsTr("Crop, %1 by %2 pixels are left").arg(now.size[0]).arg(now.size[1])
-    onVisibleChanged: if (visible) forceActiveFocus()
+    // hidden, it must not keep the keyboard from the canvas
+    onVisibleChanged: visible ? forceActiveFocus() : focus = false
 
     function change(sides) {
         if (ratio > 0)

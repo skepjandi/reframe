@@ -156,6 +156,21 @@ fn a_thumbnail_is_made_from_a_moment_with_its_title_where_there_is_room() {
 }
 
 #[test]
+fn undoing_a_new_picture_of_a_design_shows_the_one_before() {
+    let mut state = EditorState::with_audio(silent_factory());
+    let size = json!({ "kind": "design", "width": 800, "height": 600 });
+    must(&mut state, "new_project", size);
+    let open = |state: &EditorState| state.project_snapshot().open_still.unwrap().still.id;
+    let first = open(&state);
+    must(&mut state, "copy_still", json!({ "still": first }));
+    let copy = state.project().stills.last().unwrap().id.0;
+    must(&mut state, "open_still", json!({ "still": copy }));
+    must(&mut state, "undo", json!({}));
+    assert_eq!(state.project().stills.len(), 1);
+    assert_eq!(open(&state), first, "not an empty video");
+}
+
+#[test]
 fn a_template_lies_over_the_picture_and_keeps_its_controls() {
     let (dir, mut state) = bench();
     let made = must(

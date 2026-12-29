@@ -536,12 +536,13 @@ impl EditorState {
         self.stills.window
     }
 
-    /// Closes a still that an undo or an edit took away.
+    /// Closes a still that an undo or an edit took away. A project of pictures shows another one.
     pub(crate) fn prune_still(&mut self) {
         let gone = |(id, _): &(Id, Option<String>)| self.project().still(*id).is_none();
         if self.stills.open.as_ref().is_some_and(gone) {
             self.stills.open = None;
             self.changed.project = true;
+            self.show_first_picture();
         }
     }
 

@@ -161,14 +161,17 @@ ScrollArea {
                         return root._indexOf(all, type.family) >= 0 ? all : [{ value: type.family, label: type.family }].concat(all)
                     }
                     Layout.fillWidth: true
-                    Txt { text: fontRow.modelData.label; muted: true; Layout.fillWidth: true }
+                    Txt { text: fontRow.modelData.label; muted: true; Layout.fillWidth: true; Layout.minimumWidth: implicitWidth }
                     Dropdown {
+                        Layout.fillWidth: true // two of them side by side are wider than the panel
+                        Layout.maximumWidth: implicitWidth
                         name: qsTr("Font for %1").arg(fontRow.modelData.label)
                         model: fontRow.families
                         selection: root._indexOf(fontRow.families, fontRow.type.family)
                         onPicked: (index, value) => root.brandEdited(root._withPart(fontRow.modelData.id, "family", value))
                     }
                     Dropdown {
+                        Layout.preferredWidth: Theme.space6 * 2.5
                         readonly property var weights: {
                             var all = [100, 200, 300, 400, 500, 600, 700, 800, 900]
                             if (all.indexOf(fontRow.type.weight) < 0)

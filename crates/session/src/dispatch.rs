@@ -2123,7 +2123,12 @@ fn read_caption_file(path: &std::path::Path) -> Result<String> {
     if len > reframe_core::caption_io::MAX_CAPTION_BYTES as u64 {
         return Err(AppError::invalid("that caption file is too large"));
     }
-    std::fs::read_to_string(path).map_err(|e| AppError::io(path.display().to_string(), e))
+    let data = std::fs::read(path).map_err(|e| AppError::io(path.display().to_string(), e))?;
+    String::from_utf8(data).map_err(|_| {
+        AppError::invalid(
+            "the captions are not text in UTF-8; save the file as UTF-8 and import it again",
+        )
+    })
 }
 
 #[cfg(test)]

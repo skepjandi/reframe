@@ -7,6 +7,9 @@ import QtQuick.Controls
 //   the middle of), maximizeHovered and maximizeRect (see WindowButtons).
 Item {
     id: root
+    // An item over the whole window would keep the wheel from every dialog and menu under it, so this one
+    // has no height and only its parts are above them.
+    readonly property real _height: parent ? parent.height : 0
     property size nativeButtons: Qt.size(0, 0)
     property alias maximizeHovered: buttons.maximizeHovered
     property alias maximizeRect: buttons.maximizeRect
@@ -15,7 +18,8 @@ Item {
 
     // dialogs and their scrim are in the overlay, and a window can be moved and closed under a dialog
     parent: Overlay.overlay ? Overlay.overlay.parent : null
-    anchors.fill: parent
+    width: parent ? parent.width : 0
+    height: 0
     z: Overlay.overlay ? Overlay.overlay.z + 1 : 0
 
     Binding { target: WindowChrome; property: "fullScreen"; value: root._visibility === Window.FullScreen }
@@ -37,13 +41,16 @@ Item {
         x: parent.width - width
         height: WindowChrome.height
     }
-    Rectangle {
-        anchors.fill: parent
+    component Line: Rectangle {
         visible: root._resizable
-        color: Theme.transparent
-        border.width: Theme.borderWidth
-        border.color: Theme.border
+        width: root.width
+        height: Theme.borderWidth
+        color: Theme.border
     }
+    Line {}
+    Line { y: root._height - height }
+    Line { width: Theme.borderWidth; height: root._height }
+    Line { x: root.width - width; width: Theme.borderWidth; height: root._height }
     Repeater {
         model: root._resizable ? [
             { edges: Qt.TopEdge, shape: Qt.SizeVerCursor },
@@ -61,9 +68,9 @@ Item {
             readonly property bool _corner: (edges & (Qt.LeftEdge | Qt.RightEdge)) && (edges & (Qt.TopEdge | Qt.BottomEdge))
             readonly property real _thickness: _corner ? Theme.space3 : Theme.space1
             x: edges & Qt.RightEdge ? root.width - width : 0
-            y: edges & Qt.BottomEdge ? root.height - height : 0
+            y: edges & Qt.BottomEdge ? root._height - height : 0
             width: edges & (Qt.LeftEdge | Qt.RightEdge) ? _thickness : root.width
-            height: edges & (Qt.TopEdge | Qt.BottomEdge) ? _thickness : root.height
+            height: edges & (Qt.TopEdge | Qt.BottomEdge) ? _thickness : root._height
             cursorShape: modelData.shape
             onPressed: root.Window.window.startSystemResize(edges)
         }

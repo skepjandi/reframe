@@ -30,6 +30,8 @@ FocusScope {
         trail = []
         if (visible)
             forceActiveFocus()
+        else
+            focus = false // hidden, it must not keep the keyboard from the canvas
     }
 
     // Moved by keys, the ring stays there until the pointer moves; Qt also tells where one is that rests.

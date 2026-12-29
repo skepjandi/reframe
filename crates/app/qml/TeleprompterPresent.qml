@@ -68,6 +68,7 @@ Popup {
                     id: scriptText
                     width: scrollArea.width
                     text: root.script
+                    textFormat: Text.PlainText
                     wrapMode: Text.WordWrap
                     horizontalAlignment: Text.AlignHCenter
                     color: Theme.text

@@ -412,9 +412,9 @@ impl Run {
                 let loc = locate(&p.timeline, *clip)?;
                 refuse_locked(p, loc.track)?;
                 let (removed, kind) = take_clip(&mut p.timeline, *clip)?;
-                if kind == TrackKind::Main {
-                    self.main_touched = true;
-                } else if *ripple {
+                self.main_touched |= kind == TrackKind::Main;
+                let packed = kind == TrackKind::Main && p.timeline.magnet;
+                if *ripple && !packed {
                     let end = removed.end()?;
                     let neg = Ticks(-removed.duration.0);
                     if let Some((track, _)) = p.timeline.track_mut(loc.track) {

@@ -152,25 +152,6 @@ FocusScope {
                 x: root.still ? canvasLook.place.x : (parent.width - width) / 2
                 y: root.still ? canvasLook.place.y : (parent.height - height) / 2
                 clip: true
-
-                Item {  // safe-area guides, on top of the frame
-                    visible: root.showSafeAreas
-                    anchors.fill: parent
-                    z: 10
-                    Accessible.ignored: true
-                    Repeater {
-                        model: [0.93, 0.9]
-                        delegate: Rectangle {
-                            required property real modelData
-                            anchors.centerIn: parent
-                            width: parent ? parent.width * modelData : 0
-                            height: parent ? parent.height * modelData : 0
-                            color: Theme.transparent
-                            border.width: Theme.borderWidth
-                            border.color: Theme.safeArea
-                        }
-                    }
-                }
             }
             WheelHandler {
                 enabled: root.still
@@ -205,79 +186,6 @@ FocusScope {
                     last = Qt.point(mouse.x, mouse.y)
                 }
             }
-            Item {  // the notes, above the frame and its handles
-                z: 15
-                x: canvas.x
-                y: canvas.y
-                width: canvas.width
-                height: canvas.height
-                Repeater {
-                    model: root.pinning ? [] : root.pins
-                    PinFlag {
-                        required property var modelData
-                        pin: modelData.pin
-                        number: modelData.number
-                        picture: Qt.size(canvas.width, canvas.height)
-                        onActivated: root.pinPicked(modelData.pin)
-                    }
-                }
-            }
-            FocusScope {  // placing a note
-                id: placing
-                visible: root.pinning
-                z: 20
-                x: canvas.x
-                y: canvas.y
-                width: canvas.width
-                height: canvas.height
-                activeFocusOnTab: true
-                Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Point at what the note is about")
-                Accessible.description: qsTr("Tap a point, drag a box, or press Enter for the whole picture")
-                onVisibleChanged: if (visible) forceActiveFocus()
-                Keys.onReturnPressed: root.areaPicked(null)
-                Keys.onEnterPressed: root.areaPicked(null)
-                Keys.onEscapePressed: root.pinningToggled(false)
-                function share(at, size) { return Math.max(0, Math.min(1, at / size)) }
-                HoverHandler { cursorShape: Qt.CrossCursor }
-                TapHandler {
-                    gesturePolicy: TapHandler.WithinBounds
-                    onTapped: point => root.areaPicked({ x: placing.share(point.position.x, placing.width),
-                                                         y: placing.share(point.position.y, placing.height), width: 0, height: 0 })
-                }
-                DragHandler {
-                    id: boxing
-                    property point from
-                    property point to
-                    readonly property real left: placing.share(Math.min(from.x, to.x), placing.width)
-                    readonly property real top: placing.share(Math.min(from.y, to.y), placing.height)
-                    readonly property real right: placing.share(Math.max(from.x, to.x), placing.width)
-                    readonly property real bottom: placing.share(Math.max(from.y, to.y), placing.height)
-                    target: null
-                    onCentroidChanged: if (active) {
-                        from = centroid.pressPosition
-                        to = centroid.position
-                    }
-                    onActiveChanged: if (!active && right > left && bottom > top)
-                        root.areaPicked({ x: left, y: top, width: right - left, height: bottom - top })
-                }
-                Rectangle {
-                    visible: boxing.active
-                    x: boxing.left * placing.width
-                    y: boxing.top * placing.height
-                    width: (boxing.right - boxing.left) * placing.width
-                    height: (boxing.bottom - boxing.top) * placing.height
-                    color: Theme.transparent
-                    border.width: Theme.focusWidth
-                    border.color: Theme.accent
-                }
-                Badge {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.top: parent.top
-                    anchors.topMargin: Theme.space2
-                    text: qsTr("Tap a point or drag a box")
-                }
-            }
             EmptyState {
                 anchors.centerIn: parent
                 visible: root.stageEmpty
@@ -292,43 +200,6 @@ FocusScope {
                     // beside the player the Media panel has the primary one
                     variant: Theme.phone ? "primary" : "secondary"
                     onActivated: root.hasMedia ? root.addRequested() : root.importRequested()
-                }
-            }
-            Badge {
-                visible: root.load !== "smooth" || root.soundPending
-                z: 21
-                anchors.left: parent.left
-                anchors.top: parent.top
-                anchors.margins: Theme.space2
-                text: root.load !== "smooth" ? qsTr("Lower quality to keep up") : qsTr("Preparing sound effects")
-            }
-            Rectangle {
-                visible: root.offerCopies && !root.playing
-                z: 21
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.bottom: parent.bottom
-                anchors.margins: Theme.space2
-                width: Math.min(parent.width - 2 * Theme.space2, offer.implicitWidth + 2 * Theme.space3)
-                height: offer.implicitHeight + 2 * Theme.space2
-                radius: Theme.radiusSmall
-                color: Theme.raised
-                border.width: Theme.borderWidth
-                border.color: Theme.outline
-                TapHandler {}    // a tap beside the buttons does not play
-                RowLayout {
-                    id: offer
-                    anchors.fill: parent
-                    anchors.leftMargin: Theme.space3
-                    anchors.rightMargin: Theme.space3
-                    spacing: Theme.space2
-                    Txt {
-                        Layout.fillWidth: true
-                        text: qsTr("This video is too heavy to play smoothly.")
-                        wrapMode: Text.WordWrap
-                        elide: Text.ElideNone
-                    }
-                    Btn { text: qsTr("Make small copies"); name: qsTr("Make small copies of the videos"); onActivated: root.copiesRequested() }
-                    IconBtn { icon: "x"; name: qsTr("Not now"); onActivated: root.copiesDeclined() }
                 }
             }
             TapHandler {
@@ -503,6 +374,140 @@ FocusScope {
                     visible: !Theme.phone || root.fullscreen
                     onActivated: root.fullscreenToggled(!root.fullscreen)
                 }
+            }
+        }
+    }
+    Item {  // what is over the picture and its handles, which the shell puts into `stageRect`
+        z: 1
+        x: stageArea.x
+        y: stageArea.y
+        width: stageArea.width
+        height: stageArea.height
+        clip: true
+        Item {  // safe-area guides, on top of the frame
+            visible: root.showSafeAreas
+            x: canvas.x
+            y: canvas.y
+            width: canvas.width
+            height: canvas.height
+            Accessible.ignored: true
+            Repeater {
+                model: [0.93, 0.9]
+                delegate: Rectangle {
+                    required property real modelData
+                    anchors.centerIn: parent
+                    width: parent ? parent.width * modelData : 0
+                    height: parent ? parent.height * modelData : 0
+                    color: Theme.transparent
+                    border.width: Theme.borderWidth
+                    border.color: Theme.safeArea
+                }
+            }
+        }
+        Item {  // the notes, above the frame and its handles
+            x: canvas.x
+            y: canvas.y
+            width: canvas.width
+            height: canvas.height
+            Repeater {
+                model: root.pinning ? [] : root.pins
+                PinFlag {
+                    required property var modelData
+                    pin: modelData.pin
+                    number: modelData.number
+                    picture: Qt.size(canvas.width, canvas.height)
+                    onActivated: root.pinPicked(modelData.pin)
+                }
+            }
+        }
+        FocusScope {  // placing a note
+            id: placing
+            visible: root.pinning
+            x: canvas.x
+            y: canvas.y
+            width: canvas.width
+            height: canvas.height
+            activeFocusOnTab: true
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Point at what the note is about")
+            Accessible.description: qsTr("Tap a point, drag a box, or press Enter for the whole picture")
+            onVisibleChanged: if (visible) forceActiveFocus()
+            Keys.onReturnPressed: root.areaPicked(null)
+            Keys.onEnterPressed: root.areaPicked(null)
+            Keys.onEscapePressed: root.pinningToggled(false)
+            function share(at, size) { return Math.max(0, Math.min(1, at / size)) }
+            HoverHandler { cursorShape: Qt.CrossCursor }
+            TapHandler {
+                gesturePolicy: TapHandler.WithinBounds
+                onTapped: point => root.areaPicked({ x: placing.share(point.position.x, placing.width),
+                                                     y: placing.share(point.position.y, placing.height), width: 0, height: 0 })
+            }
+            DragHandler {
+                id: boxing
+                property point from
+                property point to
+                readonly property real left: placing.share(Math.min(from.x, to.x), placing.width)
+                readonly property real top: placing.share(Math.min(from.y, to.y), placing.height)
+                readonly property real right: placing.share(Math.max(from.x, to.x), placing.width)
+                readonly property real bottom: placing.share(Math.max(from.y, to.y), placing.height)
+                target: null
+                onCentroidChanged: if (active) {
+                    from = centroid.pressPosition
+                    to = centroid.position
+                }
+                onActiveChanged: if (!active && right > left && bottom > top)
+                    root.areaPicked({ x: left, y: top, width: right - left, height: bottom - top })
+            }
+            Rectangle {
+                visible: boxing.active
+                x: boxing.left * placing.width
+                y: boxing.top * placing.height
+                width: (boxing.right - boxing.left) * placing.width
+                height: (boxing.bottom - boxing.top) * placing.height
+                color: Theme.transparent
+                border.width: Theme.focusWidth
+                border.color: Theme.accent
+            }
+            Badge {
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.top: parent.top
+                anchors.topMargin: Theme.space2
+                text: qsTr("Tap a point or drag a box")
+            }
+        }
+        Badge {
+            visible: root.load !== "smooth" || root.soundPending
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.margins: Theme.space2
+            text: root.load !== "smooth" ? qsTr("Lower quality to keep up") : qsTr("Preparing sound effects")
+        }
+        Rectangle {
+            visible: root.offerCopies && !root.playing
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.margins: Theme.space2
+            width: Math.min(parent.width - 2 * Theme.space2, offer.implicitWidth + 2 * Theme.space3)
+            height: offer.implicitHeight + 2 * Theme.space2
+            radius: Theme.radiusSmall
+            color: Theme.raised
+            border.width: Theme.borderWidth
+            border.color: Theme.outline
+            TapHandler {}    // a tap beside the buttons does not play
+            RowLayout {
+                id: offer
+                anchors.fill: parent
+                anchors.leftMargin: Theme.space3
+                anchors.rightMargin: Theme.space3
+                spacing: Theme.space2
+                Txt {
+                    Layout.fillWidth: true
+                    text: qsTr("This video is too heavy to play smoothly.")
+                    wrapMode: Text.WordWrap
+                    elide: Text.ElideNone
+                }
+                Btn { text: qsTr("Make small copies"); name: qsTr("Make small copies of the videos"); onActivated: root.copiesRequested() }
+                IconBtn { icon: "x"; name: qsTr("Not now"); onActivated: root.copiesDeclined() }
             }
         }
     }

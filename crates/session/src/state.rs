@@ -270,14 +270,30 @@ pub struct RebindReport {
     pub cleared: Vec<(String, String)>,
 }
 
+/// The same slider moved again after this long is a new undo step.
+const KEYED_PAUSE: Duration = Duration::from_secs(1);
+
+/// Whether a keyed edit joins the one before it with the same key.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Joins {
+    WithoutPause,
+    Always,
+}
+
+struct Keyed {
+    key: String,
+    gesture: u64,
+    at: Instant,
+}
+
 /// How a run of keyed edits coalesces into one undo step.
 #[derive(Default)]
 struct Gestures {
     next: u64,
     /// Explicitly begun gesture (a slider being dragged).
     active: Option<u64>,
-    /// The key of the last keyed edit and the gesture it used.
-    keyed: Option<(String, u64)>,
+    /// The last keyed edit.
+    keyed: Option<Keyed>,
 }
 
 impl Gestures {
@@ -861,7 +877,7 @@ impl EditorState {
     }
 
     /// Opens the first picture of a project that is no video, unless it became one.
-    fn show_first_picture(&mut self) {
+    pub(crate) fn show_first_picture(&mut self) {
         let project = self.project();
         let first = project.stills.first().map(|still| still.id);
         if project.kind != ProjectKind::Video && project.clip_count() == 0 {
@@ -1151,22 +1167,29 @@ impl EditorState {
         self.gestures.keyed = None;
     }
 
-    fn gesture_for(&mut self, key: Option<&str>) -> Option<GestureId> {
+    fn gesture_for(&mut self, key: Option<(&str, Joins)>) -> Option<GestureId> {
         if let Some(id) = self.gestures.active {
             return Some(id);
         }
-        let Some(key) = key else {
+        let Some((key, joins)) = key else {
             self.gestures.keyed = None;
             return None;
         };
-        if let Some((last, id)) = &self.gestures.keyed
-            && last == key
+        let now = Instant::now();
+        if let Some(last) = &mut self.gestures.keyed
+            && last.key == key
+            && (joins == Joins::Always || now.duration_since(last.at) < KEYED_PAUSE)
         {
-            return Some(*id);
+            last.at = now;
+            return Some(last.gesture);
         }
-        let id = self.gestures.fresh();
-        self.gestures.keyed = Some((key.to_owned(), id));
-        Some(id)
+        let gesture = self.gestures.fresh();
+        self.gestures.keyed = Some(Keyed {
+            key: key.to_owned(),
+            gesture,
+            at: now,
+        });
+        Some(gesture)
     }
 
     /// Applies one operation as its own undo step.
@@ -1174,13 +1197,20 @@ impl EditorState {
         self.apply_with(op, None)
     }
 
-    /// Applies an operation that merges with the previous edit when both carry the same
-    /// `key` (e.g. `"text:12"` while typing). Inside an explicit gesture the gesture wins.
+    /// Applies an operation that merges with the previous edit when both carry the same `key`
+    /// (e.g. `"text:12"` while typing) and follow each other without a pause: a slider dragged
+    /// twice is two undo steps. Inside an explicit gesture the gesture wins.
     pub fn apply_keyed(&mut self, op: Operation, key: &str) -> Result<Applied> {
-        self.apply_with(op, Some(key))
+        self.apply_with(op, Some((key, Joins::WithoutPause)))
     }
 
-    fn apply_with(&mut self, op: Operation, key: Option<&str>) -> Result<Applied> {
+    /// Like [`EditorState::apply_keyed`], however long the pause: for a `key` that ends by itself,
+    /// such as one stroke of a brush or one opened crop.
+    pub(crate) fn apply_joined(&mut self, op: Operation, key: &str) -> Result<Applied> {
+        self.apply_with(op, Some((key, Joins::Always)))
+    }
+
+    fn apply_with(&mut self, op: Operation, key: Option<(&str, Joins)>) -> Result<Applied> {
         let gesture = self.gesture_for(key);
         self.record(op, gesture.into())
     }
@@ -1365,6 +1395,10 @@ impl EditorState {
         }
         let root = self.root();
         let assets: Vec<Asset> = self.doc.project().assets.clone();
+        // Undo gives ids back: the next file with this one must not show the picture of the last.
+        for gone in self.assets.gone(&assets) {
+            self.worker.forget(gone);
+        }
         for unread in self.assets.sync(&root, &assets) {
             self.worker.read(&root, unread);
         }
@@ -3069,6 +3103,16 @@ mod tests {
         state.end_gesture();
         state.apply_keyed(rename("D"), "other").unwrap();
         assert_eq!(state.history().undo_len(), 3); // the ended gesture broke the run
+        let pause = |state: &mut EditorState| {
+            let last = state.gestures.keyed.as_mut().unwrap();
+            last.at = last.at.checked_sub(KEYED_PAUSE).unwrap();
+        };
+        pause(&mut state);
+        state.apply_keyed(rename("E"), "other").unwrap();
+        assert_eq!(state.history().undo_len(), 4); // the user stopped in between
+        pause(&mut state);
+        state.apply_joined(rename("F"), "other").unwrap();
+        assert_eq!(state.history().undo_len(), 4); // this key says itself when it ends
         while state.undo().unwrap() {}
         assert_eq!(state.project().name, "Untitled");
     }

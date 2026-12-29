@@ -91,7 +91,10 @@ QtObject {
     function told(text) {
         if (!text)
             return ""
-        var translated = Language.of(text, Language.shown)
+        // an id of ours in front says nothing to the user, and a file keeps its name
+        var translated = Language.of(text, Language.shown).replace(/^\d+: /, "")
+        if (/^\S+\.[A-Za-z0-9]{2,5}\b/.test(translated))
+            return translated
         return translated.charAt(0).toUpperCase() + translated.slice(1)
     }
     // A number for a text field: no trailing zeros, no float noise.

@@ -781,8 +781,12 @@ ApplicationWindow {
         var targets = drop ? dropTargets(drop.x, drop.y) : null
         withFolder(function () {
             var result = act("start_import", { paths: paths, picked: picked === true })
-            if (result.ok)
-                importTargets[result.data.batch] = targets
+            if (!result.ok)
+                return
+            importTargets[result.data.batch] = targets
+            // a file that is refused at once ends the batch before anybody waits for it
+            if (importData.state === "finished" && importData.batch === result.data.batch)
+                finishImport(importData)
         })
     }
     function finishImport(done) {
@@ -982,7 +986,10 @@ ApplicationWindow {
         if (exportData.state === "running" && !leaveExportDialog.confirmed) {
             close.accepted = false
             leaveExportDialog.open()
-        } else if (project.dirty) {
+            return
+        }
+        leaveExportDialog.confirmed = false // the user may stay after all, and export again
+        if (project.dirty) {
             close.accepted = false
             guardedReplace(function (discard) {
                 if (discard && !act("discard_changes", {}).ok)
@@ -1803,6 +1810,8 @@ ApplicationWindow {
                 // handles only while editing, on a clip the picture shows
                 readonly property bool handles: !shell.fullscreen && !backend.playing && !win.pointing
                                                 && inspectorData.playhead_in_clip !== null
+                                                // at its end the picture is already the next clip's
+                                                && (inspectorData.playhead_in_clip < inspectorData.duration || playheadData.playhead >= project.duration)
                 // a new mask is as large as the picture, so only one of the two has handles at a time
                 readonly property bool masking: handles && shell.tool === "mask" && (!Theme.phone || shell.toolPanel.opened)
                                                 && !!geometry && !!geometry.mask && !!inspectorData.mask && !win.cropping
@@ -2172,6 +2181,7 @@ ApplicationWindow {
             timelineExportOptions.open()
         })
         onSaveRequested: win.save()
+        onSaveAsRequested: win.saveAs()
         timeline.onSelectionEdited: ids => act("select", { clips: ids, mode: "replace" })
         timeline.onSeekRequested: ticks => act("seek", { time: String(ticks) })
         timeline.onClipMoved: (clip, fromTrack, toTrack, start) =>
@@ -2469,7 +2479,7 @@ ApplicationWindow {
                 open()
             }
         }
-        onAnswered: yes => win.agent("answer_making", { job: job.id, yes: yes })
+        onAnswered: yes => { if (job !== null) win.agent("answer_making", { job: job.id, yes: yes }) }
     }
     NotesDialog {
         id: notesDialog
@@ -2840,9 +2850,12 @@ ApplicationWindow {
             assets: assetData.assets
             sizes: registriesData.export_resolutions
             onSizePicked: side => {
-                var scale = side / Math.min(win.project.width, win.project.height)
+                // A small canvas has a rounded ratio; a larger one is made of the ratio that was chosen.
+                var ratio = win.project.width / win.project.height
+                var named = registriesData.aspect_presets.map(p => p.ratio_w / p.ratio_h).filter(r => Math.abs(r / ratio - 1) < 0.005)[0]
+                ratio = named || ratio
                 // even sizes: video formats need them
-                act("set_canvas", { width: 2 * Math.round(win.project.width * scale / 2), height: 2 * Math.round(win.project.height * scale / 2) })
+                act("set_canvas", { width: 2 * Math.round(side * Math.max(1, ratio) / 2), height: 2 * Math.round(side * Math.max(1, 1 / ratio) / 2) })
             }
             onRatePicked: (num, den) => act("set_canvas", { width: win.project.width, height: win.project.height, fps_num: num, fps_den: den })
             onAspectPicked: id => act("set_aspect", { preset: id })
@@ -3046,7 +3059,7 @@ ApplicationWindow {
                 controls = result !== null && result.ok ? result.data.controls : null
             }
             function list() { templates = win.named((act("templates", {}).data || { templates: [] }).templates, Language.shown) }
-            onSubjectChanged: reload()
+            onSubjectChanged: Qt.callLater(reload) // after an undo the other data still tells of the clip that is gone
             onRevisionChanged: list()
             Component.onCompleted: { list(); reload() }
             kit: win.project.brand
@@ -3077,7 +3090,7 @@ ApplicationWindow {
                 var result = inspectorData.kind === "page" ? act("controls", {}) : null
                 show(String(inspectorData.clip), result !== null && result.ok ? result.data : { controls: null })
             }
-            onSubjectChanged: reload()
+            onSubjectChanged: Qt.callLater(reload)
             Component.onCompleted: { reload(); typeWanted() }
             pages: win.named((act("pages", {}).data || { pages: [] }).pages, Language.shown)
             kit: win.project.brand

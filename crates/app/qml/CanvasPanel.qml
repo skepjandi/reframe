@@ -41,7 +41,7 @@ ScrollArea {
             return []
         var videos = project.hdr_video_count || 0
         if (tried.range !== "hdr")
-            return ["Highlights brighter than white are rolled off again, as before."]
+            return [qsTr("Highlights brighter than white are rolled off again, as before.")]
         return [videos === 1 ? qsTr("1 HDR video keeps its full highlights.")
                 : videos > 1 ? qsTr("%1 HDR videos keep their full highlights.").arg(videos)
                 : qsTr("There is no HDR video in this project yet. Nothing gets brighter."),

@@ -46,6 +46,7 @@ Modal {
         FocusScope {
             id: capturePad
             visible: root.capture !== ""
+            onVisibleChanged: if (!visible) focus = false // or Escape would never reach the sheet again
             width: parent.width
             height: visible ? Theme.controlHeight : 0
             Accessible.role: Accessible.StaticText

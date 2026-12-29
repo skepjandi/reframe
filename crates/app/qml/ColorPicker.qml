@@ -209,12 +209,16 @@ Item {
                         root._emit()
                     }
                 }
+                function _show() {
+                    if (activeFocus)
+                        return
+                    text = Format.hex(root.value)
+                    invalid = false
+                }
+                onActiveFocusChanged: _show()
                 Connections {
                     target: root
-                    function onValueChanged() {
-                        if (!hexField.activeFocus)
-                            hexField.text = Format.hex(root.value)
-                    }
+                    function onValueChanged() { hexField._show() }
                 }
             }
             IconBtn {

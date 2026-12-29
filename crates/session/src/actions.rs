@@ -71,6 +71,27 @@ impl Outcome {
     }
 }
 
+/// Whether nothing of `track` lies in `[start, start + duration)`.
+fn is_free(track: &Track, start: Ticks, duration: Ticks) -> bool {
+    let end = start.0.saturating_add(duration.0);
+    let mut clips = track.clips.iter();
+    clips.all(|c| c.end().map_or(true, |e| e <= start) || c.start.0 >= end)
+}
+
+/// The names of the fields that differ, so edits of different settings are different undo steps.
+fn changed_fields<T: serde::Serialize>(before: &T, after: &T) -> String {
+    let (before, after) = (json!(before), json!(after));
+    let (Some(old), Some(new)) = (before.as_object(), after.as_object()) else {
+        return String::new();
+    };
+    let names = old.keys().chain(new.keys());
+    let changed: std::collections::BTreeSet<&str> = names
+        .filter(|name| old.get(*name) != new.get(*name))
+        .map(String::as_str)
+        .collect();
+    changed.into_iter().collect::<Vec<_>>().join(",")
+}
+
 /// A new text clip is this many seconds long.
 pub const TEXT_DURATION: Ticks = Ticks(3 * TICKS_PER_SECOND);
 /// A new freeze frame is this many seconds long.
@@ -154,15 +175,25 @@ impl EditorState {
         result
     }
 
-    pub(crate) fn batch(&mut self, mut ops: Vec<Operation>) -> Result<Outcome> {
-        let applied = if self.alone {
-            self.apply(Operation::Alone { ops })?
+    pub(crate) fn batch(&mut self, ops: Vec<Operation>) -> Result<Outcome> {
+        let op = self.as_one(ops);
+        Ok(Outcome::created(&self.apply(op)?.created))
+    }
+
+    /// One edit of a slider: it merges with the one before it, see [`EditorState::apply_keyed`].
+    fn slide(&mut self, op: Operation, key: &str) -> Result<Outcome> {
+        let op = self.as_one(vec![op]);
+        Ok(Outcome::created(&self.apply_keyed(op, key)?.created))
+    }
+
+    fn as_one(&self, mut ops: Vec<Operation>) -> Operation {
+        if self.alone {
+            Operation::Alone { ops }
         } else if ops.len() == 1 {
-            self.apply(ops.remove(0))?
+            ops.remove(0)
         } else {
-            self.apply(Operation::Batch { ops })?
-        };
-        Ok(Outcome::created(&applied.created))
+            Operation::Batch { ops }
+        }
     }
 
     // ------------------------------------------------------------ project
@@ -211,7 +242,7 @@ impl EditorState {
     }
 
     pub fn set_background(&mut self, background: Background) -> Result<Outcome> {
-        self.batch(vec![Operation::SetBackground { background }])
+        self.slide(Operation::SetBackground { background }, "background")
     }
 
     pub fn set_color(&mut self, color: ColorSettings) -> Result<Outcome> {
@@ -285,22 +316,11 @@ impl EditorState {
         self.batch(vec![Operation::SetTrackSwitch { track, switch, on }])
     }
 
-    /// The first track of `kind` where `[start, start + duration)` is free, if any.
-    fn free_track(&self, kind: TrackKind, start: Ticks, duration: Ticks) -> Option<Id> {
-        let timeline = &self.project().timeline;
-        let end = start.0.saturating_add(duration.0);
-        let tracks: Vec<&reframe_core::Track> = match kind {
-            TrackKind::Main => vec![&timeline.main],
-            TrackKind::Overlay => timeline.overlay.iter().collect(),
-            TrackKind::Audio => timeline.audio.iter().collect(),
-        };
+    /// The first audio track where `[start, start + duration)` is free, if any.
+    fn free_audio_track(&self, start: Ticks, duration: Ticks) -> Option<Id> {
+        let mut tracks = self.project().timeline.audio.iter();
         tracks
-            .into_iter()
-            .find(|t| {
-                t.clips
-                    .iter()
-                    .all(|c| c.end().map_or(true, |e| e <= start) || c.start.0 >= end)
-            })
+            .find(|t| !t.locked && is_free(t, start, duration))
             .map(|t| t.id)
     }
 
@@ -445,9 +465,7 @@ impl EditorState {
                 }])
             }
             AssetKind::Audio => {
-                if let Some(track) =
-                    track.or_else(|| self.free_track(TrackKind::Audio, start, duration))
-                {
+                if let Some(track) = track.or_else(|| self.free_audio_track(start, duration)) {
                     let start = self.place_on(track, start, duration);
                     return self.batch(vec![Operation::AddClip {
                         track,
@@ -546,8 +564,10 @@ impl EditorState {
         if let Some(track) = track {
             return (track, Vec::new());
         }
-        if let Some(free) = self.free_track(TrackKind::Overlay, start, duration) {
-            return (free, Vec::new());
+        // What is added goes over everything that is there at the time: under it, it could be hidden.
+        let upper = self.project().timeline.overlay.first();
+        if let Some(upper) = upper.filter(|t| !t.locked && is_free(t, start, duration)) {
+            return (upper.id, Vec::new());
         }
         (
             Id(self.project().next_id()),
@@ -769,6 +789,13 @@ impl EditorState {
             let snapped = self.snapped(wanted, &self.moves_with(clip));
             delta = Ticks(snapped.0 - edge_time.0);
         }
+        // An edge that is pulled past the other one stops where one frame is left.
+        let frame = self.project().canvas.frame_rate.ticks_per_frame();
+        let room = (c.duration.0 - frame.0).max(0);
+        delta = match edge {
+            Edge::Head => Ticks(delta.0.min(room)),
+            Edge::Tail => Ticks(delta.0.max(-room)),
+        };
         self.batch(vec![Operation::TrimClip {
             clip,
             edge,
@@ -935,6 +962,15 @@ impl EditorState {
     /// Joins the clips (default the selection) into one compound clip.
     pub fn group_clips(&mut self, clips: Option<&[Id]>) -> Result<Outcome> {
         let clips = self.targets(clips)?;
+        let timeline = &self.project().timeline;
+        let mut tracks = clips.iter().filter_map(|id| timeline.find_clip(*id));
+        if let Some(first) = tracks.next()
+            && (first.kind == TrackKind::Audio || tracks.any(|at| at.track != first.track))
+        {
+            return Err(AppError::invalid(
+                "a compound clip is made of clips on one track of pictures",
+            ));
+        }
         let made = self.batch(vec![Operation::CreateCompound { clips }])?;
         Ok(self.selecting(made))
     }
@@ -1099,7 +1135,8 @@ impl EditorState {
             return done;
         }
         let clip = self.primary_or(clip)?;
-        self.batch(vec![Operation::SetFilter { clip, filter }])
+        let key = format!("filter:{clip}:{}", filter.as_ref().map_or("", |f| &f.id));
+        self.slide(Operation::SetFilter { clip, filter }, &key)
     }
 
     pub fn remove_filter(&mut self, clip: Option<Id>) -> Result<Outcome> {
@@ -1225,7 +1262,7 @@ impl EditorState {
             )));
         }
         let default = secs(DEFAULT_TRANSITION_SECS).min(Ticks(c.duration.0 / 2));
-        self.batch(vec![Operation::SetTransition {
+        let op = Operation::SetTransition {
             clip: id,
             edge,
             transition: Some(Transition {
@@ -1233,7 +1270,8 @@ impl EditorState {
                 duration: duration.unwrap_or(default),
                 ease: Interpolation::Linear,
             }),
-        }])
+        };
+        self.slide(op, &format!("transition:{id}:{edge:?}:{kind}"))
     }
 
     pub fn remove_transition(&mut self, clip: Option<Id>, edge: Edge) -> Result<Outcome> {
@@ -1266,14 +1304,15 @@ impl EditorState {
             )));
         }
         let default = secs(0.5).min(c.duration);
-        self.batch(vec![Operation::SetAnimation {
+        let op = Operation::SetAnimation {
             clip: id,
             slot,
             animation: Some(AnimationPreset {
                 id: animation.to_owned(),
                 duration: duration.unwrap_or(default),
             }),
-        }])
+        };
+        self.slide(op, &format!("animation:{id}:{slot:?}:{animation}"))
     }
 
     pub fn remove_animation(&mut self, clip: Option<Id>, slot: AnimationSlot) -> Result<Outcome> {
@@ -1521,8 +1560,15 @@ impl EditorState {
         time: Option<Ticks>,
         color: Option<Rgba>,
     ) -> Result<Outcome> {
+        let time = time.unwrap_or(self.playhead);
+        let mut markers = self.project().markers.iter();
+        if label.is_empty()
+            && let Some(there) = markers.find(|marker| marker.time == time)
+        {
+            return Ok(Outcome::created(&[there.id]));
+        }
         self.batch(vec![Operation::AddMarker {
-            time: time.unwrap_or(self.playhead),
+            time,
             label: label.to_owned(),
             color: color.unwrap_or(Rgba::GREEN),
             follow: true,
@@ -1776,7 +1822,15 @@ impl EditorState {
         if ids.is_empty() {
             return Err(AppError::state("there are no caption cues"));
         }
-        self.batch(vec![Operation::StyleCues { cues: ids, style }])
+        let shown = |id: &Id| {
+            let captions = &self.project().captions;
+            let sets = captions.sets.iter().flat_map(|set| &set.cues);
+            let mut cues = captions.cues.iter().chain(sets);
+            cues.find(|cue| cue.id == *id)?.style.as_ref()
+        };
+        let changed = changed_fields(&ids.first().and_then(shown), &style.as_ref());
+        let key = format!("cues:{ids:?}:{changed}");
+        self.slide(Operation::StyleCues { cues: ids, style }, &key)
     }
 
     /// The project's captions in `format`, optionally restricted to one stacked lane.
@@ -1861,13 +1915,12 @@ impl EditorState {
         if let Some(countdown) = countdown {
             prompter.countdown = countdown;
         }
-        let applied = self.apply_keyed(
-            Operation::SetTeleprompter {
-                teleprompter: prompter,
-            },
-            "teleprompter",
-        )?;
-        Ok(Outcome::created(&applied.created))
+        let changed = changed_fields(&self.project().teleprompter, &prompter);
+        let op = Operation::SetTeleprompter {
+            teleprompter: prompter,
+        };
+        self.apply_keyed(op, &format!("teleprompter:{changed}"))?;
+        Ok(Outcome::none())
     }
 
     pub fn remove_all_captions(&mut self) -> Result<Outcome> {

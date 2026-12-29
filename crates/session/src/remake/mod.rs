@@ -511,7 +511,7 @@ impl EditorState {
                 // Choosing another answer right after it is the same step.
                 false => {
                     let op = Operation::Batch { ops };
-                    self.apply_keyed(op, &choosing(landing)).map(|_| ())
+                    self.apply_joined(op, &choosing(landing)).map(|_| ())
                 }
             }
         });

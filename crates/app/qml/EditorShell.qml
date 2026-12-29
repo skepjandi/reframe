@@ -110,6 +110,9 @@ FocusScope {
         for (var i = 0; i < toolGroups.length; i++)
             if (toolGroups[i].tools.indexOf(tool) >= 0)
                 return toolGroups[i]
+        // a phone has some of a clip's properties in panels of their own
+        if (tool === "speed" || tool === "volume")
+            return { id: tool, icon: "", label: toolLabel(tool), tools: [tool] }
         return toolGroups[0]
     }
     readonly property var activeGroupTools: {
@@ -271,7 +274,12 @@ FocusScope {
         if (many) {
             list.push({ action: "link_clips", label: qsTr("Keep these clips in sync"), icon: "link" })
             list.push({ action: "make_group", label: qsTr("Move these clips together"), icon: "group" })
-            list.push({ action: "group", label: qsTr("Make a compound clip"), icon: "layers" })
+            // a compound clip takes the place of clips that lie on one track of pictures
+            var on = timelineView.tracks.filter(function (track) {
+                return track.clips.some(function (clip) { return timelineView.selection.indexOf(clip.id) >= 0 })
+            })
+            if (on.length === 1 && on[0].kind !== "audio")
+                list.push({ action: "group", label: qsTr("Make a compound clip"), icon: "layers" })
         }
         if (selectedClip && selectedClip.out_of_sync !== undefined)
             list.push({ action: "sync_link", label: qsTr("Bring back in sync"), icon: "refresh-cw" })

@@ -619,6 +619,28 @@ fn trim_on_overlay_tracks_ripple_flag_and_collisions() {
 }
 
 #[test]
+fn deleting_with_ripple_closes_the_gap_on_a_loose_main_track() {
+    let mut f = fixture();
+    ok(&mut f.project, Operation::SetMagnet { on: false });
+    let main = f.project.timeline.main.id;
+    let before = starts(&f.project, main);
+    let first = f.project.timeline.main.clips[0].id;
+    let mut loose = f.project.clone();
+    let delete = |ripple| Operation::DeleteClip {
+        clip: first,
+        ripple,
+    };
+    ok(&mut loose, delete(false));
+    assert_eq!(starts(&loose, main), before[1..], "the others stay");
+    ok(&mut f.project, delete(true));
+    let moved: Vec<_> = before[1..]
+        .iter()
+        .map(|(start, length)| (start - before[0].1, *length))
+        .collect();
+    assert_eq!(starts(&f.project, main), moved);
+}
+
+#[test]
 fn trim_keeps_source_alignment_with_speed_and_reverse() {
     let mut f = fixture();
     ok(
