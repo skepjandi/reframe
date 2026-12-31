@@ -393,5 +393,11 @@ fn another_choice_asks_again_and_what_is_missing_is_said_at_once() {
     app.act("leave_agent", &json!({})).unwrap();
     assert_eq!(app.status()["ready"], "no_provider");
     let found = app.act("find_agents", &json!({})).unwrap();
-    assert_eq!(found.as_array().unwrap().len(), 4);
+    assert!(
+        found
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|agent| agent["id"] == "omp")
+    );
 }

@@ -8,6 +8,12 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### fix(agent): discover omp
+
+**Area:** `fix(agent)`
+
+- Installed omp agents now appear in the agent connection list.
+
 ### fix(ui): keep the tool rail icon-only
 
 **Area:** `fix(ui)`
