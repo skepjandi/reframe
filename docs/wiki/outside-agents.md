@@ -51,7 +51,8 @@ What it reports is shown as reported: its models and modes, commands, plan, step
 | Codex | `codex-acp`, else `npx -y @agentclientprotocol/codex-acp@2.17.0` | adapter 2.17.0: asks for the sign-in, as it should |
 | Gemini CLI | `gemini --acp` | 0.72.0: asks for the sign-in, as it should |
 | opencode | `opencode acp` | 1.19.3: session, settings and commands |
-| Any other | *Other command*, for example `omp acp` | omp 19.8.14: session, settings and commands |
+| omp | `omp acp` | 19.8.14: session, settings and commands |
+| Any other | *Other command* | Not tested |
 
 Tried means: started with a new, empty home folder, without an account and without sending a message. Full turns with a signed-in agent are a check for a person ([#180](https://github.com/skepjandi/reframe/issues/180)).
 

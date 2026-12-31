@@ -80,7 +80,7 @@ struct Known {
     help: &'static str,
 }
 
-const KNOWN: [Known; 4] = [
+const KNOWN: [Known; 5] = [
     Known {
         id: "claude-code",
         name: "Claude Code",
@@ -111,6 +111,13 @@ const KNOWN: [Known; 4] = [
         program: "opencode",
         run: Run::Itself(&["acp"]),
         help: "https://opencode.ai/docs",
+    },
+    Known {
+        id: "omp",
+        name: "omp",
+        program: "omp",
+        run: Run::Itself(&["acp"]),
+        help: "https://omp.sh/docs/install",
     },
 ];
 
@@ -316,6 +323,18 @@ mod tests {
         assert_eq!(find(&places)[0].id, "opencode");
         assert_eq!(state("claude-code"), State::NeedsNode);
         assert_eq!(state("codex"), State::NotInstalled, "it cannot be started");
+        assert_eq!(state("omp"), State::NotInstalled);
+        let omp = place("omp", 0o755);
+        assert_eq!(
+            state("omp"),
+            State::Ready {
+                command: Command {
+                    program: omp,
+                    args: vec!["acp".into()],
+                },
+                downloads: false,
+            }
+        );
         let command = Command {
             program: opencode,
             args: vec!["acp".into()],
