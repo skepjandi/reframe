@@ -9,23 +9,19 @@ import QtQuick.Controls
 // `selection`, when set from the host's state (`selection: expr`), is the one source of truth: the
 // control follows it and snaps back to it when the host does not accept a pick. Binding `current`
 // instead stops following the host after the first pick.
-// Properties: collapsed (icons only; the vertical rail only), horizontal, sticky (false: a pick
-// emits `picked` but leaves `current` to the host, for rails that mix actions with panels).
-// Signals: picked(string id), collapseToggled(bool). Up/Down (Left/Right when horizontal) move.
+// Properties: horizontal, sticky (false: a pick emits `picked` but leaves `current` to the host).
+// Signal: picked(string id). Up/Down (Left/Right when horizontal) move.
 FocusScope {
     id: root
     property var model: []
     property string current: ""
     property var selection: undefined
-    property bool collapsed: false
     property bool horizontal: false
     property bool sticky: true
     property string name: qsTr("Tools")
     signal picked(string id)
-    signal collapseToggled(bool collapsed)
 
-    // one cell's height: the touch floor on phone, the desktop control plus its label elsewhere
-    // (the horizontal phone toolbar uses a taller cell: icon over label, easy to hit with a thumb)
+    // The horizontal phone toolbar uses a taller cell for its icon and label.
     readonly property real _cell: horizontal && Theme.phone ? Theme.rowTall
             : (Theme.touch ? Theme.hitMinTouch : Theme.controlProminent)
     readonly property real _nominalCellWidth: Math.max(_cell + Theme.space4, Theme.toolRailWidth)
@@ -39,8 +35,8 @@ FocusScope {
     }
     // the space of the scroll bar, only while there is something to scroll
     readonly property real _lane: !horizontal && !Theme.touch && strip.contentHeight - strip.height > 2 ? Theme.space3 : 0
-    implicitWidth: horizontal ? Math.min(flow.width, flow.implicitWidth) : (collapsed ? Theme.toolRailCollapsed : Theme.toolRailWidth)
-    implicitHeight: horizontal ? _cell + Theme.space2 : flow.implicitHeight + (collapseBtn.visible ? collapseBtn.height : 0)
+    implicitWidth: horizontal ? Math.min(flow.width, flow.implicitWidth) : Theme.toolRailCollapsed
+    implicitHeight: horizontal ? _cell + Theme.space2 : flow.implicitHeight
     activeFocusOnTab: true
     Accessible.role: Accessible.ToolBar
     Accessible.name: name
@@ -103,7 +99,7 @@ FocusScope {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.bottom: collapseBtn.visible ? collapseBtn.top : parent.bottom
+        anchors.bottom: parent.bottom
         clip: true
         interactive: root.horizontal || contentHeight > height
         boundsBehavior: Flickable.StopAtBounds
@@ -126,12 +122,12 @@ FocusScope {
                     required property var modelData
                     readonly property bool on: root.current === modelData.id
                     name: modelData.label
-                    tip: root.collapsed ? modelData.label : ""
+                    tip: root.horizontal ? "" : modelData.label
                     selected: on
                     activeFocusOnTab: false
                     keyActivates: false
                     width: root.horizontal ? root._cellWidth : Math.max(0, root.width - root._lane)
-                    height: root.horizontal ? root._cell : (root.collapsed ? root._cell : root._cell + Theme.fontSizeSmall + Theme.space1)
+                    height: root._cell
                     Accessible.checkable: true
                     Accessible.checked: on
                     onActivated: {
@@ -152,7 +148,7 @@ FocusScope {
                             color: tool.on ? Theme.accent : Theme.text
                         }
                         Txt {
-                            visible: !root.collapsed
+                            visible: root.horizontal
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: tool.modelData.label
                             small: true
@@ -163,18 +159,6 @@ FocusScope {
                     }
                 }
             }
-        }
-    }
-    IconBtn {
-        id: collapseBtn
-        visible: !root.horizontal
-        icon: root.collapsed ? "chevrons-right" : "chevrons-left"
-        name: root.collapsed ? qsTr("Expand tool rail") : qsTr("Collapse tool rail")
-        anchors.bottom: parent.bottom
-        anchors.horizontalCenter: parent.horizontalCenter
-        onActivated: {
-            root.collapsed = !root.collapsed
-            root.collapseToggled(root.collapsed)
         }
     }
     FocusRing { visible: root.activeFocus; inset: -1 }
