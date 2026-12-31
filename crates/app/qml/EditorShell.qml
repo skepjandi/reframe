@@ -794,7 +794,6 @@ FocusScope {
                         id: rail
                         model: root.railTools
                         selection: root.activeToolGroup.id
-                        collapsed: LayoutClass.tablet
                         Layout.fillHeight: true
                         onPicked: id => root.chooseToolGroup(id)
                     }
@@ -823,13 +822,14 @@ FocusScope {
                                     anchors.leftMargin: Theme.pad
                                     anchors.rightMargin: Theme.pad
                                     anchors.top: parent.top
+                                    anchors.topMargin: Theme.space1
                                     model: root.activeGroupTools
                                     selection: root.activeGroupIndex
                                     name: qsTr("%1 tools").arg(root.activeToolGroup.label)
                                     onPicked: index => root.chooseGroupTool(index)
                                 }
                                 SlotHost {
-                                    anchors.topMargin: groupTabs.visible ? groupTabs.height + Theme.space3 : 0
+                                    anchors.topMargin: groupTabs.visible ? groupTabs.height + Theme.space1 + Theme.space3 : 0
                                     slot: root.toolPanelSlot
                                     emptyTitle: root.toolLabel(root.tool)
                                     emptyHint: qsTr("Import media to begin")

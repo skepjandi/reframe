@@ -127,7 +127,10 @@ QtObject {
     function groupedTools() {
         t.setClass("desktop")
         var s = shell(1440, 900)
-        var rail = itemsWith(s, function (it) { return it.collapsed !== undefined && it.model !== undefined })[0]
+        var rail = findByName(s, "Tools")
+        t.eq(rail.width, Theme.toolRailCollapsed, "desktop rail is icon-only width")
+        t.check(names(s).indexOf("Expand tool rail") < 0 && names(s).indexOf("Collapse tool rail") < 0,
+                "desktop rail has no expansion control")
         t.same(rail.model.map(function (entry) { return entry.id }),
                ["media", "audio", "text", "graphics", "effects-group", "colour-group", "captions", "canvas-group", "smart-group"],
                "desktop rail shows the grouped tools")
@@ -154,12 +157,12 @@ QtObject {
         t.clear()
 
         s = shell(1280, 560)
-        rail = itemsWith(s, function (it) { return it.collapsed !== undefined && it.model !== undefined })[0]
+        rail = findByName(s, "Tools")
         strip = itemsWith(rail, function (it) { return it.contentHeight !== undefined })[0]
         repeater = itemsWith(rail, function (it) { return it.itemAt !== undefined && it.count !== undefined })[0]
         t.check(strip.contentHeight > strip.height, "the short rail scrolls when needed")
         t.check(repeater.itemAt(0).width + Theme.space3 <= rail.width + 1,
-                "the scroll bar has its own space beside labels")
+                "the scroll bar has its own space beside icons")
         rail.forceActiveFocus()
         for (var i = 0; i < 8; i++)
             t.key(Qt.Key_Down)
@@ -172,6 +175,7 @@ QtObject {
 
         t.setClass("tablet")
         s = shell(960, 700)
+        t.eq(findByName(s, "Tools").width, Theme.toolRailCollapsed, "tablet rail is icon-only width")
         s.tool = "adjust"
         t.check(s.activeToolGroup.tools.indexOf("adjust") >= 0 && findByName(s, "Adjust") !== null,
                 "Adjust remains available on tablet")
@@ -235,6 +239,11 @@ QtObject {
                     t.check(panel !== null, group.label + " tabs belong to a panel")
                     if (!panel)
                         continue
+                    var tabsPosition = tabs.mapToItem(panel, 0, 0)
+                    t.check(tabsPosition.x >= Theme.pad - 1
+                            && tabsPosition.x + tabs.width <= panel.width - Theme.pad + 1
+                            && tabsPosition.y >= panel.headerHeight + Theme.space1 - 1,
+                            group.label + " tabs are inset from the panel edges")
                     for (var tabIndex = 0; tabIndex < tabItems.length; tabIndex++) {
                         var position = tabItems[tabIndex].mapToItem(panel, 0, 0)
                         t.check(position.x >= -1 && position.y >= panel.headerHeight - 1

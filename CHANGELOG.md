@@ -8,6 +8,13 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### fix(ui): keep the tool rail icon-only
+
+**Area:** `fix(ui)`
+
+- The desktop and tablet tool rail stays compact, with tooltips naming each icon.
+- Tool tabs have breathing room inside their panels instead of touching the edges.
+
 ### feat(agent): sign in with ChatGPT, and `/login`
 
 **Area:** `feat(agent)`
