@@ -8,6 +8,12 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### chore(release): version 1.2.1
+
+**Area:** `chore(release)`
+
+- Prepare the 1.2.1 patch release.
+
 ### fix(agent): discover omp
 
 **Area:** `fix(agent)`

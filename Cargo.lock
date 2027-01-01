@@ -5066,7 +5066,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-access"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "objc2",
  "objc2-foundation",
@@ -5075,7 +5075,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-acp"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "agent-client-protocol",
  "async-io",
@@ -5088,7 +5088,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-agent"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
@@ -5111,7 +5111,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-ai"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "proptest",
  "rayon",
@@ -5122,7 +5122,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-app"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "base64 0.22.1",
  "cxx",
@@ -5147,7 +5147,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-assistant"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "android-native-keyring-store",
  "apple-native-keyring-store",
@@ -5179,7 +5179,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-audio"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "cpal",
  "proptest",
@@ -5191,7 +5191,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-cli"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "clap",
  "console",
@@ -5217,7 +5217,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-core"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "i_overlay",
  "proptest",
@@ -5232,7 +5232,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-engine"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "proptest",
  "rayon",
@@ -5242,7 +5242,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-frame"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "half",
  "rayon",
@@ -5251,7 +5251,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-fx"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "cosmic-text",
  "proptest",
@@ -5263,7 +5263,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-generate"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "candle-core",
  "candle-nn",
@@ -5277,7 +5277,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-gpu"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "half",
  "pollster",
@@ -5290,7 +5290,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-html"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "cssparser",
  "html5ever",
@@ -5299,7 +5299,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-mcp"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.4.4",
@@ -5319,7 +5319,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-media"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "gif",
  "image",
@@ -5338,14 +5338,14 @@ dependencies = [
 
 [[package]]
 name = "reframe-mobile"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "reframe-app",
 ]
 
 [[package]]
 name = "reframe-neural"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "nnnoiseless",
  "proptest",
@@ -5365,7 +5365,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-outside"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -5384,7 +5384,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-page"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "anyrender",
  "anyrender_vello_cpu",
@@ -5405,7 +5405,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-render"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "krilla",
  "png",
@@ -5429,7 +5429,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-session"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "base64 0.22.1",
  "proptest",
@@ -5455,7 +5455,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-skills"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -5466,7 +5466,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-tools"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "proptest",
  "reframe-ai",
@@ -5490,7 +5490,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-update"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "aws-lc-rs",
  "rustls",
@@ -5505,7 +5505,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-vector"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "base64 0.22.1",
  "proptest",
@@ -5519,7 +5519,7 @@ dependencies = [
 
 [[package]]
 name = "reframe-xtask"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "aws-lc-rs",
  "clap",
