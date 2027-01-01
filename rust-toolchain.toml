@@ -1,4 +1,4 @@
 # The one Rust version for everyone: rustup, CI and releases read it here. Dependabot proposes new ones.
 [toolchain]
-channel = "1.100.1"
+channel = "1.101.0"
 components = ["rustfmt", "clippy"]
