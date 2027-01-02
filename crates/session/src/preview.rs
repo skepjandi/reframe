@@ -570,7 +570,7 @@ pub enum ImageId {
 
 /// Parses `frames/<generation>`, `frames/hdr/<generation>`, `scopes/<waveform|vectorscope|histogram>/<generation>`, `thumbs/clip/<id>/<count>/<height>[/<anything>]`,
 /// `thumbs/look/<clip>/<kind>/<choice>/<height>/<key>[/<phase>]`, `thumbs/still/<id>/<height>[/<anything>]`, `thumbs/moment/<ticks>/<height>[/<anything>]`,
-/// `thumbs/asset/<id>[/<anything>]`, `thumbs/version/<draft>/<picture>[/<anything>]`, `thumbs/stock/<name of a background>` and
+/// `thumbs/asset/<id>[/<anything>]`, `thumbs/stock/<name of a background>`, `versions/<draft>/<picture>[/<anything>]` and
 /// `waveforms/clip/<id>/<key>/<duration>/<from>/<bars>/<clip width>/<height>/<rrggbb>`.
 /// The trailing segment of a thumbnail URL and the key of a waveform URL are cache-busters.
 pub fn parse_image_id(id: &str) -> Result<ImageId> {
@@ -610,7 +610,7 @@ pub fn parse_image_id(id: &str) -> Result<ImageId> {
                 _ => return Err(bad()),
             },
         }),
-        ["thumbs", "version", draft, picture, ..] => Ok(ImageId::Version {
+        ["versions", draft, picture, ..] => Ok(ImageId::Version {
             draft: u32::try_from(number(draft)?).map_err(|_| bad())?,
             picture: usize::try_from(number(picture)?).map_err(|_| bad())?,
         }),
@@ -934,7 +934,7 @@ mod tests {
             }
         );
         assert_eq!(
-            parse_image_id("thumbs/version/3/12/7").unwrap(),
+            parse_image_id("versions/3/12/7").unwrap(),
             ImageId::Version {
                 draft: 3,
                 picture: 12
@@ -968,7 +968,7 @@ mod tests {
             "thumbs/clip/1/2",
             "thumbs/clip/a/2/3",
             "thumbs/asset/x",
-            "thumbs/version/3",
+            "versions/3",
             "other/1",
             "thumbs/clip/1/99999999999999999999/3",
             "thumbs/clip/1/2/99999999999",

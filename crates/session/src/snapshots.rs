@@ -933,14 +933,13 @@ impl EditorState {
     /// drawn counts; clips on locked and hidden tracks and adjustment layers are passed over.
     pub fn clip_under(&self, at: [f64; 2]) -> Option<Id> {
         let project = self.project();
+        let shown = project.picture_time(self.playhead);
         let timeline = &project.timeline;
         let tracks = timeline.overlay.iter().chain([&timeline.main]);
         let clips = tracks
             .filter(|track| !track.locked && !track.hidden)
             .flat_map(|track| &track.clips)
-            .filter(|clip| {
-                clip.start <= self.playhead && clip.end().is_ok_and(|end| self.playhead < end)
-            });
+            .filter(|clip| clip.start <= shown && clip.end().is_ok_and(|end| shown < end));
         let is_there = |clip: &&Clip| match &clip.kind {
             ClipKind::Effect => false,
             ClipKind::Graphic(_) => self
@@ -950,9 +949,8 @@ impl EditorState {
                 })
                 .is_ok_and(|node| node.is_some()),
             _ => {
-                let time = Ticks(self.playhead.0 - clip.start.0);
-                let shown = reframe_render::convert::resolve(clip, time);
-                self.stage_of(clip, &shown.transform).picture().holds(at)
+                let placed = reframe_render::convert::resolve(clip, Ticks(shown.0 - clip.start.0));
+                self.stage_of(clip, &placed.transform).picture().holds(at)
             }
         };
         clips.into_iter().find(is_there).map(|clip| clip.id)

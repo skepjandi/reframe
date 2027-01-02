@@ -8,6 +8,14 @@ All notable changes to reframe are documented here.
 
 ## Unreleased
 
+### fix(app): the player is no longer black after adding a clip and at the end
+
+**Area:** `fix(app)`, `fix(session)`
+
+- The player shows a new clip at once. Before, it stayed black until the thumbnails on the timeline were drawn: 10 to 14 seconds for a minute of 4K video with few key frames.
+- At the end of the timeline the player keeps the last picture instead of turning black. The playhead is still at the end.
+- With the playhead at the end, a click in the player selects the clip that is seen, a still can be made from the last picture, and the cover of an export is that picture and not a black one.
+
 ### chore(release): version 1.2.1
 
 **Area:** `chore(release)`

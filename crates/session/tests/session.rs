@@ -4461,3 +4461,39 @@ fn an_edit_while_playing_makes_no_gap() {
     let played = (left.len() - begins) as f64 / 48_000.0;
     assert!((position - played).abs() < 0.03, "{position} and {played}");
 }
+
+/// No clip is there any more at the end. The player keeps the last picture, and whatever is done with
+/// the picture in the player means that one.
+#[test]
+fn the_last_picture_stays_at_the_end() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut state = new_state();
+    stored_project(&mut state, "End", &tmp.path().join("project"));
+    let (_, clip) = import_video_clip(&mut state, tmp.path(), 10);
+    // At full scale a picture that stands still is not made again in another size.
+    state.set_preview_scale(1.0).unwrap();
+    // The file may end a little before its last frame would.
+    let end = state.duration();
+    assert!((9 * FRAME + 1..=10 * FRAME).contains(&end.0), "{end:?}");
+    let picture = |state: &mut EditorState, time: i64| {
+        state.seek(Ticks(time)).unwrap();
+        render_preview(state)
+    };
+    let last = picture(&mut state, 9 * FRAME);
+    assert_ne!(picture(&mut state, 8 * FRAME), last);
+    assert_eq!(picture(&mut state, end.0), last);
+    assert_eq!(state.playhead(), end);
+    assert_eq!(state.clip_under([32.0, 18.0]), Some(clip));
+
+    state.seek(Ticks(7 * FRAME)).unwrap();
+    must(&mut state, "play", "");
+    poll_until(&mut state, |state| !state.is_playing());
+    assert_eq!(state.playhead(), end);
+    let newest = state.preview().latest_generation();
+    let shown = state.preview().wait_for(newest, Duration::from_secs(10));
+    assert_eq!(shown.unwrap().frame.unwrap(), last);
+
+    let still = |at: i64| json!({ "at": at.to_string() }).to_string();
+    assert!(!call(&mut state, "add_still", &still(end.0 + 1)).ok);
+    must(&mut state, "add_still", &still(end.0));
+}

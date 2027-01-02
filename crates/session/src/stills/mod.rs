@@ -327,7 +327,8 @@ impl EditorState {
     /// The video at a moment as an export would show it, without what is written on it.
     fn picture_at(&self, at: Ticks) -> Result<reframe_frame::Frame> {
         let project = moments::without_words(self.project());
-        if at < Ticks::ZERO || at >= project.duration() {
+        let end = project.duration();
+        if at < Ticks::ZERO || at > end || end == Ticks::ZERO {
             return Err(AppError::invalid("there is no picture at this moment"));
         }
         let options = RenderOptions::default();
@@ -335,7 +336,7 @@ impl EditorState {
             Some(cutout) => Renderer::with_cutout_resolver(self.root(), options, cutout),
             None => Renderer::new(self.root(), options),
         };
-        Ok(renderer?.render_frame(&project, at)?)
+        Ok(renderer?.render_frame(&project, project.picture_time(at))?)
     }
 
     /// The same still again, for something else or in another size: its parts move to where they hold

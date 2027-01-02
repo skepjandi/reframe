@@ -89,7 +89,7 @@ The timeline is the hardest UI: 500+ clips, thumbnails, waveforms, a playhead, s
 
 ## Preview surface
 
-Engine frames reach Qt Quick through a `QQuickImageProvider` (`cpp/frame_provider.cpp` calling into `preview.rs`): the session publishes `previewUrl` as `image://frames/<generation>`, and clip thumbnails and asset posters come from the same bridge (`image://thumbs/…`). Details in [App Session](./app-session.md#preview-pipeline); the design options considered are in [Media Engine](./media-engine.md#preview-surface). The shell exposes the result as one QML item, so the choice does not leak into panels.
+Engine frames reach Qt Quick through a `QQuickImageProvider` (`cpp/frame_provider.cpp` calling into `preview.rs`): the session publishes `previewUrl` as `image://frames/<generation>`, and clip thumbnails and asset posters come from the same bridge (`image://thumbs/…`), on a thread of their own so that the player never waits for them. Details in [App Session](./app-session.md#preview-pipeline); the design options considered are in [Media Engine](./media-engine.md#preview-surface). The shell exposes the result as one QML item, so the choice does not leak into panels.
 
 ### HDR on screen
 

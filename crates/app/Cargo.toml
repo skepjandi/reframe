@@ -17,6 +17,11 @@ path = "src/lib.rs"
 name = "reframe-app"
 path = "src/main.rs"
 
+# Qt wants the main thread, which the test harness keeps.
+[[test]]
+name = "pictures"
+harness = false
+
 [dependencies]
 reframe-assistant = { path = "../assistant" }
 reframe-core = { path = "../core" }
