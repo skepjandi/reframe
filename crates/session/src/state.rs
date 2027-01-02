@@ -1798,9 +1798,9 @@ impl EditorState {
             (project, time) = (Arc::clone(&tried.project), tried.time);
         }
         let result = self.preview.request(preview::Request {
+            time: project.picture_time(time),
             project,
             root: self.root(),
-            time,
             scale: self.preview_scale,
             use_proxies: self.use_proxies,
             playing: self.playing,

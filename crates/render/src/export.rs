@@ -796,7 +796,7 @@ fn export_video(
         settings.audio = Some(a);
     }
     if request.cover {
-        let t = request.cover_time.unwrap_or(start);
+        let t = project.picture_time(request.cover_time.unwrap_or(start));
         settings.cover = Some(export_sized(
             renderer.render_frame(project, t)?,
             size,

@@ -608,11 +608,15 @@ Static picker tables, built once from the engine and core catalogues (`registrie
 
 - Every request carries a **generation number**. `request_preview` (on seek, on any edit, on a scale change) hands the worker an `Arc` of the project at the current revision; a request a newer one overtook is dropped before it renders, one overtaken while rendering is dropped before it is published. A fast scrub never shows an old picture after a new one. Counters (`requested`, `rendered`, `skipped`, `discarded`) are exposed for tests.
 - The worker keeps one `Renderer` while the project root is unchanged. Playback and scrubbing render at the session's preview scale (0.05..1, default 0.5).
+- **At the end** no clip is active any more, so the player keeps the last frame there (`Project::picture_time`). The playhead itself is at the end: what is added next goes behind the last clip. A click in the player, a still of the moment and the cover of an export mean that frame too.
 - **Still picture.** When no request follows for 250 ms, the same moment is rendered again at full scale from the original files, under a generation of its own. A paused preview is therefore the picture an export writes.
 - **Late frames.** During playback, frames that take longer than they last lower the quality in steps (70, 50, 35% of the chosen scale). The next pause brings it back. `EditorState::load` says so: `Reduced`, or `Behind` when even the lowest step is late.
 - After each frame of playback the worker reads the next one ahead (`Renderer::decode_ahead`).
 - When a picture is published, the event wakes `poll()`, which sets `previewUrl` to `image://frames/<generation>`. The **generation in the URL exists to make QML's `Image` reload**; the provider always returns the newest published picture, whatever the URL names (a newer picture is never worse). No picture yet is the error "no preview picture yet".
-- The C++ side (`cpp/frame_provider.cpp`) registers the `QQuickImageProvider`s `frames`, `scopes`, `thumbs` and `waveforms` before any QML loads; both call `reframe_provider_image(id)` in `providers.rs`, which resolves through the active session's `ProviderHub` (RGBA8, straight alpha). Image ids:
+- The C++ side (`cpp/frame_provider.cpp`) registers the image providers before any QML loads. All call `reframe_provider_image(id)` in `providers.rs`, which resolves through the active session's `ProviderHub` (RGBA8, straight alpha). Qt loads the pictures of an engine one after the other on **one thread**, so there are two kinds:
+  - `frames`, `scopes` and `versions` hand out pictures that exist already (`QQuickImageProvider`). Nothing that takes long belongs here: the player would wait for it.
+  - `thumbs` and `waveforms` make theirs when asked (`QQuickAsyncImageProvider`), each on a thread of its own, one at a time, the newest request first. Thumbnails of a long video take seconds.
+- Image ids:
   - `frames/<generation>` — the preview picture.
   - `frames/hdr/<generation>` — the PQ signal of the newest picture of an HDR project, while `set_hdr_view` has `window`. Twice as wide: Qt Quick turns every picture into 8 bits, so the high bytes are on the left and the low bytes on the right, and `shaders/hdr_view.frag` puts them together.
   - `scopes/<waveform|vectorscope|histogram>/<generation>` — a diagram of the newest picture (`reframe_engine::Scopes`, 256 pixels square), while `set_scopes` is on. It measures the picture before it is made ready for a normal screen, so HDR projects show nits.
@@ -620,6 +624,7 @@ Static picker tables, built once from the engine and core catalogues (`registrie
   - `thumbs/clip/<id>/<count>/<height>[/<cache-buster>]` — a strip of `count` thumbnails of one clip, cut by the renderer and stacked side by side. The URL in `timeline` clips carries the cache key; any trailing segment is ignored.
   - `thumbs/look/<clip>/<kind>/<choice>/<height>/<key>[/<phase>]` — what a choice does before it is picked (`look.rs`): the clip alone, without its own filter, look, effects and motion, with this one applied. `kind` is `filter`, `lut`, `effect`, `head` or `tail` (transitions), `in`, `out`, `loop` or `whole` (animations), or `text` (a text style; the clip is not looked at). `phase` 0 to 7 is a moment of something that moves; without one it is half way. The clip is drawn once and the choice put over its picture; animations are drawn by the renderer. The newest 160 pictures are kept; a clip that is gone gives a transparent pixel.
   - `thumbs/asset/<id>[/<cache-buster>]` — the media worker's poster picture (120 px tall).
+  - `versions/<draft>/<picture>[/<cache-buster>]` — a picture of a version that is offered for choice, drawn beforehand.
 
 ## Export jobs
 

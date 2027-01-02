@@ -668,6 +668,17 @@ impl Project {
         self.timeline.duration()
     }
 
+    /// The time of the picture that stands at `time`: from the end on, where no clip is any more,
+    /// that of the last frame.
+    pub fn picture_time(&self, time: Ticks) -> Ticks {
+        let end = self.duration();
+        if time < end || end == Ticks::ZERO {
+            return time;
+        }
+        let last = end.0 - 1;
+        Ticks(last - last % self.canvas.frame_rate.ticks_per_frame().0)
+    }
+
     pub fn clip_count(&self) -> usize {
         self.timeline.clip_count()
     }
@@ -1287,6 +1298,23 @@ mod tests {
         assert_eq!(untitled.validate(), Ok(()));
         assert_eq!(untitled, project);
         assert_eq!(untitled.next_id(), 2);
+    }
+
+    #[test]
+    fn the_last_frame_stands_at_the_end() {
+        let mut project = project_with_two_clips();
+        let frame = FrameRate::FPS_30.ticks_per_frame().0;
+        let end = project.duration();
+        for time in [Ticks::ZERO, Ticks(5), Ticks(end.0 - 1)] {
+            assert_eq!(project.picture_time(time), time);
+        }
+        assert_eq!(project.picture_time(end), Ticks(end.0 - frame));
+        let later = Ticks(end.0 + 7 * frame);
+        assert_eq!(project.picture_time(later), Ticks(end.0 - frame));
+        // A clip that ends within a frame is in an export until that frame.
+        project.timeline.main.clips[1].duration.0 += 1;
+        assert_eq!(project.picture_time(project.duration()), end);
+        assert_eq!(Project::untitled().picture_time(later), later);
     }
 
     #[test]

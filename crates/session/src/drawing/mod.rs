@@ -264,7 +264,9 @@ impl EditorState {
         // Handles need a moment at which the graphic is on the picture.
         let shown = clip.start.0..clip.start.0 + clip.duration.0;
         let is_still = self.project().still_of(id).is_some();
-        if !is_still && !shown.contains(&self.playhead.0) {
+        // With the playhead at the end that is the last frame.
+        let now = self.project().picture_time(self.playhead);
+        if !is_still && !shown.contains(&now.0) {
             self.seek(clip.start)?;
         }
         if self.drawing.clip != Some(id) {

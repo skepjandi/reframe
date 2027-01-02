@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use reframe_core::graphic::{Graphic, Node, NodeKind, Outline, Paint};
-use reframe_core::{ClipKind, Id, Operation, Project, Rgba};
+use reframe_core::{ClipKind, Id, Operation, Project, Rgba, Ticks};
 use reframe_session::audio_engine::silent_factory;
 use reframe_session::schema::{ActionResult, InspectorJson};
 use reframe_session::state::EditorState;
@@ -586,6 +586,15 @@ fn a_click_on_the_picture_selects_the_topmost_clip_there() {
     let shape = state.selection().primary().unwrap().0;
     assert_eq!(under(&mut state, 150.0, 150.0), Some(shape));
     assert_eq!(under(&mut state, 500.0, 500.0), Some(above));
+
+    // At the end the player keeps the last picture: it can be clicked, and worked in where it is.
+    let end = state.duration();
+    state.seek(end).unwrap();
+    assert_eq!(under(&mut state, 150.0, 150.0), Some(shape));
+    must(&mut state, "open_graphic", json!({ "clip": shape }));
+    assert_eq!(state.playhead(), end);
+    must(&mut state, "close_graphic", json!({}));
+    state.seek(Ticks::ZERO).unwrap();
 
     let track = |state: &EditorState, clip: u64| {
         let place = state.project().timeline.find_clip(Id(clip)).unwrap();
