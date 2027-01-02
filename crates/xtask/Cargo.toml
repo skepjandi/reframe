@@ -32,7 +32,7 @@ thiserror.workspace = true
 toml = "1"
 
 [dev-dependencies]
-jsonschema = { version = "0.67", default-features = false }
+jsonschema = { version = "0.68", default-features = false }
 reframe-fx = { path = "../fx" }
 
 [lints]
