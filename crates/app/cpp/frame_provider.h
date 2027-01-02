@@ -1,5 +1,5 @@
-// The Qt side of the QML image providers (`image://frames/...`, `image://thumbs/...` and
-// `image://waveforms/...`). The pictures themselves come from Rust through the two C functions declared first.
+// The Qt side of the QML image providers (`image://frames/...`, `image://thumbs/...` and the others).
+// The pictures themselves come from Rust through the two C functions declared first.
 #pragma once
 
 #include <cstddef>
@@ -15,13 +15,7 @@ int reframe_provider_image(const char* id, size_t id_len, uint32_t* width, uint3
 void reframe_provider_free(uint8_t* data, size_t len);
 
 // Implemented in C++ (cpp/frame_provider.cpp).
-// Adds the "frames", "thumbs" and "waveforms" image providers to a QQmlApplicationEngine (passed as void*).
+// Adds the image providers to a QQmlApplicationEngine (passed as void*). The application must exist.
 void reframe_register_image_providers(void* engine);
-
-// Runs the provider named `provider` ("frames", "thumbs" or "waveforms") for `id` the way QML would, and
-// copies the RGBA8 pixels into `out` (capacity in bytes). Returns 0 on success, 1 when the
-// provider returned a null image, 2 when `out` is too small. Used by tests, which have no window.
-int reframe_provider_request(const char* provider, const char* id, uint32_t* width,
-                             uint32_t* height, uint8_t* out, size_t capacity);
 
 }  // extern "C"

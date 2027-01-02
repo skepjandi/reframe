@@ -92,7 +92,7 @@ Modal {
                         anchors.fill: parent
                         visible: root.ready > 0
                         source: root.ready > 0 && root.visible
-                                ? "image://thumbs/version/" + tile.modelData.draft + "/" + root.picture + "/" + root.offer.id : ""
+                                ? "image://versions/" + tile.modelData.draft + "/" + root.picture + "/" + root.offer.id : ""
                         fillMode: Image.PreserveAspectFit
                         cache: false
                         Accessible.role: Accessible.Graphic
